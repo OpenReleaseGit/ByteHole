@@ -11,6 +11,8 @@ import java.util.concurrent.ThreadLocalRandom;
 
 /** User settings, saved on every change. */
 public final class Config {
+    private static final String FOLDER = "ByteHole";
+
     private final Path file;
     private final Properties values = new Properties();
 
@@ -25,9 +27,16 @@ public final class Config {
         }
     }
 
-    public synchronized Path downloadDir() {
+    /** The folder of the app's own, inside the one the user chose. Every download is written here and nowhere else. */
+    public Path downloadDir() {
+        Path chosen = chosenDir(), name = chosen.getFileName();
+        return name != null && name.toString().equalsIgnoreCase(FOLDER) ? chosen : chosen.resolve(FOLDER);
+    }
+
+    /** The folder the user chose. */
+    public synchronized Path chosenDir() {
         String saved = values.getProperty("downloadDir");
-        return saved != null ? Path.of(saved) : Path.of(System.getProperty("user.home"), "Downloads", "ByteHole");
+        return saved != null ? Path.of(saved) : Path.of(System.getProperty("user.home"), "Downloads");
     }
 
     public void downloadDir(Path dir) { put("downloadDir", dir.toString()); }

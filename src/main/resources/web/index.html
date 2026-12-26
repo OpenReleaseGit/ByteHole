@@ -130,6 +130,17 @@
   </div>
 </section>
 
+<section id="picker" class="veil" hidden>
+  <div class="glass sheet">
+    <header><h2 id="p-title"></h2><button class="x" data-close>×</button></header>
+    <div id="p-bar"><button id="p-up" class="ghost" title="One folder up">↑</button><input id="p-path" aria-label="Folder" spellcheck="false" autocomplete="off"></div>
+    <div id="p-body"><nav id="p-places"></nav><div id="p-folders"></div></div>
+    <button id="p-new" class="ghost">New folder</button>
+    <form id="p-new-row" hidden><input id="p-name" placeholder="Name of the new folder" aria-label="Name of the new folder" autocomplete="off"><button class="ghost">Create</button></form>
+    <footer><span id="p-result"></span><button id="p-cancel" class="ghost">Cancel</button><button id="p-use" class="primary">Use this folder</button></footer>
+  </div>
+</section>
+
 <div id="drop"><p>Release to feed the hole</p></div>
 <div id="toasts"></div>
 <div id="tip"></div>

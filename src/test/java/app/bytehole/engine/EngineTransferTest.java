@@ -23,7 +23,7 @@ class EngineTransferTest {
 
     @Test
     void downloadsVerifiesAndRemembersAcrossRestart() throws Exception {
-        Path seedDir = Files.createDirectories(temp.resolve("seed"));
+        Path seedDir = Files.createDirectories(temp.resolve("seed/ByteHole"));
         byte[] content = new byte[SIZE];
         new Random(7).nextBytes(content);
         Path folder = Files.createDirectories(seedDir.resolve("payload"));
@@ -33,7 +33,7 @@ class EngineTransferTest {
         // Private keeps the test off public trackers and the DHT.
         Files.write(torrent, new TorrentBuilder().path(folder.toFile()).setPrivate(true).generate().entry().bencode());
 
-        Config seedConfig = config("a", seedDir), leechConfig = config("b", temp.resolve("got"));
+        Config seedConfig = config("a", seedDir), leechConfig = config("b", temp.resolve("got/ByteHole"));
         Home leechHome = Home.at(temp.resolve("b"));
         try (TorrentEngine seeder = new TorrentEngine(Home.at(temp.resolve("a")), seedConfig)) {
             seeder.addFile(torrent, false);
@@ -48,7 +48,7 @@ class EngineTransferTest {
                 assertTrue(Math.abs(System.currentTimeMillis() - done.extra().finishedAt()) < 60_000, "finished at " + done.extra().finishedAt());
                 await(seeder, t -> t.extra().uploaded() >= done.wanted());
                 assertEquals(done.wanted(), done.done());
-                assertEquals(-1, Files.mismatch(folder.resolve("big.bin"), temp.resolve("got/payload/big.bin")));
+                assertEquals(-1, Files.mismatch(folder.resolve("big.bin"), temp.resolve("got/ByteHole/payload/big.bin")));
             }
 
             try (TorrentEngine again = new TorrentEngine(leechHome, leechConfig)) {
@@ -58,8 +58,8 @@ class EngineTransferTest {
                 await(again, t -> t.phase() == Phase.DONE);
                 again.remove(id, true);
                 long deadline = System.nanoTime() + 10_000_000_000L;
-                while (Files.exists(temp.resolve("got/payload/big.bin")) && System.nanoTime() < deadline) Thread.sleep(50);
-                assertFalse(Files.exists(temp.resolve("got/payload/big.bin")));
+                while (Files.exists(temp.resolve("got/ByteHole/payload/big.bin")) && System.nanoTime() < deadline) Thread.sleep(50);
+                assertFalse(Files.exists(temp.resolve("got/ByteHole/payload/big.bin")));
             }
             try (TorrentEngine empty = new TorrentEngine(leechHome, leechConfig)) {
                 Thread.sleep(1500);
@@ -70,7 +70,7 @@ class EngineTransferTest {
 
     @Test
     void waitsForTheChoiceThenTakesOnlyThoseFiles() throws Exception {
-        Path seedDir = Files.createDirectories(temp.resolve("seed")), folder = Files.createDirectories(seedDir.resolve("pack"));
+        Path seedDir = Files.createDirectories(temp.resolve("seed/ByteHole")), folder = Files.createDirectories(seedDir.resolve("pack"));
         byte[] film = new byte[24 << 20];
         new Random(3).nextBytes(film);
         Files.write(folder.resolve("a-film.mkv"), film);
@@ -78,7 +78,7 @@ class EngineTransferTest {
         Path torrent = temp.resolve("pack.torrent");
         Files.write(torrent, new TorrentBuilder().path(folder.toFile()).setPrivate(true).generate().entry().bencode());
 
-        Config seedConfig = config("c", seedDir), config = config("d", temp.resolve("got"));
+        Config seedConfig = config("c", seedDir), config = config("d", temp.resolve("got/ByteHole"));
         app.bytehole.core.Settings.set(config, "autoSort", "true");
         try (TorrentEngine seeder = new TorrentEngine(Home.at(temp.resolve("c")), seedConfig);
              TorrentEngine leecher = new TorrentEngine(Home.at(temp.resolve("d")), config)) {
@@ -95,8 +95,8 @@ class EngineTransferTest {
             leecher.accept(asked.id(), java.util.Set.of(0), true);
             await(leecher, t -> t.phase() == Phase.SEEDING && t.saveDir().endsWith("Videos"));
             assertEquals("pack", leecher.pollFinished().name());
-            assertEquals(-1, Files.mismatch(folder.resolve("a-film.mkv"), temp.resolve("got/Videos/pack/a-film.mkv")));
-            assertFalse(Files.exists(temp.resolve("got/Videos/pack/z-setup.exe")));
+            assertEquals(-1, Files.mismatch(folder.resolve("a-film.mkv"), temp.resolve("got/ByteHole/Videos/pack/a-film.mkv")));
+            assertFalse(Files.exists(temp.resolve("got/ByteHole/Videos/pack/z-setup.exe")));
         }
     }
 
@@ -104,13 +104,13 @@ class EngineTransferTest {
     void aBigDownloadIsClaimedInFullAlsoFromAMagnetLink() throws Exception {
         long before = TorrentEngine.bigFileBytes;
         TorrentEngine.bigFileBytes = 8 << 20;
-        Path seedDir = Files.createDirectories(temp.resolve("seed"));
+        Path seedDir = Files.createDirectories(temp.resolve("seed/ByteHole"));
         byte[] content = new byte[40 << 20];
         new Random(5).nextBytes(content);
         Files.write(seedDir.resolve("huge.bin"), content);
         Path torrent = temp.resolve("huge.torrent");
         Files.write(torrent, new TorrentBuilder().path(seedDir.resolve("huge.bin").toFile()).generate().entry().bencode());
-        Config seedConfig = offline("e", seedDir), fileConfig = offline("f", temp.resolve("file")), magnetConfig = offline("g", temp.resolve("magnet"));
+        Config seedConfig = offline("e", seedDir), fileConfig = offline("f", temp.resolve("file/ByteHole")), magnetConfig = offline("g", temp.resolve("magnet/ByteHole"));
         try (TorrentEngine seeder = new TorrentEngine(Home.at(temp.resolve("e")), seedConfig);
              TorrentEngine byFile = new TorrentEngine(Home.at(temp.resolve("f")), fileConfig);
              TorrentEngine byMagnet = new TorrentEngine(Home.at(temp.resolve("g")), magnetConfig)) {
@@ -132,7 +132,7 @@ class EngineTransferTest {
             TorrentEngine.bigFileBytes = before;
         }
         for (String name : new String[] {"f", "g"}) {
-            assertEquals(-1, Files.mismatch(seedDir.resolve("huge.bin"), temp.resolve(name.equals("f") ? "file" : "magnet").resolve("huge.bin")));
+            assertEquals(-1, Files.mismatch(seedDir.resolve("huge.bin"), temp.resolve(name.equals("f") ? "file/ByteHole" : "magnet/ByteHole").resolve("huge.bin")));
             try (var saved = Files.list(temp.resolve(name).resolve("torrents"))) {
                 Path resume = saved.filter(p -> p.toString().endsWith(".resume")).findFirst().orElseThrow();
                 assertTrue(new String(Files.readAllBytes(resume), java.nio.charset.StandardCharsets.ISO_8859_1).contains("10:allocation8:allocate"), name);
@@ -142,13 +142,13 @@ class EngineTransferTest {
 
     @Test
     void repairsAFileInTheMiddleOfADownloadAndCarriesOn() throws Exception {
-        Path seedDir = Files.createDirectories(temp.resolve("seed"));
+        Path seedDir = Files.createDirectories(temp.resolve("seed/ByteHole"));
         byte[] content = new byte[400 << 20];
         new Random(9).nextBytes(content);
         Files.write(seedDir.resolve("huge.bin"), content);
         Path torrent = temp.resolve("huge.torrent");
         Files.write(torrent, new TorrentBuilder().path(seedDir.resolve("huge.bin").toFile()).setPrivate(true).generate().entry().bencode());
-        Config seedConfig = config("h", seedDir), config = config("i", temp.resolve("got"));
+        Config seedConfig = config("h", seedDir), config = config("i", temp.resolve("got/ByteHole"));
         try (TorrentEngine seeder = new TorrentEngine(Home.at(temp.resolve("h")), seedConfig);
              TorrentEngine leecher = new TorrentEngine(Home.at(temp.resolve("i")), config)) {
             seeder.addFile(torrent, false);
@@ -167,25 +167,26 @@ class EngineTransferTest {
             assertEquals("The file is repaired. The download carries on.", notice);
             TorrentView after = await(leecher, t -> t.phase() != Phase.REBUILDING);
             assertTrue(after.done() >= held, "nothing is lost");
-            assertEquals(content.length, Files.size(temp.resolve("got/huge.bin")));
+            assertEquals(content.length, Files.size(temp.resolve("got/ByteHole/huge.bin")));
             await(leecher, t -> t.phase() == Phase.DOWNLOADING || t.phase() == Phase.SEEDING);
             leecher.connectPeer(id, "127.0.0.1", seedConfig.listenPort());
             await(leecher, t -> t.phase() == Phase.SEEDING);
-            assertEquals(-1, Files.mismatch(seedDir.resolve("huge.bin"), temp.resolve("got/huge.bin")));
-            assertFalse(Files.exists(temp.resolve("got/huge.bin" + Rebuild.SUFFIX)));
+            assertEquals(-1, Files.mismatch(seedDir.resolve("huge.bin"), temp.resolve("got/ByteHole/huge.bin")));
+            assertFalse(Files.exists(temp.resolve("got/ByteHole/huge.bin" + Rebuild.SUFFIX)));
         }
     }
 
     @Test
     void movesADownloadToTheNewFolderWithoutTouchingWhatIsThere() throws Exception {
-        Path seedDir = Files.createDirectories(temp.resolve("seed")), folder = Files.createDirectories(seedDir.resolve("pack"));
+        Path seedDir = Files.createDirectories(temp.resolve("seed/ByteHole")), folder = Files.createDirectories(seedDir.resolve("pack"));
         byte[] content = new byte[300 << 20];
         new Random(11).nextBytes(content);
         Files.write(folder.resolve("big.bin"), content);
         Files.writeString(folder.resolve("note.txt"), "hello".repeat(50_000));
-        Path torrent = temp.resolve("pack.torrent"), old = temp.resolve("old"), fresh = temp.resolve("new");
+        // Another file system, as another drive would be.
+        Path torrent = temp.resolve("pack.torrent"), old = temp.resolve("old/ByteHole"), fresh = Files.createTempDirectory(Path.of("/dev/shm"), "bytehole");
         Files.write(torrent, new TorrentBuilder().path(folder.toFile()).setPrivate(true).generate().entry().bencode());
-        Path others = Files.createDirectories(fresh.resolve("pack")).resolve("big.bin");
+        Path others = Files.createDirectories(fresh.resolve("ByteHole/pack")).resolve("big.bin");
         Files.writeString(others, "from another torrent app");
         Config seedConfig = config("k", seedDir), config = config("l", old);
         try (TorrentEngine seeder = new TorrentEngine(Home.at(temp.resolve("k")), seedConfig);
@@ -199,7 +200,7 @@ class EngineTransferTest {
             Files.writeString(old.resolve("pack/mine.txt"), "not part of the torrent");
             config.downloadDir(fresh);
             leecher.relocate(id);
-            Path now = fresh.resolve("ByteHole");
+            Path now = fresh.resolve("ByteHole/Moved 1");
             await(leecher, t -> Path.of(t.saveDir()).equals(now) && t.done() > 0 && t.extra().oldCopy() != null);
             assertTrue(Files.exists(old.resolve("pack/big.bin")), "the original stays until the user says so");
             leecher.connectPeer(id, "127.0.0.1", seedConfig.listenPort());
@@ -212,6 +213,41 @@ class EngineTransferTest {
             assertFalse(Files.exists(old.resolve("pack/big.bin")));
             assertTrue(Files.exists(old.resolve("pack/mine.txt")));
             assertTrue(Files.exists(now.resolve("pack/big.bin")));
+        } finally {
+            try (var files = Files.walk(fresh)) {
+                for (Path path : files.sorted(java.util.Comparator.reverseOrder()).toList()) Files.delete(path);
+            }
+        }
+    }
+
+    @Test
+    void aRunningDownloadFollowsTheFolderAndIsWrittenNowhereElse() throws Exception {
+        Path seedDir = Files.createDirectories(temp.resolve("seed/ByteHole")), folder = Files.createDirectories(seedDir.resolve("pack"));
+        byte[] content = new byte[300 << 20];
+        new Random(12).nextBytes(content);
+        Files.write(folder.resolve("big.bin"), content);
+        Path torrent = temp.resolve("pack.torrent"), chosen = temp.resolve("chosen");
+        Files.write(torrent, new TorrentBuilder().path(folder.toFile()).setPrivate(true).generate().entry().bencode());
+        Config seedConfig = config("m", seedDir), config = config("n", temp.resolve("first"));
+        try (TorrentEngine seeder = new TorrentEngine(Home.at(temp.resolve("m")), seedConfig);
+             TorrentEngine leecher = new TorrentEngine(Home.at(temp.resolve("n")), config)) {
+            seeder.addFile(torrent, false);
+            String id = await(seeder, t -> t.phase() == Phase.SEEDING).id();
+            leecher.addFile(torrent, false);
+            await(leecher, t -> t.saveDir().equals(temp.resolve("first/ByteHole").toString()));
+            leecher.connectPeer(id, "127.0.0.1", seedConfig.listenPort());
+            long held = await(leecher, t -> t.done() > 0).done();
+            leecher.pause(id);
+            assertTrue(await(leecher, t -> t.phase() == Phase.PAUSED).done() < content.length, "the download must still be under way");
+            config.downloadDir(chosen);
+            leecher.resume(id);
+            TorrentView moved = await(leecher, t -> t.saveDir().equals(chosen.resolve("ByteHole").toString()) && t.done() > 0);
+            assertTrue(moved.done() >= held, "nothing is lost");
+            assertFalse(Files.exists(temp.resolve("first/ByteHole/pack")));
+            leecher.connectPeer(id, "127.0.0.1", seedConfig.listenPort());
+            await(leecher, t -> t.phase() == Phase.SEEDING);
+            assertEquals(-1, Files.mismatch(folder.resolve("big.bin"), chosen.resolve("ByteHole/pack/big.bin")));
+            assertFalse(Files.exists(temp.resolve("first/ByteHole/pack")));
         }
     }
 

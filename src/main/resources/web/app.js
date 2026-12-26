@@ -5,6 +5,7 @@ import { $, action, duration, make, rate, rateText, size, text, toggle } from '.
 import { createDiscover } from './discover.js';
 import { createReview } from './review.js';
 import { createDownloads, isStopped, percentText as percent, speedOf } from './downloads.js';
+import { createPicker } from './picker.js';
 import { createStrip } from './strip.js';
 import qrcode from './vendor/qrcode.js';
 
@@ -28,6 +29,9 @@ async function send(op, query = {}, body) {
 
 const discover = createDiscover({ send, toast, demo });
 const review = createReview({ send, demo });
+const picker = createPicker({ send, demo });
+const chooseFolder = () => picker.open(state.settings.chosenDir, true, (path) => send('folder', { path }));
+const chooseWatched = () => picker.open(state.settings.watchDir || state.settings.chosenDir, false, (path) => send('folder', { path, for: 'watch' }));
 
 const downloads = createDownloads({ send, pick });
 const strip = createStrip({ send, shell, scene, fullView: () => (view === 'list' ? 'bare' : 'full'), set: (key, value) => set(key, value) });
@@ -345,6 +349,7 @@ $('detail').addEventListener('click', (e) => {
 const EASY = [
   ['#', 'Downloads'],
   ['folder'],
+  ['folderGuard', 'Protect the ByteHole folder', 'While ByteHole runs, its files can be copied but not deleted, renamed or moved. Remove downloads here instead.'],
   ['reviewAdds', 'Let me choose files first', 'Shows what is inside before anything downloads, and warns about fakes.'],
   ['autoSort', 'Sort finished downloads into folders', 'Videos, Music, Documents and so on, by what is inside.'],
   ['seedAfter', 'Keep sharing when a download finishes', 'Uploading is what makes other peers send to you faster.'],
@@ -419,13 +424,13 @@ function settingRow([key, title, hint, kind, when]) {
   if (when && !when(s)) return null;
   let row;
   if (key === 'folder') {
-    row = field('Save new downloads to', s.downloadDir + '. Downloads you already have stay where they are. Open one to move it.');
+    row = field('Save downloads to', s.downloadDir);
     row.querySelector('p').className = 'path';
-    row.append(action('Change', () => send('folder')));
+    row.append(action('Change', chooseFolder));
   } else if (key === 'watchDir') {
     row = field('Watch a folder', s.watchDir || 'Torrent files saved there start by themselves.');
     if (s.watchDir) row.querySelector('p').className = 'path';
-    row.append(make('span', 'pair', '', action(s.watchDir ? 'Change' : 'Choose', () => send('folder', { for: 'watch' })),
+    row.append(make('span', 'pair', '', action(s.watchDir ? 'Change' : 'Choose', chooseWatched),
       ...(s.watchDir ? [toggle(s.watchFolder === 'true', (on, button) => { button.classList.toggle('on', on); set('watchFolder', on); })] : [])));
   } else if (key === 'phoneRemote') {
     row = field('Phone remote', 'Check progress and add torrents from your phone, on the same Wi-Fi.');
@@ -510,7 +515,7 @@ const wizard = { default: true, startup: true, tray: true, overdrive: false };
 const STEPS = [
   () => ['<div class="orb"></div>', '<h1>Welcome to ByteHole</h1>', '<p class="lead">Every download is a planet. The hole eats it at the fastest speed your line and the swarm allow. Four quick choices and you are in.</p>'],
   () => ['<h1>Where should downloads land?</h1>', '<p class="lead">Pick a drive with room to spare. An SSD keeps up with fast lines.</p>',
-    choice('Download folder', state.settings.downloadDir, action('Change', () => send('folder')), 'path')],
+    choice('Download folder', state.settings.downloadDir, action('Change', chooseFolder), 'path')],
   () => ['<h1>Make ByteHole your torrent app</h1>', '<p class="lead">Double-click a torrent file or click a magnet link anywhere, and it lands here.</p>',
     choice('Open torrents and magnet links with ByteHole', 'Windows may ask you to confirm.', wizardToggle('default'))],
   () => ['<h1>Always ready</h1>', '<p class="lead">ByteHole can keep working after you close its window.</p>',
@@ -665,13 +670,14 @@ addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (strip.current() !== 'full') strip.become('full');
     else if (!$('menu').hidden) $('menu').hidden = true;
+    else if (!$('picker').hidden) $('picker').hidden = true;
     else if (!$('review').hidden) review.later();
     else if (!$('discover').hidden) { discover.close(); $('omni-input').blur(); }
     else if (!$('settings').hidden) $('settings').hidden = true;
     else if (!$('link-card').hidden) $('link-card').hidden = true;
     else if (selectedId) select(null);
   } else if (e.ctrlKey && e.key.toLowerCase() === 'o') { e.preventDefault(); ACTIONS.add(); }
-  else if (typing || !$('wizard').hidden || !$('review').hidden) return;
+  else if (typing || !$('wizard').hidden || !$('review').hidden || !$('picker').hidden) return;
   else if (e.key === 'Tab') { e.preventDefault(); chooseView(view === 'list' ? 'orbit' : 'list'); }
   else if (e.key === '/' || e.ctrlKey && e.key.toLowerCase() === 'f') { e.preventDefault(); $('omni-input').focus(); }
   else if (e.key === ' ' && current) { e.preventDefault(); send(current.phase === 'paused' || current.phase === 'done' ? 'resume' : 'pause', { id: current.id }); }
