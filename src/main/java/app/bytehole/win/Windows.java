@@ -53,6 +53,35 @@ public final class Windows {
         }
     }
 
+    /** Seconds since the last key press or mouse move, or 0 when unknown. */
+    public static long idleSeconds() {
+        if (!PRESENT) return 0;
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment info = arena.allocateFrom(ValueLayout.JAVA_INT, 8, 0);        // LASTINPUTINFO: its size, then the tick
+            int ok = (int) LAST_INPUT.invokeExact(info);
+            int now = (int) TICKS.invokeExact();
+            return ok == 0 ? 0 : Integer.toUnsignedLong(now - info.getAtIndex(ValueLayout.JAVA_INT, 1)) / 1000;
+        } catch (Throwable e) {
+            return 0;
+        }
+    }
+
+    /** Grows whenever something is copied, so the clipboard itself is only read when it changed. */
+    public static int clipboardVersion() {
+        if (!PRESENT) return 0;
+        try {
+            return (int) CLIPBOARD_VERSION.invokeExact();
+        } catch (Throwable e) {
+            return 0;
+        }
+    }
+
+    private static final MethodHandle LAST_INPUT = !PRESENT ? null : function("user32", "GetLastInputInfo",
+            FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS));
+    private static final MethodHandle TICKS = !PRESENT ? null : function("kernel32", "GetTickCount", FunctionDescriptor.of(ValueLayout.JAVA_INT));
+    private static final MethodHandle CLIPBOARD_VERSION = !PRESENT ? null : function("user32", "GetClipboardSequenceNumber",
+            FunctionDescriptor.of(ValueLayout.JAVA_INT));
+
     private static MethodHandle function(String library, String name, FunctionDescriptor signature) {
         MemorySegment address = SymbolLookup.libraryLookup(library, Arena.global()).findOrThrow(name);
         return Linker.nativeLinker().downcallHandle(address, signature);

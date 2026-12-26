@@ -1,6 +1,8 @@
 package app.bytehole.engine;
 
+import app.bytehole.net.Link;
 import java.nio.file.Path;
+import java.util.Set;
 
 /** What the interface needs from the engine. All methods return at once and are safe from any thread. */
 public interface Downloads {
@@ -12,12 +14,30 @@ public interface Downloads {
     /** The torrent whose files should be included in the view, or null. */
     void focus(String id);
 
-    void addMagnet(String uri);
+    /** Adds a magnet link. With {@code ask}, the user picks files before anything downloads, if they want that in general. */
+    void addMagnet(String uri, boolean ask);
 
-    void addFile(Path file);
+    void addFile(Path file, boolean ask);
 
     /** Adds a torrent file from its contents. */
-    void addBytes(byte[] torrent, String name);
+    void addBytes(byte[] torrent, String name, boolean ask);
+
+    /** Starts a torrent that was waiting for the user's choice. {@code wanted} lists file numbers; null takes everything. */
+    void accept(String id, Set<Integer> wanted, boolean watch);
+
+    /** Turns downloading in order, for playing early, on or off. */
+    void watch(String id, boolean on);
+
+    /** Moves a torrent to a place in the queue, counted from 0. */
+    void move(String id, int place);
+
+    /** The next download that finished since the last call, or null. */
+    Finished pollFinished();
+
+    record Finished(String id, String name) {}
+
+    /** Tells the engine what it is connected through, so it can say when that is the limit. */
+    void network(Link link, double lineMbps);
 
     /** Asks every tracker, the DHT and the local network for more peers right now. */
     void hunt(String id);

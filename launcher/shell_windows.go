@@ -26,6 +26,8 @@ const (
 	wmTray                                                        = 0x8000 + 7 // WM_APP + 7
 	swHide, swShow, swRestore                                     = 0, 5, 9
 	menuOpen, menuQuit                                            = 1, 2
+	wmNCLButtonDown, wmGetMinMaxInfo, htCaption                   = 0x00A1, 0x0024, 2
+	miniSize                                                      = 230 // at 100% display scale
 )
 
 var (
@@ -46,6 +48,12 @@ var (
 	appendMenu         = user32.NewProc("AppendMenuW")
 	trackPopupMenu     = user32.NewProc("TrackPopupMenu")
 	destroyMenu        = user32.NewProc("DestroyMenu")
+	setWindowPos       = user32.NewProc("SetWindowPos")
+	getWindowPlacement = user32.NewProc("GetWindowPlacement")
+	setWindowPlacement = user32.NewProc("SetWindowPlacement")
+	systemParameters   = user32.NewProc("SystemParametersInfoW")
+	getDpiForWindow    = user32.NewProc("GetDpiForWindow")
+	releaseCapture     = user32.NewProc("ReleaseCapture")
 	getCursorPos       = user32.NewProc("GetCursorPos")
 	shellNotifyIcon    = shell32.NewProc("Shell_NotifyIconW")
 	shChangeNotify     = shell32.NewProc("SHChangeNotify")
@@ -95,6 +103,16 @@ type shell struct {
 	hidden      atomic.Bool
 	quitting    bool
 	tray        notifyIconData
+	mini        bool
+	fullStyle   uintptr
+	fullPlace   windowPlacement
+}
+
+// WINDOWPLACEMENT
+type windowPlacement struct {
+	length, flags, show  uint32
+	minimised, maximised struct{ x, y int32 }
+	normal               struct{ left, top, right, bottom int32 }
 }
 
 func newShell(view web.WebView, exe string) *shell {
@@ -149,6 +167,10 @@ func shellProc(window, message, wparam, lparam uintptr) uintptr {
 	case showMessage:
 		s.show()
 		return 0
+	case wmGetMinMaxInfo:
+		if s.mini { // the usual smallest size does not apply to the small window
+			return 0
+		}
 	case taskbarCreated: // Explorer restarted and forgot every tray icon
 		shellNotifyIcon.Call(0, uintptr(unsafe.Pointer(&s.tray)))
 	}
@@ -172,6 +194,45 @@ func (s *shell) show() {
 		showWindowProc.Call(s.window, swShow)
 	}
 	setForeground.Call(s.window)
+}
+
+// setMini swaps between the normal window and a small one without a frame that floats in the corner above other windows.
+func (s *shell) setMini(on bool) {
+	const style = ^uintptr(15)                                              // GWL_STYLE, -16
+	const frameChanged, showWindow uintptr = 0x0020, 0x0040                 // SWP_
+	const topMost, notTopMost = ^uintptr(0), ^uintptr(1)                    // HWND_TOPMOST -1, HWND_NOTOPMOST -2
+	const popup, visible, clipChildren = 0x80000000, 0x10000000, 0x02000000 // WS_
+	if on == s.mini {
+		return
+	}
+	s.mini = on
+	if !on {
+		setWindowLongPtr.Call(s.window, style, s.fullStyle)
+		setWindowPos.Call(s.window, notTopMost, 0, 0, 0, 0, 0x0001|0x0002|frameChanged) // SWP_NOSIZE | SWP_NOMOVE
+		setWindowPlacement.Call(s.window, uintptr(unsafe.Pointer(&s.fullPlace)))
+		return
+	}
+	s.fullPlace.length = uint32(unsafe.Sizeof(s.fullPlace))
+	getWindowPlacement.Call(s.window, uintptr(unsafe.Pointer(&s.fullPlace)))
+	s.fullStyle, _, _ = setWindowLongPtr.Call(s.window, style, popup|visible|clipChildren)
+	var work struct{ left, top, right, bottom int32 }
+	systemParameters.Call(0x0030, 0, uintptr(unsafe.Pointer(&work)), 0) // SPI_GETWORKAREA
+	dpi, _, _ := getDpiForWindow.Call(s.window)
+	size := int32(miniSize * max(dpi, 96) / 96)
+	setWindowPos.Call(s.window, topMost, uintptr(work.right-size-16), uintptr(work.bottom-size-16), uintptr(size), uintptr(size), frameChanged|showWindow)
+	round := uint32(2) // DWMWCP_ROUND, on Windows 11
+	dwmSetWindowAttr.Call(s.window, 33, uintptr(unsafe.Pointer(&round)), 4)
+}
+
+// notify shows a Windows notification from the tray icon.
+func (s *shell) notify(message string) {
+	note := s.tray
+	note.flags |= 0x10   // NIF_INFO
+	note.infoFlags = 0x4 // NIIF_USER: the app's own icon
+	note.info, note.infoTitle = [256]uint16{}, [64]uint16{}
+	copy(note.info[:255], syscall.StringToUTF16(message))
+	copy(note.infoTitle[:], syscall.StringToUTF16(appName))
+	shellNotifyIcon.Call(1, uintptr(unsafe.Pointer(&note))) // NIM_MODIFY
 }
 
 func (s *shell) menu() {
@@ -215,6 +276,15 @@ func (s *shell) command(what string) string {
 		}
 	case what == "tray-on" || what == "tray-off":
 		s.closeToTray.Store(what == "tray-on")
+	case what == "mini-on" || what == "mini-off":
+		s.view.Dispatch(func() { s.setMini(what == "mini-on") })
+	case what == "drag": // the small window has no title bar, so the page asks for it to be moved
+		s.view.Dispatch(func() {
+			releaseCapture.Call()
+			postMessage.Call(s.window, wmNCLButtonDown, htCaption, 0)
+		})
+	case strings.HasPrefix(what, "notify:"):
+		s.view.Dispatch(func() { s.notify(strings.TrimPrefix(what, "notify:")) })
 	case what == "quit":
 		s.view.Dispatch(s.quit)
 	case strings.HasPrefix(what, "tip:"):

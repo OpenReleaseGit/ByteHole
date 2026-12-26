@@ -1,11 +1,9 @@
-// The scene, drawn flat: a black hole in the middle, a planet or star for every torrent orbiting it, and the peers
+// The scene, drawn flat: a black hole in the middle, a planet for every torrent orbiting it, and the peers
 // feeding each one as a web of nodes on the rim.
 
 const TAU = Math.PI * 2;
-const STAR_BYTES = 4e9;            // torrents this large or larger are stars; smaller ones are planets
 const MAX_BODIES = 28, PEERS_EACH = 10;
 const PLANETS = [['#3fa7ff', '#bfe6ff'], ['#19c7a3', '#b8f5e3'], ['#ff7a59', '#ffd0a6'], ['#9a6bff', '#e3ccff'], ['#f2b84b', '#fff0c2'], ['#ff5fa8', '#ffc9e3']];
-const STARS = [['#ffd27a', '#fff6d6'], ['#9fd0ff', '#ffffff'], ['#ffa25a', '#ffe6b8']];
 // The glow around the hole, as flat rings from the outside in, and the arcs that turn on top of them.
 const HALO = [[1.74, '#3b2a8c'], [1.52, '#8f6bff'], [1.33, '#ffb4ec'], [1.15, '#ffffff']];
 const VORTEX = [
@@ -30,13 +28,14 @@ const ease = (x) => x * x * (3 - 2 * x);
 
 export function createScene(canvas) {
   const g = canvas.getContext('2d');
-  const stars = Array.from({ length: 150 }, () => ({ x: Math.random(), y: Math.random(), size: 0.5 + Math.random() * 1.2, phase: Math.random() * TAU }));
+  const sky = Array.from({ length: 150 }, () => ({ x: Math.random(), y: Math.random(), size: 0.5 + Math.random() * 1.2, phase: Math.random() * TAU }));
   const bodies = new Map();
   const waves = [];
   let torrents = [], history = [], session = { live: 0, peak: 0 };
   let readout = { value: '', unit: '', caption: '' };
   let selected = null, hovered = null, pickHandler = () => {};
   let width = 0, height = 0, ratio = 1, clock = 0, power = 0;
+  let mini = false;
   let centerX = 0, insetLeft = 0, insetRight = 0;
   // Layout, recomputed when the window changes: the hole's radius, the orbit band, the rim where peers sit, and how
   // far orbits stretch sideways to use a wide window.
@@ -51,9 +50,19 @@ export function createScene(canvas) {
       canvas.height = Math.round(h * r);
       if (!centerX) centerX = w / 2;
     }
+    if (mini) {
+      centerX = width / 2;
+      centerY = height / 2;
+      rim = Math.min(width, height) / 2 - 8;
+      hole = rim * 0.36;
+      orbitIn = hole * 2.2;
+      orbitOut = rim;
+      stretch = 1;
+      return true;
+    }
     const usable = Math.max(360, width - insetLeft - insetRight);
-    centerY = height / 2 - 26;
-    const reach = Math.min(height / 2 - 96, usable / 2 - 60);   // room for the dock below and labels beside
+    centerY = height / 2 - 8;
+    const reach = Math.min(height / 2 - 112, usable / 2 - 60);   // room for the dock below and labels beside
     rim = Math.max(150, reach);
     hole = clamp(rim * 0.23, 46, 110);
     orbitIn = hole * 3.05;
@@ -75,9 +84,9 @@ export function createScene(canvas) {
   }
 
   function makeBody(t, index) {
-    const star = t.size >= STAR_BYTES, set = star ? STARS : PLANETS;
-    const palette = set[Math.floor(hash(t.id, 1) * set.length)];
-    return { star, color: palette[0], light: palette[1], angle: index * 2.39996 + hash(t.id, 4), lane: hash(t.id, 8),
+    const [color, light] = PLANETS[Math.floor(hash(t.id, 1) * PLANETS.length)];
+    return { color, light, look: Math.floor(hash(t.id, 2) * 3), ringed: hash(t.id, 3) < 0.35, tilt: hash(t.id, 5) - 0.5,
+      angle: index * 2.39996 + hash(t.id, 4), lane: hash(t.id, 8),
       radius: rim * 1.6, rate: 0, hover: 0, born: clock, x: 0, y: 0, size: 10, peers: [], name: '', stat: '' };
   }
 
@@ -89,7 +98,7 @@ export function createScene(canvas) {
     g.fillStyle = '#08070f';
     g.fillRect(0, 0, width, height);
     g.fillStyle = '#ffffff';
-    for (const s of stars) {
+    for (const s of sky) {
       g.globalAlpha = 0.18 + 0.3 * (0.5 + 0.5 * Math.sin(clock * 0.8 + s.phase));
       g.fillRect(s.x * width, s.y * height, s.size, s.size);
     }
@@ -207,7 +216,7 @@ export function createScene(canvas) {
     b.hover += ((hot ? 1 : 0) - b.hover) * (1 - Math.exp(-dt * 12));
     place(b.radius, b.angle, b);
     const bytes = Math.max(t.size, 2e7);
-    b.size = finished ? 6 : (b.star ? clamp(19 + Math.log10(bytes / STAR_BYTES) * 7, 19, 30) : clamp(10 + Math.log10(bytes / 1e8) * 4.5, 9, 18)) * clamp(rim / 330, 0.8, 1.25);
+    b.size = clamp(15 + Math.log10(bytes / 1e9) * 5.5, 8, 28) * (finished ? 0.5 : 1) * clamp(rim / 330, 0.8, 1.25);
     const dim = t.phase === 'paused' || t.phase === 'failed' ? 0.4 : 1;
 
     // Its orbit, and the stretch of it the body has just travelled.
@@ -259,44 +268,11 @@ export function createScene(canvas) {
       g.globalAlpha = 1;
     }
 
-    drawPeers(t, b, active);
+    if (!mini) drawPeers(t, b, active);
 
     const size = b.size * (1 + 0.15 * b.hover) * Math.min(1, (clock - b.born) * 2 + 0.2);
     g.globalAlpha = dim;
-    if (finished) {
-      g.fillStyle = CYAN;
-      g.beginPath();
-      g.moveTo(b.x, b.y - size); g.lineTo(b.x + size, b.y); g.lineTo(b.x, b.y + size); g.lineTo(b.x - size, b.y);
-      g.fill();
-    } else if (b.star) {
-      g.fillStyle = b.color;
-      g.globalAlpha = 0.16 * dim;
-      g.beginPath(); g.arc(b.x, b.y, size * 1.75, 0, TAU); g.fill();
-      g.globalAlpha = dim;
-      g.beginPath();
-      for (let i = 0; i < 24; i++) {
-        const a = i / 24 * TAU + clock * 0.2, r = size * (i % 2 ? 0.96 : 1.24);
-        g.lineTo(b.x + Math.cos(a) * r, b.y + Math.sin(a) * r);
-      }
-      g.fill();
-      g.fillStyle = b.light;
-      g.beginPath(); g.arc(b.x, b.y, size * 0.62, 0, TAU); g.fill();
-    } else {
-      g.save();
-      g.beginPath(); g.arc(b.x, b.y, size, 0, TAU); g.clip();
-      g.fillStyle = b.color;
-      g.fillRect(b.x - size, b.y - size, size * 2, size * 2);
-      g.fillStyle = b.light;
-      g.globalAlpha = 0.75 * dim;
-      g.fillRect(b.x - size, b.y - size * 0.45, size * 2, size * 0.3);
-      g.fillRect(b.x - size, b.y + size * 0.2, size * 2, size * 0.16);
-      // Night side, away from the hole.
-      const away = Math.atan2(b.y - centerY, b.x - centerX);
-      g.fillStyle = '#05040a';
-      g.globalAlpha = 0.5 * dim;
-      g.beginPath(); g.arc(b.x + Math.cos(away) * size * 0.7, b.y + Math.sin(away) * size * 0.7, size, 0, TAU); g.fill();
-      g.restore();
-    }
+    drawPlanet(b, size, dim);
     g.globalAlpha = 1;
 
     // Progress, as a ring around it.
@@ -317,6 +293,45 @@ export function createScene(canvas) {
       g.beginPath(); g.arc(b.x, b.y, size + 13, 0, TAU); g.stroke();
       g.setLineDash([]);
     }
+  }
+
+  /** Flat planets: striped, cratered or capped, some with a ring, and always dark on the side away from the hole. */
+  function drawPlanet(b, size, dim) {
+    const ring = (from, to) => {
+      g.strokeStyle = b.light;
+      g.lineWidth = Math.max(1.5, size * 0.16);
+      g.beginPath();
+      g.ellipse(b.x, b.y, size * 1.75, size * 0.5, b.tilt, from, to);
+      g.stroke();
+    };
+    if (b.ringed) ring(Math.PI, TAU);
+    g.save();
+    g.beginPath(); g.arc(b.x, b.y, size, 0, TAU); g.clip();
+    g.translate(b.x, b.y);
+    g.rotate(b.tilt);
+    g.fillStyle = b.color;
+    g.fillRect(-size, -size, size * 2, size * 2);
+    g.fillStyle = b.light;
+    g.globalAlpha = 0.75 * dim;
+    if (b.look === 0) {
+      g.fillRect(-size, -size * 0.45, size * 2, size * 0.3);
+      g.fillRect(-size, size * 0.2, size * 2, size * 0.16);
+    } else if (b.look === 1) {
+      for (const [x, y, r] of [[-0.35, -0.3, 0.26], [0.3, 0.1, 0.18], [-0.1, 0.5, 0.14], [0.35, -0.55, 0.12]]) {
+        g.beginPath(); g.arc(x * size, y * size, r * size, 0, TAU); g.fill();
+      }
+    } else {
+      g.beginPath(); g.ellipse(0, -size, size * 0.8, size * 0.45, 0, 0, TAU); g.fill();
+      g.beginPath(); g.ellipse(size * 0.1, size * 0.25, size * 0.55, size * 0.2, 0.3, 0, TAU); g.fill();
+    }
+    g.rotate(-b.tilt);
+    const away = Math.atan2(b.y - centerY, b.x - centerX);
+    g.fillStyle = '#05040a';
+    g.globalAlpha = 0.5 * dim;
+    g.beginPath(); g.arc(Math.cos(away) * size * 0.7, Math.sin(away) * size * 0.7, size, 0, TAU); g.fill();
+    g.restore();
+    g.globalAlpha = dim;
+    if (b.ringed) ring(0, Math.PI);
   }
 
   /** Peers sit on the rim near their torrent. Each links to it and to its neighbour, and data pulses run inward. */
@@ -401,7 +416,7 @@ export function createScene(canvas) {
     if (!draw) {            // keep the motion going without painting anything
       g.save(); g.beginPath(); g.rect(0, 0, 0, 0); g.clip();
     }
-    drawBackdrop();
+    if (mini) { g.fillStyle = '#08070f'; g.fillRect(0, 0, width, height); } else drawBackdrop();
     // Hovered and selected bodies are drawn last, so nothing covers them or their labels.
     const order = torrents.filter((t) => t.id !== selected && t.id !== hovered)
       .concat(torrents.filter((t) => t.id === selected || t.id === hovered));
@@ -416,8 +431,8 @@ export function createScene(canvas) {
     for (const t of order) drawBody(t, bodies.get(t.id), dt);
     drawHole();
     // Picked and hovered labels come first and always show; the rest show fastest first, where there is room.
-    const taken = [];
-    for (const t of order.slice().reverse().sort((a, c) => (c.id === selected || c.id === hovered) - (a.id === selected || a.id === hovered) || c.live - a.live)) drawLabel(t, bodies.get(t.id), taken);
+    const clear = hole * 1.8, taken = [{ left: centerX - clear, right: centerX + clear, top: centerY - clear, bottom: centerY + clear }];
+    if (!mini) for (const t of order.slice().reverse().sort((a, c) => (c.id === selected || c.id === hovered) - (a.id === selected || a.id === hovered) || c.live - a.live)) drawLabel(t, bodies.get(t.id), taken);
     if (!draw) g.restore();
   }
 
@@ -467,6 +482,10 @@ export function createScene(canvas) {
     /** Space taken by open side panels, so the hole stays centred in what is left. */
     setInsets(left, right) { insetLeft = left; insetRight = right; },
     select(id) { selected = id; },
+    /** The torrent drawn at a point of the canvas, or null. */
+    at(x, y) { return nearest(x, y); },
+    /** Draws only the hole and the planets, for the small floating window. */
+    setMini(on) { mini = on; centerX = 0; width = 0; },
     onPick(handler) { pickHandler = handler; },
     /** Sends a ripple out from the hole. */
     wave() { if (waves.length < 4) waves.push(clock); },

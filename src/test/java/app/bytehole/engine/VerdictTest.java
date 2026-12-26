@@ -8,7 +8,7 @@ import org.junit.jupiter.api.Test;
 
 class VerdictTest {
     private static Facts facts(int connected, int seeds, int offering, float copies, double live, double peak, double disk, boolean reachable) {
-        return new Facts(true, connected, seeds, offering, offering, seeds, copies, live, live, peak, disk, reachable, 600);
+        return new Facts(true, connected, seeds, offering, offering, seeds, copies, live, live, peak, disk, reachable, 600, Verdict.Line.UNKNOWN);
     }
 
     @Test

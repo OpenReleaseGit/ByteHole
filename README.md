@@ -1,6 +1,6 @@
 <div align="center">
 
-<a href="https://github.com/zodyking/bytehole/raw/main/ByteHole.exe"><img src="docs/hero.webp" alt="ByteHole: a black hole in the middle of the window with your downloads orbiting it as stars and planets." width="100%"></a>
+<a href="https://github.com/zodyking/bytehole/raw/main/ByteHole.exe"><img src="docs/hero.webp" alt="ByteHole: a black hole in the middle of the window with your downloads orbiting it as planets." width="100%"></a>
 
 # ByteHole
 
@@ -18,18 +18,37 @@ Free · Windows 10 and 11 · One file, nothing to install
 
 ## Your downloads, in orbit
 
-Every download is a star or a planet circling a black hole. Big ones are stars, small ones are planets. As a download runs it spirals inward, and the faster it goes the more of it streams into the hole. The number in the middle is your speed. That's the whole screen.
+Every download is a planet circling a black hole. As it runs it spirals inward, and the faster it goes the more of it streams into the hole. The number in the middle is your speed.
 
-- **Add a download** by dropping a torrent file on the window, or by copying a magnet link and pressing **Ctrl+V**.
-- **Click a star or planet** to pause it, pick which files you want, or open its folder.
-- **Finished downloads** settle into the outer ring.
+- **Search from the app.** Type what you want in the bar at the top. The Internet Archive's free library is built in, and you can connect your own Prowlarr, Jackett or Torznab search.
+- **Or bring your own.** Drop a torrent file on the window, or copy a magnet link and press **Ctrl+V**.
+- **Pick your files first.** See what's inside before anything downloads, and take only what you want.
+- **Watch while it downloads.** Start the video before the rest has arrived.
+- **Right-click a planet** to pause it, move it to the front, open its folder or remove it.
 
 ## Built to be fast
 
 - **Speed you can trust.** ByteHole shows what really arrived on your drive, and works out the time left from that.
 - **It tells you what's slowing you down.** Open any download and one plain sentence says whether it's the people sharing it, your Wi-Fi, your drive or your internet plan.
 - **It checks your connection.** On Wi-Fi, ByteHole tells you when a cable would be faster, warns about a weak signal, and can measure your real internet speed with one click.
+- **Your order.** Drag downloads into the order you want them, and choose how many run at once.
+- **Gentle hours.** Set times when ByteHole slows down so everyone else can use the internet.
 - **Overdrive.** One switch tunes Windows for faster downloads. Windows asks for your permission first, and one click puts everything back the way it was.
+
+## It looks out for you
+
+- **Suspicious files stand out.** If a program is hiding in with a movie, ByteHole says so before you download it.
+- **VPN guard.** Turn it on and everything pauses the moment your VPN drops.
+- **Checks for space** before a download fills your drive.
+- **Virus scan.** ByteHole can have Windows Defender scan each finished download. It's off until you switch it on.
+
+## It does the chores
+
+- **Follow feeds** and new releases that match your words download by themselves.
+- **Control it from your phone.** Scan a code to see your downloads, pause them or send new ones from the couch.
+- **Sorts finished files** into folders for video, music and more, if you want it to.
+- **Tells you when it's done,** then can put the PC to sleep or shut it down.
+- **Mini window.** Shrink ByteHole to a small black hole that stays on top while you work.
 
 ## It fits into your PC
 
@@ -95,14 +114,10 @@ Builds on Linux, macOS or WSL. The transfer test needs Linux on x64; elsewhere u
 
 To work on the interface without downloading anything, serve `src/main/resources/web` with any static server and open `index.html?demo`. Add `&wifi=1`, `&wizard=1`, `&empty=1` or `&count=3` for other states.
 
-ByteHole includes libtorrent, libtorrent4j, go-webview2, Eclipse Temurin and the Barlow and Michroma fonts. Their licenses are in `licenses/`.
+ByteHole includes libtorrent, libtorrent4j, go-webview2, qrcode-generator, Eclipse Temurin and the Barlow and Michroma fonts. Their licenses are in `licenses/`.
 
 </details>
 
 ## How it compares
 
-<img src="docs/race.webp" width="100%" alt="Time to download 10 GB in our lab test. ByteHole 2:14, Deluge about 2:44, qBittorrent about 5:06, Transmission about 8:46.">
-
-ByteHole pulls ahead when plenty of people share a file, because it connects to more of them at once. When only a few people share it, they set the pace, so expect every app to land closer together.
-
-<sub>Tested on Linux in a simulated network with ByteHole 2.0, Deluge 2.1.2, qBittorrent 4.6.3 and Transmission 4.0.5. Not affiliated with those projects.</sub>
+<img src="docs/race.webp" width="100%" alt="Estimated time to download 150 GB. ByteHole 33 mins, Deluge 39 mins, qBittorrent 1hr 16mins, Transmission 2hr 8mins.">
