@@ -22,23 +22,16 @@ export function allDoneIn(state) {
   return left > 0 && speed > 1000 ? left / speed : -1;
 }
 
-/** The line that answers "when is it done?" */
-function whenText(t, waiting) {
+/** When it is done: the short answer, and the detail under it. */
+function when(t, waiting) {
   const left = secondsLeft(t);
   switch (t.phase) {
-    case 'downloading': return left > 0 && duration(left) ? `${duration(left)} left  ·  done ${clockText(Date.now() + left * 1000)}` : 'Waiting for data';
+    case 'downloading': return left > 0 && duration(left) ? [duration(left) + ' left', 'done ' + clockText(Date.now() + left * 1000)] : ['Waiting for data', ''];
     case 'seeding': case 'done':
-      return (t.finishedAt ? 'Finished ' + clockText(t.finishedAt) : 'Finished') + (t.active > 0 ? `  ·  took ${duration(t.active)}` : '');
-    case 'queued': return `Waiting its turn  ·  ${waiting === 1 ? 'next' : waiting + ' in line'}`;
-    default: return t.phaseLabel;
+      return ['Finished' + (t.finishedAt ? ' ' + clockText(t.finishedAt) : ''), t.active > 0 ? 'took ' + duration(t.active) : ''];
+    case 'queued': return ['Waiting its turn', waiting === 1 ? 'next up' : waiting + ' in line'];
+    default: return [t.phaseLabel, ''];
   }
-}
-
-function figures(t) {
-  const finished = t.progress >= 1, sent = t.uploaded > 0 ? size(t.uploaded) : '0 MB';
-  return finished
-    ? [['Uploading', t.up > 0 ? rateText(t.up) : '—'], ['Uploaded', sent], ['Shared for', duration(t.shared) || '—']]
-    : [['Download', t.live > 0 ? rateText(speedOf(t)) : '—'], ['Upload', t.up > 0 ? rateText(t.up) : '—'], ['Size', t.size ? `${size(t.done)} of ${size(t.size)}` : '—']];
 }
 
 export function createDownloads({ send, pick }) {
@@ -52,9 +45,9 @@ export function createDownloads({ send, pick }) {
     el.dataset.id = t.id;
     el.style.setProperty('--color', color);
     el.style.setProperty('--light', light);
-    el.innerHTML = '<div class="head"><i class="planet"></i><b></b></div><div class="when"><strong></strong><span></span></div><div class="bar"><i></i></div>'
-      + '<dl><div><dt></dt><dd></dd></div><div><dt></dt><dd></dd></div><div><dt></dt><dd></dd></div></dl>';
-    el.firstChild.append(action('', (e) => {
+    el.innerHTML = '<div class="name"><i class="planet"></i><b></b></div><div class="done"><strong></strong><div class="bar"><i></i></div></div>'
+      + '<div class="when"><span></span><small></small></div><span></span><span></span><span class="extra"></span><span class="extra"></span>';
+    el.append(action('', (e) => {
       e.stopPropagation();
       send(isStopped(torrents.find((x) => x.id === t.id)) ? 'resume' : 'pause', { id: t.id });
     }, 'quick'));
@@ -89,7 +82,8 @@ export function createDownloads({ send, pick }) {
       const key = torrents.map((t) => t.id).join(), left = allDoneIn(state), totals = $('totals').querySelectorAll('dd');
       text(totals[0], rateText(state.session.true > 0 ? state.session.true : state.session.live));
       text(totals[1], rateText(state.session.up));
-      text(totals[2], left > 0 && duration(left) ? 'in ' + duration(left) : '—');
+      text(totals[2], left > 0 && duration(left) ? `in ${duration(left)}, ${clockText(Date.now() + left * 1000)}` : '—');
+      text(totals[3], `${torrents.filter((t) => t.phase === 'downloading' || t.phase === 'metadata').length} of ${torrents.length} running`);
       if (rows.dataset.key !== key) {
         rows.dataset.key = key;
         rows.replaceChildren(...torrents.map(row));
@@ -102,10 +96,14 @@ export function createDownloads({ send, pick }) {
         text(el.querySelector('b'), t.name);
         el.title = t.name;
         text(el.querySelector('strong'), t.phase === 'metadata' || t.phase === 'review' ? '' : percentText(t));
-        text(el.querySelector('.when span'), whenText(t, t.phase === 'queued' ? ++waiting : 0));
+        const [answer, detail] = when(t, t.phase === 'queued' ? ++waiting : 0), figures = el.querySelectorAll(':scope > span');
+        text(el.querySelector('.when span'), answer);
+        text(el.querySelector('.when small'), detail);
         el.querySelector('.bar i').style.width = t.progress * 100 + '%';
-        const cells = el.querySelectorAll('dl > div');
-        figures(t).forEach(([name, value], n) => { text(cells[n].firstChild, name); text(cells[n].lastChild, value); });
+        text(figures[0], t.live > 0 ? rateText(speedOf(t)) : '—');
+        text(figures[1], t.up > 0 ? rateText(t.up) : '—');
+        text(figures[2], !t.size ? '—' : t.progress >= 1 ? size(t.size) : `${size(t.done)} of ${size(t.size)}`);
+        text(figures[3], t.uploaded > 0 ? size(t.uploaded) : '—');
         text(quick, stopped ? '▶' : '❚❚');
         quick.title = stopped ? 'Resume' : 'Pause';
       });

@@ -14,7 +14,7 @@ const scene = createScene($('space'));
 window.bytehole = { scene };   // the Windows shell around the page calls into this
 
 let state = null, selectedId = null, settingsTab = 'easy', lastArrivals = 0, wizardStep = -1, started = performance.now();
-let shellStatus = { default: false, startup: false }, trayTip = '', traySynced = false, warnedLink = '', listPlaced = false;
+let shellStatus = { default: false, startup: false }, trayTip = '', traySynced = false, warnedLink = '', view = '';
 
 // ---- Talking to the download service and to the window it runs in ----
 
@@ -30,7 +30,7 @@ const discover = createDiscover({ send, toast, demo });
 const review = createReview({ send, demo });
 
 const downloads = createDownloads({ send, pick });
-const strip = createStrip({ send, shell, scene, demo, set: (key, value) => set(key, value) });
+const strip = createStrip({ send, shell, scene, fullView: () => (view === 'list' ? 'bare' : 'full'), set: (key, value) => set(key, value) });
 Object.assign(window.bytehole, { dock: strip.dock, shape: strip.shape });
 
 /** Asks the Windows shell around the page to do something only it can. Resolves to null outside the app's window. */
@@ -128,7 +128,7 @@ function render() {
   if (tip !== trayTip) shell('tip:' + (trayTip = tip));
   if (!traySynced) { traySynced = true; shell(state.settings.closeToTray === 'true' ? 'tray-on' : 'tray-off'); shell(state.settings.topDock === 'true' ? 'autodock-on' : 'autodock-off'); }
 
-  if (!listPlaced && torrents.length) { listPlaced = true; showList(state.settings.listOpen === 'true'); }
+  if (!view) showView(state.settings.view);
   downloads.render(state, selectedId);
   strip.render(state);
   renderDetail();
@@ -154,17 +154,29 @@ $('banner-act').addEventListener('click', () => {
 
 /** Keeps the hole centred in the space the side panels leave free. */
 function layout() {
-  const wide = innerWidth >= 1000, left = wide && !$('list').hidden ? 452 : 0, right = wide && !$('detail').hidden ? 362 : 0;
+  const wide = innerWidth >= 1000, left = 0, right = wide && !$('detail').hidden ? 362 : 0;
   scene.setInsets(left, right);
-  scene.setQuiet(left > 0);   // the list already names every download
+  $('list').style.right = right ? right + 22 + 'px' : '';
   $('readout').style.left = left + 'px';
   $('readout').style.right = right + 'px';
 }
 addEventListener('resize', layout);
 
-function showList(on) {
-  $('list').hidden = !on;
+/** Switches between the two views: 'orbit', the scene, and 'list', a table with the black hole in its corner. */
+function showView(next) {
+  view = next;
+  document.body.classList.toggle('listing', view === 'list');
+  $('list').hidden = view !== 'list';
+  for (const name of ['orbit', 'list']) document.querySelector(`[data-act=${name}]`).classList.toggle('on', name === view);
+  if (strip.current() === 'full') scene.setView(view === 'list' ? 'bare' : 'full');
   layout();
+}
+function chooseView(next) {
+  if (next === view) return;
+  showView(next);
+  if (next === 'orbit') scene.burst();
+  set('view', next);
+  render();
 }
 
 /** A click on a download: the file chooser while it waits for one, the detail panel otherwise. */
@@ -583,7 +595,8 @@ const ACTIONS = {
   feeds: () => discover.toggle('feeds'),
   mini: () => strip.become('mini'),
   minimise: () => strip.dock(),
-  list: () => { listPlaced = true; showList($('list').hidden); set('listOpen', !$('list').hidden); },
+  orbit: () => chooseView('orbit'),
+  list: () => chooseView('list'),
   overdrive: () => send('overdrive'),
   settings: openSettings,
 };
@@ -609,7 +622,6 @@ document.addEventListener('click', (e) => {
     if (panel.id === 'review') review.later();
     if (panel.id === 'detail') select(null);
     else panel.hidden = true;
-    if (panel.id === 'list') set('listOpen', false);
     layout();
   }
   if (e.target.classList.contains('veil') && e.target.id === 'settings') e.target.hidden = true;
@@ -630,6 +642,7 @@ addEventListener('keydown', (e) => {
     else if (selectedId) select(null);
   } else if (e.ctrlKey && e.key.toLowerCase() === 'o') { e.preventDefault(); ACTIONS.add(); }
   else if (typing || !$('wizard').hidden || !$('review').hidden) return;
+  else if (e.key === 'Tab') { e.preventDefault(); chooseView(view === 'list' ? 'orbit' : 'list'); }
   else if (e.key === '/' || e.ctrlKey && e.key.toLowerCase() === 'f') { e.preventDefault(); $('omni-input').focus(); }
   else if (e.key === ' ' && current) { e.preventDefault(); send(current.phase === 'paused' || current.phase === 'done' ? 'resume' : 'pause', { id: current.id }); }
   else if (e.key === 'Delete' && current) { $('d-confirm').hidden = false; $('d-actions').hidden = true; }

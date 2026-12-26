@@ -38,7 +38,7 @@ export function createScene(canvas) {
   let readout = { value: '', unit: '', caption: '' };
   let selected = null, hovered = null, pickHandler = () => {};
   let width = 0, height = 0, ratio = 1, clock = 0, power = 0;
-  let mini = false, bare = false, quiet = false, falling = false;
+  let mini = false, bare = false, falling = false;
   let centerX = 0, insetLeft = 0, insetRight = 0;
   // Layout, recomputed when the window changes: the hole's radius, the orbit band, the rim where peers sit, and how
   // far orbits stretch sideways to use a wide window.
@@ -372,7 +372,7 @@ export function createScene(canvas) {
   /** Draws a body's label unless it would land on one already drawn; `taken` collects the boxes used so far. */
   function drawLabel(t, b, taken) {
     const finished = t.phase === 'seeding' || t.phase === 'done', hot = t.id === selected || t.id === hovered;
-    if ((finished || quiet) && !hot) return;
+    if (finished && !hot) return;
     // Labels point away from the hole, unless that would run them under a side panel or off the window.
     const room = 250 + b.size, pad = 8;
     const right = b.x >= centerX ? b.x + room < width - insetRight || b.x - room < insetLeft : b.x - room < insetLeft && b.x + room < width - insetRight;
@@ -442,6 +442,7 @@ export function createScene(canvas) {
 
   function nearest(x, y) {
     let best = null, bestDistance = 18;
+    if (bare) return best;
     for (const [id, b] of bodies) {
       const d = Math.hypot(b.x - x, b.y - y) - b.size;
       if (d < bestDistance) { best = id; bestDistance = d; }
@@ -488,8 +489,6 @@ export function createScene(canvas) {
     select(id) { selected = id; },
     /** The torrent drawn at a point of the canvas, or null. */
     at(x, y) { return nearest(x, y); },
-    /** Leaves names off the planets, for when a list next to them has them already. */
-    setQuiet(on) { quiet = on; },
     /** What to draw: 'full', 'mini' for the hole and its planets, or 'bare' for the hole alone. */
     setView(view) { mini = view !== 'full'; bare = view === 'bare'; centerX = 0; width = 0; },
     /** Pulls every planet into the hole. */

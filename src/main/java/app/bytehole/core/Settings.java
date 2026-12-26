@@ -12,7 +12,7 @@ public final class Settings {
 
     static {
         for (String on : new String[] {"seedAfter", "extraTrackers", "keepAwake", "guardUplink", "dht", "lsd", "portMapping", "closeToTray",
-                "reviewAdds", "notifyDone", "listOpen", "topDock"}) flag(on, true);
+                "reviewAdds", "notifyDone", "topDock"}) flag(on, true);
         for (String off : new String[] {"sequential", "preallocate", "antivirusSkip", "setupDone",
                 "vpnGuard", "autoSort", "defenderScan", "watchFolder", "clipboard", "phoneRemote"}) flag(off, false);
         range("maxConnections", 1500, 50, 5000);
@@ -28,6 +28,7 @@ public final class Settings {
         text("vpnName", 80);
         text("watchDir", 400);
         choice("gentle", "off", "hours", "using");
+        choice("view", "orbit", "list");
         choice("dockShows", "cycle", "overall");
         choice("whenDone", "nothing", "sleep", "shutdown");
         choice("encryption", "allow", "require", "off");

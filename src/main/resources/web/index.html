@@ -37,8 +37,11 @@
 </section>
 
 <nav id="dock" class="glass">
+  <div id="views">
+    <button data-act="orbit" data-tip="Orbit view: your downloads circling the black hole"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.4"/><ellipse cx="12" cy="12" rx="9.5" ry="4.4" transform="rotate(-25 12 12)"/></svg><span>Orbit</span></button>
+    <button data-act="list" data-tip="List view: every download with its speed, times and size"><svg viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg><span>List</span></button>
+  </div>
   <button data-act="add" data-tip="Open a torrent file  ·  Ctrl+O"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>Add file</span></button>
-  <button data-act="list" data-tip="Everything in orbit, in queue order"><svg viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg><span>Downloads</span></button>
   <button data-act="feeds" data-tip="Follow a feed and grab new releases by themselves"><svg viewBox="0 0 24 24"><path d="M5 11a8 8 0 0 1 8 8M5 5a14 14 0 0 1 14 14"/><circle cx="6" cy="18" r="1.2"/></svg><span>Feeds</span></button>
   <button data-act="mini" data-tip="Shrink to a small floating window"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4z"/><path d="M13 12h5v5h-5z"/></svg><span>Mini</span></button>
   <button data-act="minimise" data-tip="Shrink to a bar at the top of the screen"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4z"/><path d="M8 9h8"/></svg><span>Dock</span></button>
@@ -59,11 +62,14 @@
 <button id="mini-back" title="Back to the full window">⤢</button>
 <div id="menu" class="glass" hidden></div>
 
-<aside id="list" class="glass drawer left" hidden>
-  <header><h2>Downloads</h2><button id="pause-all" class="ghost"></button><button class="x" data-close>×</button></header>
-  <dl id="totals"><div><dt>Down</dt><dd></dd></div><div><dt>Up</dt><dd></dd></div><div><dt>All done</dt><dd></dd></div></dl>
+<main id="list" class="glass" hidden>
+  <header>
+    <dl id="totals"><div><dt>Down</dt><dd></dd></div><div><dt>Up</dt><dd></dd></div><div><dt>All done</dt><dd></dd></div><div><dt>Downloads</dt><dd></dd></div></dl>
+    <button id="pause-all" class="ghost"></button>
+  </header>
+  <div class="columns"><span>Name</span><span>Progress</span><span>Finishes</span><span>Download</span><span>Upload</span><span class="extra">Size</span><span class="extra">Uploaded</span><span></span></div>
   <div id="list-rows"></div>
-</aside>
+</main>
 
 <aside id="detail" class="glass drawer right" hidden>
   <header><span id="d-phase" class="badge"></span><button class="x" data-close>×</button></header>
