@@ -53,6 +53,7 @@ public final class Providers {
     private final Config config;
     private final Limits limits;
     private final Vault vault;
+    private final WebBridge bridge;
     private final List<Provider> coded;
     private final String updates;
     private final Path updateFile, ownFile;
@@ -62,12 +63,15 @@ public final class Providers {
     private Map<String, String> ownTexts = new LinkedHashMap<>();
     private int version;
 
-    public Providers(Config config, List<Provider> coded) { this(config, coded, UPDATES); }
+    public Providers(Config config, List<Provider> coded) { this(config, coded, UPDATES, WebBridge.fromEnvironment()); }
 
-    Providers(Config config, List<Provider> coded, String updates) {
+    Providers(Config config, List<Provider> coded, String updates) { this(config, coded, updates, WebBridge.fromEnvironment()); }
+
+    Providers(Config config, List<Provider> coded, String updates, WebBridge bridge) {
         this.config = config;
         this.coded = coded;
         this.updates = updates;
+        this.bridge = bridge == null ? WebBridge.NONE : bridge;
         limits = new Limits(config);
         vault = new Vault(config.beside("providers.state"));
         updateFile = config.beside("providers-updated.json");
@@ -76,6 +80,8 @@ public final class Providers {
     }
 
     public Limits limits() { return limits; }
+
+    public boolean browserSignInAvailable() { return bridge.available(); }
 
     // ---- The list ----
 
@@ -94,7 +100,7 @@ public final class Providers {
                 try {
                     Definition site = Definition.read(file.getValue());
                     if (codedIds.contains(site.id())) continue;
-                    next.put(site.id(), all.get(site.id()) instanceof SiteProvider p && p.definition().equals(site) ? p : new SiteProvider(site, vault, limits));
+                    next.put(site.id(), all.get(site.id()) instanceof SiteProvider p && p.definition().equals(site) ? p : new SiteProvider(site, vault, limits, bridge));
                 } catch (IOException e) {
                     Log.error("Search site file " + file.getKey() + " is unusable", e);
                 }
@@ -197,7 +203,12 @@ public final class Providers {
         Map<String, String> values = new LinkedHashMap<>(given);
         Map<String, String> before = vault.get(id);
         if (p.definition().link().getHost().equals(before.get("host:"))) {
-            for (Provider.Setting s : p.settings()) if (s.type().equals("password") && values.getOrDefault(s.name(), "").isEmpty() && before.containsKey(s.name())) values.put(s.name(), before.get(s.name()));
+            for (Provider.Setting s : p.settings()) {
+                if (s.type().equals("password") && values.getOrDefault(s.name(), "").isEmpty() && before.containsKey(s.name())) {
+                    if (s.name().equals("cookie") && !given.getOrDefault("password", "").isEmpty()) continue;
+                    values.put(s.name(), before.get(s.name()));
+                }
+            }
         }
         p.configure(values);
         health.remove(id);
@@ -210,6 +221,46 @@ public final class Providers {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return "Stopped.";
+        }
+    }
+
+    /** Result of opening an interactive Edge WebView2 sign-in window. */
+    public record BrowserSignIn(boolean ok, String cookie, String userAgent, String said) {}
+
+    /** Opens an interactive browser window for an existing site, saves its cookies and User-Agent, and verifies sign-in. */
+    public BrowserSignIn browserSignInForProvider(String id) {
+        if (!(all.get(id) instanceof SiteProvider p)) return new BrowserSignIn(false, "", "", "That site has nothing to sign in to.");
+        long start = System.nanoTime();
+        try {
+            WebBridge.SignInReply reply = bridge.signIn(p.signInUrl(), "Sign in to " + p.name(), Duration.ofMinutes(5));
+            p.applyBrowserSignIn(reply);
+            health.remove(id);
+            return new BrowserSignIn(true, "", reply.userAgent(), "Signed in to " + p.name() + ".");
+        } catch (IOException | RuntimeException e) {
+            Log.info("Browser sign-in for " + p.name() + " failed: " + e);
+            failed(p, e, reason(e), start);
+            return new BrowserSignIn(false, "", "", p.name() + " did not work: " + reason(e) + ".");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return new BrowserSignIn(false, "", "", "Stopped.");
+        }
+    }
+
+    /** Opens an interactive browser window for a new site address and returns the captured cookies and User-Agent. */
+    public BrowserSignIn browserSignInForAddress(String address) {
+        try {
+            java.net.URI uri = SiteMaker.address(address);
+            WebBridge.SignInReply reply = bridge.signIn(uri, "Sign in to " + uri.getHost(), Duration.ofMinutes(5));
+            if (reply.cookieHeader().isBlank()) {
+                return new BrowserSignIn(false, "", reply.userAgent(), "No sign-in cookies were captured. Finish signing in before closing the browser window.");
+            }
+            return new BrowserSignIn(true, reply.cookieHeader(), reply.userAgent(), "Signed in with browser for " + uri.getHost() + ".");
+        } catch (IOException | RuntimeException e) {
+            Log.info("Browser sign-in for " + address + " failed: " + e);
+            return new BrowserSignIn(false, "", "", "Browser sign-in did not work: " + reason(e) + ".");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return new BrowserSignIn(false, "", "", "Stopped.");
         }
     }
 
@@ -231,12 +282,20 @@ public final class Providers {
 
     /** Works out a site file from the site's address and adds it once it has found something real. Takes up to a minute and a half. */
     public Made make(String address, String username, String password, String cookie) {
-        SiteMaker maker = new SiteMaker(vault, limits, new SiteMaker.Account(username, password, cookie));
+        return make(address, username, password, cookie, "");
+    }
+
+    public Made make(String address, String username, String password, String cookie, String userAgent) {
+        SiteMaker maker = new SiteMaker(vault, limits, new SiteMaker.Account(username, password, cookie, userAgent), bridge);
         boolean added = false;
         try {
             SiteMaker.Made made = maker.make(address);
             String host = Definition.read(made.yaml()).link().getHost(), problem = null;
-            for (Provider p : all.values()) if (p instanceof SiteProvider s && !own.contains(p.id()) && s.definition().link().getHost().equals(host)) problem = p.name() + " is already included.";
+            for (Provider p : all.values()) {
+                if (p instanceof SiteProvider s && !own.contains(p.id()) && s.definition().links().stream().anyMatch(u -> u.getHost().equals(host))) {
+                    problem = p.name() + " is already included.";
+                }
+            }
             if (problem == null) problem = add(made.yaml());
             if (problem != null) return new Made(false, false, problem);
             added = true;
@@ -244,7 +303,7 @@ public final class Providers {
                     + (made.list() ? " It has no search ByteHole can use, so ByteHole looks through its list instead." : ""));
         } catch (IOException | RuntimeException e) {
             Log.info("No site file for " + address + ": " + e);
-            return new Made(false, e instanceof SiteMaker.AccountNeeded, "That site could not be added: " + reason(e) + ".");
+            return new Made(false, e instanceof SiteMaker.AccountNeeded || e instanceof SiteMaker.BrowsersOnly, "That site could not be added: " + reason(e) + ".");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return new Made(false, false, "Stopped.");

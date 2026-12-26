@@ -1,0 +1,60 @@
+# Written for ByteHole. RuTracker uses windows-1251 and sits behind Cloudflare, so sign in with the built-in browser or a paired cookie and User-Agent.
+id: rutracker
+name: RuTracker
+description: Russian torrent tracker (sign in with browser or account)
+type: private
+encoding: windows-1251
+requestDelay: 1
+links:
+  - https://rutracker.org/
+  - https://rutracker.net/
+settings:
+  - {name: username, type: text, label: User name, optional: true}
+  - {name: password, type: password, label: Password, optional: true}
+  - {name: cookie, type: password, label: "Or a cookie", optional: true}
+  - {name: user_agent, type: text, label: "User-Agent (optional)", optional: true}
+login:
+  path: forum/login.php
+  method: form
+  form: 'form#login-form-full, form#login-form-quick, form[action*="login.php"]:has(input[name="login_password"])'
+  inputs:
+    login_username: "{{ .Config.username }}"
+    login_password: "{{ .Config.password }}"
+    login: "вход"
+  error:
+    - {selector: "h4.warnColor1"}
+  test:
+    path: forum/index.php
+    selector: "#logged-in-username"
+search:
+  paths:
+    - {path: forum/tracker.php}
+  inputs:
+    nm: "{{ .Keywords }}"
+    o: "10"
+    s: "2"
+  rows:
+    selector: "table#tor-tbl > tbody > tr:has(a.tLink)"
+  fields:
+    category: {selector: "a.f-name", optional: true}
+    title: {selector: "a.tLink"}
+    details: {selector: "a.tLink", attribute: href}
+    download: {selector: "td.tor-size > a.tr-dl", attribute: href}
+    size:
+      selector: "td.tor-size > a.tr-dl"
+      filters:
+        - {name: replace, args: ["\u00a0", " "]}
+        - {name: replace, args: ["↓", ""]}
+    seeders: {selector: ".seedmed", optional: true, default: "0"}
+    leechers: {selector: "td.leechmed", optional: true, default: "0"}
+    grabs: {selector: "td.number-format", optional: true}
+    date:
+      selector: "td:last-child"
+      attribute: data-ts_text
+      optional: true
+      filters:
+        - {name: timeago}
+download:
+  selectors:
+    - {selector: 'a.dl-link[href*="dl.php"]', attribute: href}
+    - {selector: 'a[href^="magnet:"]', attribute: href}

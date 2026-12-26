@@ -1,0 +1,184 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+	"testing"
+)
+
+type fakeBackend struct {
+	ua      string
+	fetchFn func(ctx context.Context, req bridgeRequest) (bridgeResponse, error)
+	signFn  func(ctx context.Context, req signInRequest) (signInResponse, error)
+	closed  bool
+}
+
+func (f *fakeBackend) Fetch(ctx context.Context, req bridgeRequest) (bridgeResponse, error) {
+	return f.fetchFn(ctx, req)
+}
+func (f *fakeBackend) SignIn(ctx context.Context, req signInRequest) (signInResponse, error) {
+	return f.signFn(ctx, req)
+}
+func (f *fakeBackend) UserAgent() string { return f.ua }
+func (f *fakeBackend) Close()            { f.closed = true }
+
+func TestSiteBridgeAuthAndValidation(t *testing.T) {
+	fb := &fakeBackend{
+		ua: "Mozilla/5.0 EdgeTest",
+		fetchFn: func(_ context.Context, req bridgeRequest) (bridgeResponse, error) {
+			return bridgeResponse{
+				Status:     200,
+				URL:        req.URL,
+				BodyBase64: base64.StdEncoding.EncodeToString([]byte{0xD2, 0xE5, 0xF1, 0xF2}), // "Тест" in windows-1251
+				Headers:    map[string]string{"content-type": "text/html; charset=Windows-1251"},
+				Cookies:    []bridgeCookie{{Name: "cf_clearance", Value: "tok", Domain: ".rutracker.org", Path: "/", Secure: true, HTTPOnly: true}},
+				UserAgent:  "Mozilla/5.0 EdgeTest",
+			}, nil
+		},
+		signFn: func(_ context.Context, req signInRequest) (signInResponse, error) {
+			return signInResponse{
+				URL: req.URL,
+				Cookies: []bridgeCookie{
+					{Name: "cf_use_ob", Value: "0"},
+					{Name: "cf_clearance", Value: "clear123"},
+					{Name: "bb_session", Value: "sess456"},
+				},
+				UserAgent: "Mozilla/5.0 EdgeTest",
+			}, nil
+		},
+	}
+
+	b, err := startSiteBridge(fb)
+	if err != nil {
+		t.Fatalf("startSiteBridge failed: %v", err)
+	}
+	defer b.Close()
+
+	if !strings.HasPrefix(b.URL(), "http://127.0.0.1:") {
+		t.Fatalf("expected loopback URL, got %s", b.URL())
+	}
+
+	// Missing token -> 403.
+	resp, err := http.Get(b.URL() + "/health")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 without token, got %d", resp.StatusCode)
+	}
+
+	// Wrong token -> 403.
+	req, _ := http.NewRequest(http.MethodGet, b.URL()+"/health", nil)
+	req.Header.Set("Authorization", "Bearer wrong")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 with wrong token, got %d", resp.StatusCode)
+	}
+
+	// Valid /health -> 200.
+	req, _ = http.NewRequest(http.MethodGet, b.URL()+"/health", nil)
+	req.Header.Set("Authorization", "Bearer "+b.Token())
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on /health, got %d", resp.StatusCode)
+	}
+
+	// Reject non-http URL on /fetch.
+	req, _ = http.NewRequest(http.MethodPost, b.URL()+"/fetch", bytes.NewBufferString(`{"url":"file:///etc/passwd","method":"GET"}`))
+	req.Header.Set("Authorization", "Bearer "+b.Token())
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 for file:// URL, got %d", resp.StatusCode)
+	}
+
+	// Valid /fetch preserves raw windows-1251 bytes and headers.
+	req, _ = http.NewRequest(http.MethodPost, b.URL()+"/fetch", bytes.NewBufferString(`{"url":"https://rutracker.org/forum/tracker.php","method":"GET"}`))
+	req.Header.Set("Authorization", "Bearer "+b.Token())
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on /fetch, got %d", resp.StatusCode)
+	}
+	var got bridgeResponse
+	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := base64.StdEncoding.DecodeString(got.BodyBase64)
+	if err != nil || !bytes.Equal(raw, []byte{0xD2, 0xE5, 0xF1, 0xF2}) {
+		t.Fatalf("raw bytes mismatch: %x err=%v", raw, err)
+	}
+	if got.Headers["content-type"] != "text/html; charset=Windows-1251" {
+		t.Fatalf("unexpected headers: %v", got.Headers)
+	}
+
+	// Valid /signin builds cookieHeader while stripping cf_use_ob.
+	req, _ = http.NewRequest(http.MethodPost, b.URL()+"/signin", bytes.NewBufferString(`{"url":"https://rutracker.org/forum/login.php"}`))
+	req.Header.Set("Authorization", "Bearer "+b.Token())
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on /signin, got %d", resp.StatusCode)
+	}
+	var signed signInResponse
+	if err := json.NewDecoder(resp.Body).Decode(&signed); err != nil {
+		t.Fatal(err)
+	}
+	if signed.CookieHeader != "cf_clearance=clear123; bb_session=sess456" {
+		t.Fatalf("unexpected cookieHeader: %q", signed.CookieHeader)
+	}
+
+	// Backend errors become 502 JSON errors.
+	fb.fetchFn = func(_ context.Context, _ bridgeRequest) (bridgeResponse, error) {
+		return bridgeResponse{}, errors.New("webview unavailable")
+	}
+	req, _ = http.NewRequest(http.MethodPost, b.URL()+"/fetch", bytes.NewBufferString(`{"url":"https://rutracker.org/forum/login.php","method":"GET"}`))
+	req.Header.Set("Authorization", "Bearer "+b.Token())
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadGateway {
+		t.Fatalf("expected 502 on backend error, got %d", resp.StatusCode)
+	}
+}
+
+func TestChallengeAndCookieHelpers(t *testing.T) {
+	if !isChallengeResponse(403, map[string]string{"cf-mitigated": "challenge"}, []byte("hi")) {
+		t.Fatal("expected cf-mitigated header detected")
+	}
+	if !isChallengeResponse(503, map[string]string{}, []byte("<title>Just a moment...</title>")) {
+		t.Fatal("expected 503 Just a moment detected")
+	}
+	if isChallengeResponse(200, map[string]string{}, []byte("<html><body>normal page</body></html>")) {
+		t.Fatal("normal 200 should not be a challenge")
+	}
+	parsed := parseCookieHeader("Cookie: cf_use_ob=0; bb_session=abc; cf_clearance=xyz")
+	if len(parsed) != 2 || parsed[0][0] != "bb_session" || parsed[1][0] != "cf_clearance" {
+		t.Fatalf("unexpected parsed cookies: %v", parsed)
+	}
+}

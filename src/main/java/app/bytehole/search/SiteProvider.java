@@ -28,20 +28,29 @@ final class SiteProvider implements Provider {
     private static final Pattern SIZE = Pattern.compile("([\\d.,]+)\\s*([KMGTP]?)I?B?", Pattern.CASE_INSENSITIVE);
     private static final Pattern YEAR = Pattern.compile("\\b(19|20)\\d\\d\\b");
     private static final Pattern QUOTED_CONTAINS = Pattern.compile(":contains\\((['\"])(.*?)\\1\\)");
+    private static final String CHALLENGE_MSG = "it requires a browser check (Cloudflare). Use Sign in with browser, or paste a browser cookie and User-Agent";
     private static final int MAX_ROWS = 300;
 
     private final Definition site;
     private final Vault vault;
     private final Browser browser;
     private final Charset charset;
+    private volatile URI activeLink;
     private boolean signedIn;
 
     SiteProvider(Definition site, Vault vault, Limits limits) {
+        this(site, vault, limits, WebBridge.fromEnvironment());
+    }
+
+    SiteProvider(Definition site, Vault vault, Limits limits, WebBridge bridge) {
         this.site = site;
         this.vault = vault;
-        this.browser = new Browser(limits, site.requestDelay());
+        this.browser = new Browser(limits, site.requestDelay(), bridge);
         this.charset = Charset.isSupported(site.charset()) ? Charset.forName(site.charset()) : StandardCharsets.UTF_8;
-        String session = saved().get("session:");
+        this.activeLink = site.link();
+        Map<String, String> stored = saved();
+        applySavedUserAgent(stored);
+        String session = stored.get("session:");
         if (session == null) return;
         try {
             browser.restore(session);
@@ -56,6 +65,7 @@ final class SiteProvider implements Provider {
     @Override public String about() { return site.description(); }
     @Override public List<Setting> settings() { return site.settings(); }
     Definition definition() { return site; }
+    URI activeLink() { return activeLink; }
 
     /** What the user filled in, as long as the site is still at the address it was filled in for. */
     private Map<String, String> saved() {
@@ -63,12 +73,48 @@ final class SiteProvider implements Provider {
         return site.link().getHost().equals(saved.get("host:")) ? saved : Map.of();
     }
 
+    private void applySavedUserAgent(Map<String, String> stored) {
+        String ua = stored.getOrDefault("user_agent", stored.getOrDefault("ua:", ""));
+        browser.userAgent(ua);
+    }
+
     void configure(Map<String, String> given) {
         Map<String, String> values = new HashMap<>();
         for (Setting s : site.settings()) if (!given.getOrDefault(s.name(), "").isEmpty()) values.put(s.name(), given.get(s.name()));
+        for (String extra : new String[] {"cookie", "user_agent"}) {
+            if (!given.getOrDefault(extra, "").isEmpty()) values.put(extra, given.get(extra));
+        }
         if (!values.isEmpty()) values.put("host:", site.link().getHost());
         vault.put(site.id(), values);
+        applySavedUserAgent(values);
         forget();
+    }
+
+    /** The page to open in an interactive WebView2 sign-in window. */
+    URI signInUrl() throws IOException {
+        Map<String, Object> login = site.login();
+        if (login.isEmpty()) return activeLink;
+        String path = Template.fill(Definition.text(login.get("path")), values());
+        return path.isBlank() ? activeLink : resolve(activeLink, path);
+    }
+
+    /** Stores cookies and User-Agent captured from the interactive WebView2 sign-in window, then verifies sign-in. */
+    void applyBrowserSignIn(WebBridge.SignInReply reply) throws IOException, InterruptedException {
+        if (reply == null || (reply.cookieHeader().isBlank() && reply.cookies().isEmpty())) {
+            throw new SignInNeeded("no sign-in cookies were captured. Finish signing in before closing the browser window");
+        }
+        Map<String, String> values = new HashMap<>(saved());
+        values.remove("session:");
+        values.put("host:", site.link().getHost());
+        if (!reply.cookieHeader().isBlank()) values.put("cookie", reply.cookieHeader());
+        if (!reply.userAgent().isBlank()) {
+            values.put("user_agent", reply.userAgent());
+            values.put("ua:", reply.userAgent());
+        }
+        vault.put(site.id(), values);
+        applySavedUserAgent(values);
+        forget();
+        ensureSignedIn();
     }
 
     /** What is filled in, without passwords. */
@@ -77,12 +123,21 @@ final class SiteProvider implements Provider {
         site.settings().stream().filter(s -> s.type().equals("password")).forEach(s -> shown.computeIfPresent(s.name(), (k, v) -> ""));
         shown.remove("host:");
         shown.remove("session:");
+        shown.remove("ua:");
         return shown;
     }
 
     boolean ready() {
-        return site.login().isEmpty() || site.settings().stream().filter(s -> List.of("text", "password").contains(s.type()))
-                .allMatch(s -> !s.fallback().isEmpty() || saved().containsKey(s.name()));
+        if (site.login().isEmpty()) return true;
+        Map<String, String> stored = saved();
+        if (!stored.getOrDefault("cookie", "").isBlank()) return true;
+        List<Setting> required = site.settings().stream()
+                .filter(s -> List.of("text", "password").contains(s.type()) && !s.optional())
+                .toList();
+        if (!required.isEmpty()) {
+            return required.stream().allMatch(s -> !s.fallback().isEmpty() || !stored.getOrDefault(s.name(), "").isBlank());
+        }
+        return !stored.getOrDefault("username", "").isBlank() && !stored.getOrDefault("password", "").isEmpty();
     }
 
     private synchronized void forget() {
@@ -92,16 +147,29 @@ final class SiteProvider implements Provider {
     }
 
     private Map<String, Object> values() {
+        return values(activeLink);
+    }
+
+    private Map<String, Object> values(URI base) {
         Map<String, Object> values = new HashMap<>();
         Map<String, String> saved = saved();
         for (Setting s : site.settings()) values.put("Config." + s.name(), checked(s, saved.getOrDefault(s.name(), saved.isEmpty() || !s.type().equals("checkbox") ? s.fallback() : "")));
-        values.put("Config.sitelink", site.link().toString());
+        if (saved.containsKey("cookie")) values.putIfAbsent("Config.cookie", saved.get("cookie"));
+        if (saved.containsKey("user_agent")) values.putIfAbsent("Config.user_agent", saved.get("user_agent"));
+        values.put("Config.sitelink", base.toString());
         values.put("True", "True");
         values.put("Today.Year", String.valueOf(java.time.Year.now().getValue()));
         return values;
     }
 
     private static String checked(Setting s, String value) { return s.type().equals("checkbox") && value.equals("false") ? "" : value; }
+
+    private List<URI> candidateLinks() {
+        List<URI> ordered = new ArrayList<>();
+        ordered.add(activeLink);
+        for (URI candidate : site.links()) if (!ordered.contains(candidate)) ordered.add(candidate);
+        return ordered;
+    }
 
     // ---- Signing in ----
 
@@ -115,19 +183,47 @@ final class SiteProvider implements Provider {
         Map<String, Object> login = site.login();
         if (login.isEmpty() || signedIn) return;
         if (!ready()) throw new SignInNeeded("it needs you to sign in");
-        Map<String, Object> values = values();
+        applySavedUserAgent(saved());
+
+        IOException lastError = null;
+        for (URI base : candidateLinks()) {
+            try {
+                signInAt(base, login);
+                activeLink = base;
+                signedIn = true;
+                keepSession();
+                return;
+            } catch (SignInNeeded e) {
+                lastError = e;
+                // Only fall back to a mirror for a challenge; wrong credentials will also be wrong on mirrors.
+                if (!e.getMessage().contains("Cloudflare")) throw e;
+            } catch (IOException e) {
+                lastError = e;
+            }
+        }
+        throw lastError;
+    }
+
+    private void signInAt(URI base, Map<String, Object> login) throws IOException, InterruptedException {
+        Map<String, Object> values = values(base);
         String method = Definition.text(login.getOrDefault("method", "form"));
         Map<String, String> headers = headers(login, values);
-        URI address = resolve(site.link(), Template.fill(Definition.text(login.get("path")), values));
-        if (!method.equals("cookie")) for (Object cookie : Definition.list(login.get("cookies"))) browser.addCookies(site.link(), Template.fill(Definition.text(cookie), values));
+        String cookie = Definition.text(values.get("Config.cookie"));
+        boolean useCookie = method.equals("cookie") || !cookie.isBlank();
+        URI address = resolve(base, Template.fill(Definition.text(login.get("path")), values));
+        if (!useCookie) for (Object each : Definition.list(login.get("cookies"))) browser.addCookies(base, Template.fill(Definition.text(each), values));
         Browser.Page page = null;
-        switch (method) {
-            case "cookie" -> browser.addCookies(site.link(), Definition.text(values.get("Config.cookie")));
-            case "get" -> page = browser.send(withQuery(address, encoded(inputs(login.get("inputs"), values))), null, headers);
-            case "post" -> page = browser.send(address, encoded(inputs(login.get("inputs"), values)), headers);
-            default -> page = submitForm(login, address, values, headers);
+        if (useCookie) {
+            browser.addCookies(base, cookie);
+        } else {
+            switch (method) {
+                case "get" -> page = browser.send(withQuery(address, encoded(inputs(login.get("inputs"), values))), null, headers);
+                case "post" -> page = browser.send(address, encoded(inputs(login.get("inputs"), values)), headers);
+                default -> page = submitForm(base, login, address, values, headers);
+            }
         }
         if (page != null) {
+            if (Browser.isChallenge(page)) throw new SignInNeeded(CHALLENGE_MSG);
             Document answer = html(page);
             for (Object each : Definition.list(login.get("error"))) {
                 Map<String, Object> error = Definition.map(each);
@@ -137,20 +233,22 @@ final class SiteProvider implements Provider {
                 String said = message.isEmpty() ? shown.text() : Definition.text(field(message, shown, null, values));
                 throw new SignInNeeded("it refused the sign-in" + (said.isBlank() ? "" : ", saying: " + (said.length() > 160 ? said.substring(0, 160) : said)));
             }
+            if (page.status() >= 500) throw new IOException("it answered with error " + page.status());
             if (page.status() >= 400) throw new SignInNeeded("it refused the sign-in with error " + page.status());
         }
         Map<String, Object> test = Definition.map(login.get("test"));
         if (!test.isEmpty()) {
-            Browser.Page check = browser.send(resolve(site.link(), Template.fill(Definition.text(test.get("path")), values)), null, headers);
+            Browser.Page check = browser.send(resolve(base, Template.fill(Definition.text(test.get("path")), values)), null, headers);
+            if (Browser.isChallenge(check)) throw new SignInNeeded(CHALLENGE_MSG);
+            if (check.status() >= 500) throw new IOException("it answered with error " + check.status());
             String selector = Definition.text(test.get("selector"));
             if (check.status() >= 400 || !selector.isEmpty() && select(html(check), selector) == null) throw new SignInNeeded("it did not accept the sign-in details");
         }
-        signedIn = true;
-        keepSession();
     }
 
-    private Browser.Page submitForm(Map<String, Object> login, URI address, Map<String, Object> values, Map<String, String> headers) throws IOException, InterruptedException {
+    private Browser.Page submitForm(URI base, Map<String, Object> login, URI address, Map<String, Object> values, Map<String, String> headers) throws IOException, InterruptedException {
         Browser.Page page = browser.send(address, null, headers);
+        if (Browser.isChallenge(page)) throw new SignInNeeded(CHALLENGE_MSG);
         Document document = html(page);
         Element form = select(document, Definition.text(login.getOrDefault("form", "form")));
         if (form == null) throw new IOException("its sign-in form was not found");
@@ -174,19 +272,20 @@ final class SiteProvider implements Provider {
         Map<String, String> query = new LinkedHashMap<>();
         for (var each : Definition.map(login.get("getselectorinputs")).entrySet()) query.put(each.getKey(), Definition.text(field(Definition.map(each.getValue()), document, null, values)));
         String action = login.containsKey("submitpath") ? Definition.text(login.get("submitpath")) : form.attr("action");
-        return browser.send(withQuery(resolve(action.isEmpty() || !login.containsKey("submitpath") ? page.at() : site.link(), action), encoded(query)), encoded(fields), headers);
+        return browser.send(withQuery(resolve(action.isEmpty() || !login.containsKey("submitpath") ? page.at() : base, action), encoded(query)), encoded(fields), headers);
     }
 
     private void keepSession() {
         Map<String, String> kept = new HashMap<>(saved());
         kept.put("host:", site.link().getHost());
         kept.put("session:", browser.session());
+        if (!browser.userAgent().equals(Browser.DEFAULT_USER_AGENT)) kept.put("ua:", browser.userAgent());
         vault.put(site.id(), kept);
     }
 
-    /** Whether the page shows that the session ran out. */
+    /** Whether the page shows that the session ran out. Challenge pages are handled separately so cookies stay intact. */
     private boolean signedOut(Browser.Page page, boolean json) {
-        if (site.login().isEmpty()) return false;
+        if (site.login().isEmpty() || Browser.isChallenge(page)) return false;
         if (page.status() == 401 || page.status() == 403) return true;
         String selector = Definition.text(Definition.map(site.login().get("test")).get("selector"));
         return !json && !selector.isEmpty() && select(html(page), selector) == null;
@@ -197,7 +296,26 @@ final class SiteProvider implements Provider {
     @Override
     public List<Result> search(String query) throws IOException, InterruptedException {
         ensureSignedIn();
-        Map<String, Object> values = values(), search = site.search();
+        IOException lastError = null;
+        for (URI base : candidateLinks()) {
+            try {
+                if (!base.equals(activeLink)) {
+                    activeLink = base;
+                    String cookie = saved().getOrDefault("cookie", "");
+                    if (!cookie.isBlank()) browser.addCookies(base, cookie);
+                }
+                return searchAt(base, query);
+            } catch (SignInNeeded e) {
+                throw e;
+            } catch (IOException e) {
+                lastError = e;
+            }
+        }
+        throw lastError;
+    }
+
+    private List<Result> searchAt(URI base, String query) throws IOException, InterruptedException {
+        Map<String, Object> values = values(base), search = site.search();
         values.put("Query.Q", query);
         values.put("Query.Keywords", query);
         values.put("Keywords", Filters.apply(search.get("keywordsfilters"), query, values, charset));
@@ -209,11 +327,13 @@ final class SiteProvider implements Provider {
         for (Object each : paths) {
             Map<String, Object> path = Definition.map(each);
             boolean json = "json".equals(Definition.text(Definition.map(path.get("response")).get("type")));
-            Browser.Page page = ask(path, values);
+            Browser.Page page = ask(base, path, values);
+            if (Browser.isChallenge(page)) throw new SignInNeeded(CHALLENGE_MSG);
             if (signedOut(page, json)) {
                 forget();
                 ensureSignedIn();
-                page = ask(path, values);
+                page = ask(activeLink, path, values(activeLink));
+                if (Browser.isChallenge(page)) throw new SignInNeeded(CHALLENGE_MSG);
                 if (signedOut(page, json)) throw new SignInNeeded("it signed you out again right away");
             }
             if (page.status() != 200) throw new IOException("it answered with error " + page.status());
@@ -222,10 +342,10 @@ final class SiteProvider implements Provider {
         return results;
     }
 
-    private Browser.Page ask(Map<String, Object> path, Map<String, Object> values) throws IOException, InterruptedException {
+    private Browser.Page ask(URI base, Map<String, Object> path, Map<String, Object> values) throws IOException, InterruptedException {
         Map<String, Object> search = site.search(), safe = new HashMap<>(values);
         for (String key : new String[] {"Keywords", "Query.Q", "Query.Keywords"}) safe.put(key, URLEncoder.encode(Definition.text(values.get(key)), charset).replace("+", "%20"));
-        URI address = resolve(site.link(), Template.fill(Definition.text(path.get("path")), safe));
+        URI address = resolve(base, Template.fill(Definition.text(path.get("path")), safe));
         Map<String, String> inputs = new LinkedHashMap<>();
         StringBuilder raw = new StringBuilder();
         Map<String, Object> wanted = new LinkedHashMap<>();
@@ -242,7 +362,7 @@ final class SiteProvider implements Provider {
 
     private List<Result> htmlRows(Browser.Page page, Map<String, Object> path, Map<String, Object> values, String query) throws IOException {
         if (page.body() == null) return List.of();
-        String text = Filters.apply(site.search().get("preprocessingfilters"), page.text(charset), values, charset);
+        String text = Filters.apply(site.search().get("preprocessingfilters"), page.text(pageCharset(page)), values, charset);
         boolean xml = "xml".equals(Definition.text(Definition.map(path.get("response")).get("type")));
         Document document = xml ? Jsoup.parse(text, page.at().toString(), Parser.xmlParser()) : Jsoup.parse(text, page.at().toString());
         Map<String, Object> rows = Definition.map(site.search().get("rows"));
@@ -397,7 +517,13 @@ final class SiteProvider implements Provider {
         return value instanceof Double d && d == Math.rint(d) && Math.abs(d) < 1e15 ? String.valueOf(d.longValue()) : value == null ? "" : value.toString();
     }
 
-    private Document html(Browser.Page page) { return page.body() == null ? new Document("") : Jsoup.parse(page.text(charset), page.at().toString()); }
+    private Charset pageCharset(Browser.Page page) {
+        if (!site.charset().equalsIgnoreCase("UTF-8")) return charset;
+        Charset declared = page.charset();
+        return declared != null ? declared : charset;
+    }
+
+    private Document html(Browser.Page page) { return page.body() == null ? new Document("") : Jsoup.parse(page.text(pageCharset(page)), page.at().toString()); }
 
     private static Element select(Element from, String selector) { return selector.isEmpty() ? null : from.selectFirst(selector(selector)); }
 
@@ -463,7 +589,7 @@ final class SiteProvider implements Provider {
     public Web.Reply fetch(Result result) throws IOException, InterruptedException {
         if (result.link().startsWith("magnet:")) return new Web.Reply(null, result.link());
         ensureSignedIn();
-        URI address = resolve(site.link(), result.link());
+        URI address = resolve(activeLink, result.link());
         Map<String, Object> download = site.download(), values = values();
         Map<String, String> headers = headers(download, values);
         List<?> selectors = Definition.list(download.get("selectors"));
@@ -471,6 +597,7 @@ final class SiteProvider implements Provider {
         if (selectors.isEmpty() && !download.containsKey("infohash")) return torrent(browser.send(address, null, headers));
 
         Browser.Page page = browser.send(address, null, headers);
+        if (Browser.isChallenge(page)) throw new SignInNeeded(CHALLENGE_MSG);
         if (page.magnet() != null || isTorrent(page.body())) return torrent(page);
         Document document = html(page);
         Map<String, Object> hashRule = Definition.map(download.get("infohash"));
@@ -495,6 +622,7 @@ final class SiteProvider implements Provider {
     }
 
     private static Web.Reply torrent(Browser.Page page) throws IOException {
+        if (Browser.isChallenge(page)) throw new SignInNeeded(CHALLENGE_MSG);
         if (page.magnet() != null) return new Web.Reply(null, page.magnet());
         if (page.status() != 200) throw new IOException("it answered with error " + page.status());
         if (!isTorrent(page.body())) throw new IOException("it sent something other than a torrent");

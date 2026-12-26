@@ -19,16 +19,16 @@ import (
 
 // startService starts the download service, through the guard when that is installed. It returns the service's output
 // and what tells it to save and leave, which waits until it has.
-func startService(dir string, items []string) (output io.Reader, quit func(), err error) {
+func startService(dir string, items []string, bridge *siteBridge) (output io.Reader, quit func(), err error) {
 	if programDir() != "" {
-		if output, quit, err = startGuarded(items); err == nil {
+		if output, quit, err = startGuarded(items, bridge); err == nil {
 			return output, quit, nil
 		}
 		// Without the guard ByteHole still runs. The service notices, and tells the user if its folder is locked.
 	}
 	service := exec.Command(engine.Program(dir), engine.Arguments(dir, false, items)...)
 	service.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	service.Env = engine.Environment(os.Environ())
+	service.Env = bridge.Env(os.Environ())
 	stdin, err := service.StdinPipe()
 	if err != nil {
 		return nil, nil, err
@@ -52,7 +52,7 @@ func startService(dir string, items []string) (output io.Reader, quit func(), er
 	}, nil
 }
 
-func startGuarded(items []string) (io.Reader, func(), error) {
+func startGuarded(items []string, bridge *siteBridge) (io.Reader, func(), error) {
 	wait := 2 * time.Second
 	pipe, err := winio.DialPipe(engine.Pipe, &wait)
 	for end := time.Now().Add(15 * time.Second); err != nil; pipe, err = winio.DialPipe(engine.Pipe, &wait) {
@@ -70,7 +70,7 @@ func startGuarded(items []string) (io.Reader, func(), error) {
 			items[i] = full
 		}
 	}
-	request, _ := json.Marshal(engine.Request{Items: items})
+	request, _ := json.Marshal(engine.Request{Items: items, BridgeURL: bridge.URL(), BridgeToken: bridge.Token()})
 	if _, err := pipe.Write(append(request, '\n')); err != nil {
 		pipe.Close()
 		return nil, nil, err

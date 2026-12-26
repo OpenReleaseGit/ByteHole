@@ -33,7 +33,11 @@ public interface Provider {
     default void signIn() throws IOException, InterruptedException {}
 
     /** {@code type} is text, password, checkbox, select or info. For a select, {@code options} are pairs of value and label. */
-    record Setting(String name, String type, String label, String fallback, List<String[]> options) {}
+    record Setting(String name, String type, String label, String fallback, List<String[]> options, boolean optional) {
+        public Setting(String name, String type, String label, String fallback, List<String[]> options) {
+            this(name, type, label, fallback, options, false);
+        }
+    }
 
     /** The site wants the user to sign in, or refused the details it was given. */
     final class SignInNeeded extends IOException {
