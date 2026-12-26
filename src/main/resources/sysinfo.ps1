@@ -17,6 +17,6 @@ $defender = Get-MpComputerStatus
 "defender_realtime=$($defender.RealTimeProtectionEnabled)"
 "defender_scan_running=$($defender.QuickScanInProgress -or $defender.FullScanInProgress)"
 "network_profile=$((Get-NetConnectionProfile | Select-Object -First 1).NetworkCategory)"
-"firewall_on=$([bool](Get-NetFirewallProfile | Where-Object Enabled -eq $true))"
+"firewall_on=$([bool](Get-NetFirewallProfile | Where-Object Enabled -eq 'True'))"
 $driver = Get-NetAdapter -Physical | Where-Object Status -eq 'Up' | Select-Object -First 1
 "network_driver_date=$($driver.DriverDate)"

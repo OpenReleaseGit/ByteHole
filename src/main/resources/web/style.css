@@ -240,6 +240,46 @@ button:disabled { opacity: .55; cursor: default; }
 .check[data-level=busy] .dot { background: var(--pink); animation: breathe 1s infinite; }
 #checks-note { padding-top: 10px; border-top: 1px solid var(--line); }
 
+/* The assistant: a feed of notes, cards that wait for a yes, and the box to ask in. */
+#dock .unread { position: relative; }
+#dock .unread::after { content: ""; position: absolute; right: 18px; top: 7px; width: 9px; height: 9px; border-radius: 50%; background: var(--pink); }
+.plain { font-size: 12.5px; font-weight: 500; color: var(--cyan); }
+.plain:hover { color: var(--ink); }
+#a-feed { flex: 1; min-height: 60px; overflow: hidden auto; display: flex; flex-direction: column; gap: 10px; scrollbar-width: thin; scrollbar-color: var(--hover) transparent; }
+#a-thinking { font-size: 12.5px; animation: breathe 1.6s ease-in-out infinite; }
+#a-thinking:empty { display: none; }
+.note { padding: 11px 13px; border-radius: 14px; background: var(--raised); display: grid; gap: 8px; user-select: text; }
+.note p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.note.you { justify-self: end; align-self: flex-end; max-width: 88%; background: var(--hover); border-bottom-right-radius: 5px; }
+.note.ai { border-top-left-radius: 5px; }
+.note.app { background: none; box-shadow: inset 0 0 0 1px var(--line); }
+.note footer { display: flex; justify-content: space-between; font-size: 12px; }
+.did { list-style: none; padding: 0; display: grid; gap: 4px; font-size: 13px; }
+.did li { padding-left: 20px; position: relative; overflow-wrap: anywhere; }
+.did li::before { content: ""; position: absolute; left: 3px; top: .3em; width: 9px; height: 5px; border: solid var(--green); border-width: 0 0 2px 2px; rotate: -45deg; }
+.offer { padding: 10px 12px; border-radius: 11px; background: var(--space); display: grid; gap: 9px; }
+.offer > div { display: grid; }
+.offer b { font-weight: 600; overflow-wrap: anywhere; }
+.offer .pair { justify-self: end; }
+.ideas { display: flex; flex-wrap: wrap; gap: 7px; }
+.ideas button { text-align: left; }
+#a-form { display: flex; gap: 8px; }
+#a-form input { flex: 1; min-width: 0; height: 38px; padding: 0 13px; border-radius: 11px; border: 1px solid var(--line); background: var(--space); outline: none; user-select: text; }
+#a-form input:focus { border-color: var(--pink); }
+#a-form button { height: 38px; border-radius: 11px; }
+#a-plan { font-size: 12.5px; }
+#a-plan.full span { color: var(--amber); }
+.account { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 15px; border-radius: 13px; background: var(--raised); }
+.account > div { min-width: 0; }
+.account b { font-weight: 600; }
+.account p { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; }
+.account .problem { color: var(--amber); }
+.account button { flex: none; }
+.account .primary { height: 38px; padding: 0 16px; border-radius: 11px; }
+.account.on { box-shadow: inset 3px 0 var(--green); }
+.drawer .account { flex-direction: column; align-items: stretch; gap: 11px; }
+.fine { font-size: 12px; line-height: 1.4; color: var(--faint); padding: 9px 2px 4px; }
+
 #review .sheet { width: min(620px, 92vw); }
 #r-files { overflow: hidden auto; padding: 0 3px; min-height: 60px; scrollbar-width: thin; scrollbar-color: var(--hover) transparent; }
 #r-files .waiting { padding: 22px 0; text-align: center; animation: breathe 2s infinite; }

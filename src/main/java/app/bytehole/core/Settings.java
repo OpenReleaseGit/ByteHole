@@ -14,7 +14,7 @@ public final class Settings {
         for (String on : new String[] {"seedAfter", "extraTrackers", "keepAwake", "guardUplink", "dht", "lsd", "portMapping", "closeToTray",
                 "reviewAdds", "notifyDone", "topDock", "aiWatch", "aiActs"}) flag(on, true);
         for (String off : new String[] {"sequential", "preallocate", "antivirusSkip", "setupDone",
-                "vpnGuard", "autoSort", "defenderScan", "watchFolder", "clipboard", "phoneRemote", "voice"}) flag(off, false);
+                "vpnGuard", "autoSort", "defenderScan", "watchFolder", "clipboard", "phoneRemote", "voice", "aiWelcomed"}) flag(off, false);
         range("maxConnections", 1500, 50, 5000);
         range("requestQueue", 2000, 250, 5000);
         range("connectRate", 150, 20, 400);

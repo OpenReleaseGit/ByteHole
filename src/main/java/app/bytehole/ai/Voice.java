@@ -43,7 +43,7 @@ import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream;
  * fetched the first time the user turns speech on. It runs as a program of its own, only while there is something to say.
  */
 public final class Voice implements AutoCloseable {
-    public enum State { MISSING, FETCHING, READY, FAILED }
+    public enum State { MISSING, FETCHING, READY, FAILED, BROKEN }
 
     /** A file to fetch. A checksum that differs means a damaged or swapped file, and it is not used. */
     private record Part(String url, long size, String sha256) {}
@@ -114,7 +114,10 @@ public final class Voice implements AutoCloseable {
             Path sound = folder.resolve("speech.wav");
             try {
                 if (Settings.on(config, "voice") && synthesize(words, sound)) play(sound);
-            } catch (IOException | UnsupportedAudioFileException | LineUnavailableException | IllegalArgumentException e) {
+            } catch (IOException e) {
+                Log.error("The voice program did not start", e);
+                state = State.BROKEN;
+            } catch (UnsupportedAudioFileException | LineUnavailableException | IllegalArgumentException e) {
                 Log.info("Could not speak: " + e);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
@@ -149,6 +152,7 @@ public final class Voice implements AutoCloseable {
         if (!process.waitFor(60, TimeUnit.SECONDS)) process.destroyForcibly();
         else if (process.exitValue() == 0) return true;
         Log.info("The voice program failed");
+        state = State.BROKEN;
         return false;
     }
 

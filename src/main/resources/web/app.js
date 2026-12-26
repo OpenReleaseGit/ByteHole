@@ -6,6 +6,7 @@ import { createDiscover } from './discover.js';
 import { createReview } from './review.js';
 import { createDownloads, isStopped, percentText as percent, speedOf } from './downloads.js';
 import { createStrip } from './strip.js';
+import { createAssistant } from './assistant.js';
 import qrcode from './vendor/qrcode.js';
 
 const params = new URLSearchParams(location.search);
@@ -31,6 +32,9 @@ const review = createReview({ send, demo });
 
 const downloads = createDownloads({ send, pick });
 const strip = createStrip({ send, shell, scene, fullView: () => (view === 'list' ? 'bare' : 'full'), set: (key, value) => set(key, value) });
+const assistant = createAssistant({ send, demo, select: (id) => select(id), set: (key, value) => set(key, value),
+  openSettings: () => { settingsTab = 'assistant'; openSettings(); },
+  moved: (opened) => { if (opened && selectedId) select(null); layout(); } });
 Object.assign(window.bytehole, { dock: strip.dock, shape: strip.shape });
 
 /** Asks the Windows shell around the page to do something only it can. Resolves to null outside the app's window. */
@@ -123,6 +127,7 @@ function render() {
   if (!view) showView(state.settings.view);
   downloads.render(state, selectedId);
   strip.render(state);
+  assistant.render(state);
   renderDetail();
   if (!$('settings').hidden) renderSettings(false);
   if (wizardStep < 0 && state.settings.setupDone !== 'true') openWizard();
@@ -180,7 +185,7 @@ $('banner-act').addEventListener('click', () => {
 
 /** Keeps the hole centred in the space the side panels leave free. */
 function layout() {
-  const wide = innerWidth >= 1000, left = 0, right = wide && !$('detail').hidden ? 362 : 0;
+  const wide = innerWidth >= 1000, left = 0, right = wide && !($('detail').hidden && $('assistant').hidden) ? 362 : 0;
   scene.setInsets(left, right);
   $('list').style.right = right ? right + 22 + 'px' : '';
   $('readout').style.left = left + 'px';
@@ -215,6 +220,7 @@ function select(id) {
   selectedId = id;
   scene.select(id);
   $('detail').hidden = !id;
+  if (id && assistant.isOpen()) assistant.close();
   layout();
   $('d-confirm').hidden = true;
   $('d-actions').hidden = false;
@@ -479,11 +485,12 @@ function phoneCode() {
 /** Rebuilds the page when asked to; between polls it only refreshes what can change behind the user's back. */
 function renderSettings(rebuild) {
   const body = $('settings-body');
-  const key = settingsTab + state.settings.downloadDir + state.overdrive.on + shellStatus.default + shellStatus.startup + state.settings.watchDir + state.phone + state.settings.whenDone;
+  const key = settingsTab + (settingsTab === 'assistant' ? assistant.settingsKey() : '') + state.settings.downloadDir + state.overdrive.on + shellStatus.default + shellStatus.startup + state.settings.watchDir + state.phone + state.settings.whenDone;
   if (!rebuild && (body.dataset.key === key || body.contains(document.activeElement) && document.activeElement.matches('input'))) return;
   const scrolled = body.scrollTop;
   body.dataset.key = key;
-  body.replaceChildren(...(settingsTab === 'easy' ? EASY : ADVANCED).map(settingRow).filter(Boolean));
+  body.replaceChildren(...(settingsTab === 'assistant' ? assistant.settingRows(field, () => renderSettings(true))
+    : (settingsTab === 'easy' ? EASY : ADVANCED).map(settingRow).filter(Boolean)));
   body.scrollTop = scrolled;
   document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === settingsTab));
 }
@@ -607,6 +614,7 @@ function openMenu(id, x, y) {
     t.progress < 1 && ['Go first', () => send('move', { id, place: 0 })],
     ['Open folder', () => send('open', { id })],
     t.progress < 1 && ['Find more peers', () => send('hunt', { id })],
+    ['Ask the assistant', () => assistant.ask('How is this download doing, and can it go faster?', id)],
     ['Details', () => select(id)],
   ];
   items.push(['Remove…', () => { select(id); $('d-confirm').hidden = false; $('d-actions').hidden = true; }, 'danger']);
@@ -619,6 +627,7 @@ function openMenu(id, x, y) {
 const ACTIONS = {
   add: () => $('file').click(),
   feeds: () => discover.toggle('feeds'),
+  assistant: () => (assistant.isOpen() ? assistant.close() : assistant.open()),
   mini: () => strip.become('mini'),
   minimise: () => strip.dock(),
   orbit: () => chooseView('orbit'),
@@ -645,6 +654,7 @@ document.addEventListener('click', (e) => {
     const panel = close.closest('aside, section');
     if (panel.id === 'review') review.later();
     if (panel.id === 'detail') select(null);
+    else if (panel.id === 'assistant') assistant.close();
     else panel.hidden = true;
     layout();
   }
@@ -663,6 +673,7 @@ addEventListener('keydown', (e) => {
     else if (!$('discover').hidden) { discover.close(); $('omni-input').blur(); }
     else if (!$('settings').hidden) $('settings').hidden = true;
     else if (!$('link-card').hidden) $('link-card').hidden = true;
+    else if (assistant.isOpen()) assistant.close();
     else if (selectedId) select(null);
   } else if (e.ctrlKey && e.key.toLowerCase() === 'o') { e.preventDefault(); ACTIONS.add(); }
   else if (typing || !$('wizard').hidden || !$('review').hidden) return;

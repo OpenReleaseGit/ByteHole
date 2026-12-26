@@ -8,3 +8,13 @@ Eclipse Temurin OpenJDK 25, GPLv2 with Classpath
 Barlow and Michroma fonts, SIL Open Font License    see the OFL files here
 Tracker list from ngosang/trackerslist              https://github.com/ngosang/trackerslist
 qrcode-generator by Kazuhiko Arase, MIT           https://github.com/kazuhikoarase/qrcode-generator
+
+Apache Commons Compress, IO, Lang and Codec,
+  Apache License 2.0                              https://commons.apache.org
+
+Downloaded only when the user turns the voice on, and run as a separate program:
+
+Kokoro-82M voice (hexgrad), Apache License 2.0      https://huggingface.co/hexgrad/Kokoro-82M
+sherpa-onnx (k2-fsa), Apache License 2.0            https://github.com/k2-fsa/sherpa-onnx
+ONNX Runtime (Microsoft), MIT                       https://onnxruntime.ai
+espeak-ng, inside sherpa-onnx, GPL 3                https://github.com/espeak-ng/espeak-ng

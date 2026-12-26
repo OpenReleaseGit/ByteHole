@@ -43,6 +43,7 @@
   </div>
   <button data-act="add" data-tip="Open a torrent file  ·  Ctrl+O"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>Add file</span></button>
   <button data-act="feeds" data-tip="Follow a feed and grab new releases by themselves"><svg viewBox="0 0 24 24"><path d="M5 11a8 8 0 0 1 8 8M5 5a14 14 0 0 1 14 14"/><circle cx="6" cy="18" r="1.2"/></svg><span>Feeds</span></button>
+  <button data-act="assistant" data-tip="Assistant: finds out what is wrong and fixes it"><svg viewBox="0 0 24 24"><path d="M12 4l1.7 4.8L18.500 10.500l-4.800 1.700L12 17l-1.700-4.800L5.500 10.500l4.800-1.700z"/><path d="M18.500 16v4M16.500 18h4"/></svg><span>Assistant</span></button>
   <button data-act="mini" data-tip="Shrink to a small floating window"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4z"/><path d="M13 12h5v5h-5z"/></svg><span>Mini</span></button>
   <button data-act="minimise" data-tip="Shrink to a bar at the top of the screen"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4z"/><path d="M8 9h8"/></svg><span>Dock</span></button>
   <i></i>
@@ -99,6 +100,16 @@
   <div id="d-files"></div>
 </aside>
 
+<aside id="assistant" class="glass drawer right" hidden>
+  <header><h2>Assistant</h2><span class="pair"><button id="a-settings" class="plain">Settings</button><button class="x" data-close>×</button></span></header>
+  <div id="a-welcome" class="account on" hidden><div><b>You're using your ChatGPT plan</b><p class="faint">Questions and fixes count toward your plan. You can manage that in ChatGPT's settings.</p></div><button id="a-got-it" class="primary">Got it</button></div>
+  <div id="a-feed"></div>
+  <p id="a-thinking" class="faint"></p>
+  <div id="a-join" class="account"><div><b>Use your ChatGPT plan</b><p id="a-join-text" class="faint"></p></div><button id="a-connect" class="primary"></button></div>
+  <form id="a-form"><input id="a-input" placeholder="Ask about your downloads" aria-label="Ask the assistant" maxlength="2000" autocomplete="off"><button class="primary">Ask</button></form>
+  <p id="a-plan" class="row"><span id="a-plan-text" class="faint"></span><button id="a-usage" class="plain">Manage usage</button></p>
+</aside>
+
 <section id="review" class="veil" hidden>
   <div class="glass sheet">
     <header><h2 id="r-name"></h2><button class="x" data-close title="Decide later">×</button></header>
@@ -113,7 +124,7 @@
 <section id="settings" class="veil" hidden>
   <div class="glass sheet">
     <header>
-      <div class="tabs"><button data-tab="easy" class="on">Easy</button><button data-tab="advanced">Advanced</button></div>
+      <div class="tabs"><button data-tab="easy" class="on">Easy</button><button data-tab="assistant">Assistant</button><button data-tab="advanced">Advanced</button></div>
       <button class="x" data-close>×</button>
     </header>
     <div id="settings-body"></div>
