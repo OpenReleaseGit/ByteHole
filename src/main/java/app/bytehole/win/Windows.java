@@ -104,6 +104,33 @@ public final class Windows {
         }
     }
 
+    /** Encrypts so that only the signed-in Windows user can read it back. */
+    public static byte[] protect(byte[] plain) throws java.io.IOException { return dataProtection("CryptProtectData", plain); }
+
+    public static byte[] unprotect(byte[] secret) throws java.io.IOException { return dataProtection("CryptUnprotectData", secret); }
+
+    /** Both calls take and fill a DATA_BLOB: a length, padding, and a pointer to memory that Windows allocates. */
+    private static byte[] dataProtection(String name, byte[] input) throws java.io.IOException {
+        final int noPrompts = 0x1;
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment in = arena.allocate(16, 8), out = arena.allocate(16, 8);
+            in.set(ValueLayout.JAVA_INT, 0, input.length);
+            in.set(ValueLayout.ADDRESS, 8, arena.allocateFrom(ValueLayout.JAVA_BYTE, input));
+            int ok = (int) function("crypt32", name, FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS,
+                    ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_INT, ValueLayout.ADDRESS))
+                    .invokeExact(in, MemorySegment.NULL, MemorySegment.NULL, MemorySegment.NULL, MemorySegment.NULL, noPrompts, out);
+            if (ok == 0) throw new java.io.IOException("Windows refused " + name);
+            MemorySegment made = out.get(ValueLayout.ADDRESS, 8);
+            byte[] result = made.reinterpret(out.get(ValueLayout.JAVA_INT, 0)).toArray(ValueLayout.JAVA_BYTE);
+            MemorySegment left = (MemorySegment) function("kernel32", "LocalFree", FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS)).invokeExact(made);
+            return result;
+        } catch (java.io.IOException e) {
+            throw e;
+        } catch (Throwable e) {
+            throw new java.io.IOException(e);
+        }
+    }
+
     private static final MethodHandle LAST_INPUT = !PRESENT ? null : function("user32", "GetLastInputInfo",
             FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS));
     private static final MethodHandle TICKS = !PRESENT ? null : function("kernel32", "GetTickCount", FunctionDescriptor.of(ValueLayout.JAVA_INT));

@@ -1,0 +1,47 @@
+# Written for ByteHole. The Archive's own search answers in JSON.
+id: internet-archive
+name: Internet Archive
+description: Films, music, books and software
+type: public
+links:
+  - https://archive.org/
+caps:
+  categorymappings:
+    - {id: movies, cat: Movies}
+    - {id: audio, cat: Audio}
+    - {id: etree, cat: Audio}
+    - {id: texts, cat: Books}
+    - {id: software, cat: PC}
+    - {id: data, cat: Data}
+search:
+  # Only plain lower case words reach the Archive, so nothing typed can act as one of its search operators.
+  keywordsfilters:
+    - {name: tolower}
+    - {name: re_replace, args: ["[^\\p{L}\\p{N}' ]+", " "]}
+    - {name: trim}
+    - {name: re_replace, args: ["\\s+", " AND "]}
+  # Titles first, then everything the Archive knows about an item.
+  paths:
+    - path: advancedsearch.php
+      inputs: {q: "title:({{ .Keywords }}) AND format:\"Archive BitTorrent\" AND NOT access-restricted-item:true"}
+      response: {type: json}
+    - path: advancedsearch.php
+      inputs: {q: "({{ .Keywords }}) AND format:\"Archive BitTorrent\" AND NOT access-restricted-item:true"}
+      response: {type: json}
+  inputs:
+    $raw: "fl[]=identifier&fl[]=title&fl[]=item_size&fl[]=mediatype&fl[]=year&fl[]=downloads&fl[]=licenseurl&sort[]=downloads+desc"
+    rows: 80
+    output: json
+  rows:
+    selector: response.docs
+  fields:
+    _id: {selector: identifier}
+    title: {selector: title, default: "{{ .Result._id }}"}
+    category: {selector: mediatype, optional: true}
+    size: {selector: item_size, optional: true}
+    year: {selector: year, optional: true}
+    grabs: {selector: downloads, optional: true}
+    _public: {selector: licenseurl, optional: true, filters: [{name: regexp, args: "publicdomain"}]}
+    _commons: {selector: licenseurl, optional: true, filters: [{name: regexp, args: "creativecommons\\.org/licenses"}]}
+    license: {text: "{{ if .Result._public }}Public domain{{ else }}{{ if .Result._commons }}Creative Commons{{ end }}{{ end }}"}
+    download: {text: "/download/{{ .Result._id }}/{{ .Result._id }}_archive.torrent"}

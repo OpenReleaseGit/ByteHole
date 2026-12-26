@@ -15,6 +15,8 @@ import app.bytehole.net.Feeds;
 import app.bytehole.net.Link;
 import app.bytehole.net.LinkWatch;
 import app.bytehole.net.Search;
+import app.bytehole.search.Provider;
+import app.bytehole.search.Providers;
 import app.bytehole.win.Overdrive;
 import app.bytehole.win.Windows;
 import com.sun.net.httpserver.HttpExchange;
@@ -118,6 +120,8 @@ public final class Server implements AutoCloseable {
                 send(exchange, 200, "application/json", searchState());
             } else if (path.equals("/api/folders") && exchange.getRequestMethod().equals("GET")) {
                 send(exchange, 200, "application/json", Folders.list(query.getOrDefault("path", "")));
+            } else if (path.equals("/api/providers") && exchange.getRequestMethod().equals("GET")) {
+                send(exchange, 200, "application/json", providerState());
             } else if (path.equals("/api/feeds") && exchange.getRequestMethod().equals("GET")) {
                 send(exchange, 200, "application/json", feedState());
             } else if (exchange.getRequestMethod().equals("POST") && "1".equals(exchange.getRequestHeaders().getFirst("X-ByteHole"))) {
@@ -230,10 +234,20 @@ public final class Server implements AutoCloseable {
                 int index = Integer.parseInt(q.get("n"));
                 if (s.id() != Integer.parseInt(q.get("search")) || index < 0 || index >= s.arrivals().size()) return false;
                 Search.Result picked = s.arrivals().get(index);
-                autopilot.bring(picked.link(), picked.title(), true);
+                autopilot.bring(() -> search.fetch(picked), picked.title(), true);
             }
             case "source-add" -> tell(search.add(q.getOrDefault("kind", ""), q.getOrDefault("url", ""), new String(body, StandardCharsets.UTF_8)), "Search source added.");
-            case "source-turn" -> search.turn(Search.Kind.valueOf(q.get("kind")), "1".equals(q.get("on")));
+            case "provider-turn" -> search.providers().turn(q.get("id"), "1".equals(q.get("on")));
+            case "provider-test" -> tell(search.providers().test(q.get("id")), "That site is working.");
+            case "provider-save" -> {
+                Map<String, String> filled = new HashMap<>();
+                if (Json.parse(new String(body, StandardCharsets.UTF_8)) instanceof Map<?, ?> given) given.forEach((k, v) -> filled.put(String.valueOf(k), String.valueOf(v)));
+                tell(search.providers().configure(q.get("id"), filled), "Signed in.");
+            }
+            case "provider-signout" -> search.providers().signOut(q.get("id"));
+            case "provider-add" -> tell(search.providers().add(new String(body, StandardCharsets.UTF_8)), "Search site added.");
+            case "provider-remove" -> search.providers().remove(q.get("id"));
+            case "providers-update" -> autopilot.say(search.providers().update());
             case "source-remove" -> search.remove(Integer.parseInt(q.get("n")));
             case "feed-add" -> tell(autopilot.feeds().add(q.getOrDefault("url", ""), q.getOrDefault("words", "")), "Feed added.");
             case "feed-remove" -> autopilot.feeds().remove(Integer.parseInt(q.get("n")));
@@ -399,9 +413,30 @@ public final class Server implements AutoCloseable {
         s.problems().forEach(j::value);
         j.endArray().key("waiting").array();
         s.waiting().forEach(j::value);
-        j.endArray().key("builtIn").array();
-        for (Search.Source source : Search.BUILT_IN) j.object().put("kind", source.kind().name()).put("name", source.name()).put("on", search.on(source.kind())).endObject();
         j.endArray().key("sources").array();
+        for (Search.Source source : search.sources()) j.object().put("name", source.name()).put("url", source.url()).endObject();
+        return j.endArray().endObject().toString();
+    }
+
+    private String providerState() {
+        Json j = new Json().object().put("version", search.providers().version()).key("limits").object();
+        for (String key : new String[] {"providerSeconds", "providerCacheMinutes", "providerGapMs"}) j.put(key, Settings.number(config, key));
+        j.endObject().key("providers").array();
+        for (Providers.Listed l : search.providers().list()) {
+            Providers.Health h = l.health();
+            j.object().put("id", l.provider().id()).put("name", l.provider().name()).put("about", l.provider().about()).put("on", l.on()).put("own", l.own()).put("login", l.login())
+                    .put("state", h.state().name()).put("millis", h.millis()).put("found", h.found()).put("at", h.at()).put("problem", h.problem()).put("restUntil", h.restUntil()).key("fields").array();
+            for (Provider.Setting s : l.provider().settings()) {
+                // Passwords never leave the service; the page only learns that one is saved.
+                boolean secret = s.type().equals("password");
+                j.object().put("name", s.name()).put("type", s.type()).put("label", s.label()).put("value", secret ? "" : l.filled().getOrDefault(s.name(), s.fallback()))
+                        .put("saved", l.filled().containsKey(s.name())).key("options").array();
+                for (String[] option : s.options()) j.array().value(option[0]).value(option[1]).endArray();
+                j.endArray().endObject();
+            }
+            j.endArray().endObject();
+        }
+        j.endArray().key("servers").array();
         for (Search.Source source : search.sources()) j.object().put("name", source.name()).put("url", source.url()).endObject();
         return j.endArray().endObject().toString();
     }
