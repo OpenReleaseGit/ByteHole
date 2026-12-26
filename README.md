@@ -8,9 +8,9 @@
 
 A fast, protected torrent app for Windows that turns every download<br>into a planet and feeds it to a black hole.
 
-<a href="https://github.com/zodyking/bytehole/raw/main/ByteHole-Setup.exe"><img src="docs/download-button.webp" width="450" alt="Download ByteHole for Windows"></a>
+<a href="https://github.com/zodyking/bytehole/raw/main/ByteHole-Setup.exe"><img src="docs/installer-button.webp" width="450" alt="Download the ByteHole installer for Windows"></a>
 
-Free &nbsp;·&nbsp; Windows 10 and 11 &nbsp;·&nbsp; Installs in seconds
+Open <code>ByteHole-Setup.exe</code>, press <b>Install</b>, and you're ready.
 
 [Features](#features) &nbsp;·&nbsp; [Security](#security) &nbsp;·&nbsp; [Questions](#questions) &nbsp;·&nbsp; [Speed test](#speed-test)
 
@@ -99,7 +99,7 @@ Download the installer again and open it. Your downloads and settings stay as th
 </details>
 
 <details>
-<summary><b>I have the older version that didn't need installing. Do I lose my downloads?</b></summary>
+<summary><b>I have an older ByteHole from before the installer. Do I lose my downloads?</b></summary>
 <br>
 No. The installer finds the old ByteHole or Greedy Torrent, moves your download list and settings into the new one and deletes the old copy. Files you have downloaded stay where they are. If you use Overdrive, turn it off and on once afterwards.
 </details>
