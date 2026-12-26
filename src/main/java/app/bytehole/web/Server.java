@@ -262,6 +262,11 @@ public final class Server implements AutoCloseable {
             }
             case "provider-signout" -> search.providers().signOut(q.get("id"));
             case "provider-add" -> tell(search.providers().add(new String(body, StandardCharsets.UTF_8)), "Search site added.");
+            case "provider-make" -> {
+                Providers.Made made = search.providers().make(new String(body, StandardCharsets.UTF_8));
+                autopilot.say(made.said());
+                return made.added();
+            }
             case "provider-remove" -> search.providers().remove(q.get("id"));
             case "providers-update" -> autopilot.say(search.providers().update());
             case "source-remove" -> search.remove(Integer.parseInt(q.get("n")));

@@ -8,7 +8,7 @@ import (
 )
 
 // The window's other shapes: a small square that floats in a corner, a bar docked to the top of the screen, and that
-// bar tucked away to a tab. All are the one window without its frame; the page draws itself to fit.
+// bar tucked away to a tab. All are the one window without its frame, above every other app; the page draws itself to fit.
 
 const (
 	shapeFull, shapeMini, shapeDock, shapeTuck = "full", "mini", "dock", "tuck"
@@ -28,7 +28,7 @@ const (
 )
 
 // Width, height and corner radius at 100% display scale.
-var shapeSizes = map[string][3]int32{shapeMini: {230, 230, 16}, shapeDock: {600, 72, 22}, shapeTuck: {84, 44, 18}}
+var shapeSizes = map[string][3]int32{shapeMini: {230, 270, 16}, shapeDock: {600, 72, 22}, shapeTuck: {84, 44, 18}}
 
 var (
 	gdi32               = syscall.NewLazyDLL("gdi32.dll")
@@ -39,11 +39,9 @@ var (
 	clientToScreen      = user32.NewProc("ClientToScreen")
 	monitorFromWindow   = user32.NewProc("MonitorFromWindow")
 	getMonitorInfo      = user32.NewProc("GetMonitorInfoW")
-	getForegroundWindow = user32.NewProc("GetForegroundWindow")
 	getWindow           = user32.NewProc("GetWindow")
 	isWindowVisible     = user32.NewProc("IsWindowVisible")
 	getWindowTextLength = user32.NewProc("GetWindowTextLengthW")
-	getClassName        = user32.NewProc("GetClassNameW")
 	dwmGetWindowAttr    = dwmapi.NewProc("DwmGetWindowAttribute")
 )
 
@@ -95,7 +93,7 @@ func (s *shell) take(shape string) {
 		getWindowPlacement.Call(s.window, uintptr(unsafe.Pointer(&s.fullPlace)))
 		s.fullStyle, _, _ = setWindowLongPtr.Call(s.window, gwlStyle, bareStyle)
 	}
-	s.shape, s.covered = shape, false
+	s.shape = shape
 	if !small {
 		setWindowLongPtr.Call(s.window, gwlStyle, s.fullStyle&^0x01000000) // without WS_MAXIMIZE, so the placement below maximises it properly
 		setWindowRgn.Call(s.window, 0, 1)
@@ -116,10 +114,6 @@ func (s *shell) take(shape string) {
 		setWindowPos.Call(s.window, topMost, uintptr(x), uintptr(y), uintptr(width), uintptr(height), swpFrameChanged|swpShowWindow|swpNoActivate)
 	}
 	s.view.Eval("bytehole.shape('" + shape + "')")
-	if shape == shapeDock && !s.watching {
-		s.watching = true
-		go s.watchFullScreen()
-	}
 }
 
 // fly closes the window in around the black hole at this point of the page, then sends what is left to the top of the
@@ -199,49 +193,4 @@ func (s *shell) focusNext() {
 			return
 		}
 	}
-}
-
-// watchFullScreen keeps the dock behind games and videos that fill its screen.
-func (s *shell) watchFullScreen() {
-	for docked := true; docked; {
-		time.Sleep(1200 * time.Millisecond)
-		answer := make(chan bool, 1)
-		s.view.Dispatch(func() {
-			if s.shape != shapeDock && s.shape != shapeTuck {
-				s.watching = false
-				answer <- false
-				return
-			}
-			if covered := s.fullScreenAbove(); covered != s.covered {
-				s.covered = covered
-				order := topMost
-				if covered {
-					order = 1 // HWND_BOTTOM
-				}
-				setWindowPos.Call(s.window, order, 0, 0, 0, 0, swpNoSize|swpNoMove|swpNoActivate)
-			}
-			answer <- true
-		})
-		select {
-		case docked = <-answer:
-		case <-time.After(time.Minute): // the window is gone
-			return
-		}
-	}
-}
-
-func (s *shell) fullScreenAbove() bool {
-	front, _, _ := getForegroundWindow.Call()
-	if front == 0 || front == s.window {
-		return false
-	}
-	var name [64]uint16
-	getClassName.Call(front, uintptr(unsafe.Pointer(&name)), 64)
-	if class := syscall.UTF16ToString(name[:]); class == "Progman" || class == "WorkerW" { // the desktop itself
-		return false
-	}
-	var at rect
-	getWindowRect.Call(front, uintptr(unsafe.Pointer(&at)))
-	screen, _ := screenOf(s.window)
-	return at.left <= screen.left && at.top <= screen.top && at.right >= screen.right && at.bottom >= screen.bottom
 }

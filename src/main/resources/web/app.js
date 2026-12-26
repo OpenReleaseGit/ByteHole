@@ -711,7 +711,6 @@ addEventListener('drop', (e) => {
 
 // ---- Dock, panels and keys ----
 
-$('mini-back').addEventListener('click', () => strip.become('full'));
 $('space').addEventListener('pointerdown', (e) => { if (strip.current() === 'mini' && e.button === 0) shell('drag'); });
 
 /** The menu on a right-click, for a planet or a row in the list. */
