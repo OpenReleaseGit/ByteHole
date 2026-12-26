@@ -11,10 +11,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.util.List;
 import java.util.concurrent.CancellationException;
 
 /**
- * Writes a file out again from start to end, at its full size, and puts the copy in its place.
+ * Writes files out again from start to end, at their full size. A copy replaces its original, or, when it goes to
+ * another folder, leaves the original where it is.
  *
  * <p>Windows keeps a list of where the parts of a file lie on the drive, and that list has a maximum length. A huge
  * download that arrives in random order can fill it, and then every further write fails with error 665. Written in
@@ -27,22 +29,24 @@ final class Rebuild {
     private static final int BLOCK = 8 << 20;
     private static final int SWAP_TRIES = 40;
 
-    private final Path file, copy;
-    private final long size;
+    /** One file to write out: {@code to} is the same as {@code from} for a repair in place. */
+    record Part(Path from, Path to, long size) {}
+
+    private final List<Part> parts;
+    private final long total;
     private volatile long written;
     private volatile boolean changed;
     private boolean cancelled, started;
     private Thread thread;
 
-    Rebuild(Path file, long size) {
-        this.file = file;
-        this.copy = copyOf(file);
-        this.size = size;
+    Rebuild(List<Part> parts) {
+        this.parts = List.copyOf(parts);
+        this.total = parts.stream().mapToLong(Part::size).sum();
     }
 
     static Path copyOf(Path file) { return file.resolveSibling(file.getFileName() + SUFFIX); }
 
-    double fraction() { return size == 0 ? 0 : (double) written / size; }
+    double fraction() { return total == 0 ? 0 : (double) written / total; }
 
     /** The original was written to during the copy, so the result has to be verified. */
     boolean originalChanged() { return changed; }
@@ -59,14 +63,14 @@ final class Rebuild {
         thread = Thread.ofPlatform().name("rebuild").daemon().start(() -> {
             IOException problem = null;
             try {
-                run();
+                for (Part part : parts) write(part);
             } catch (CancellationException e) {
                 return;
             } catch (IOException e) {
-                Log.error("Could not rebuild " + file, e);
+                Log.error("Could not rebuild " + parts, e);
                 problem = e;
             } finally {
-                deleteCopy();
+                parts.forEach(Rebuild::deleteCopy);
             }
             done.accept(problem);
         });
@@ -79,39 +83,43 @@ final class Rebuild {
         if (running != null) running.join(millis);
     }
 
-    private void run() throws IOException {
+    private void write(Part part) throws IOException {
+        Path file = part.from, copy = copyOf(part.to);
+        Files.createDirectories(copy.toAbsolutePath().getParent());
         var modified = Files.getLastModifiedTime(file);
         Files.write(copy, new byte[0]);
         decompress(copy);
         try (FileChannel in = FileChannel.open(file, StandardOpenOption.READ);
              FileChannel out = FileChannel.open(copy, StandardOpenOption.WRITE)) {
             ByteBuffer block = ByteBuffer.allocateDirect(BLOCK);
-            while (written < size) {
+            long done = 0;
+            while (done < part.size) {
                 if (isCancelled()) throw new CancellationException();
-                block.clear().limit((int) Math.min(BLOCK, size - written));
-                while (block.hasRemaining() && in.read(block, written + block.position()) >= 0) { }
+                block.clear().limit((int) Math.min(BLOCK, part.size - done));
+                while (block.hasRemaining() && in.read(block, done + block.position()) >= 0) { }
                 // The part that has not arrived yet is claimed with zeros.
                 while (block.hasRemaining()) block.put((byte) 0);
                 block.flip();
-                long at = written;
+                long at = done;
                 while (block.hasRemaining()) at += out.write(block, at);
-                written = at;
+                written += at - done;
+                done = at;
             }
             out.force(true);
         }
-        changed = !Files.getLastModifiedTime(file).equals(modified);
-        swap();
+        changed |= !Files.getLastModifiedTime(file).equals(modified);
+        swap(copy, part.to);
     }
 
-    private void swap() throws IOException {
+    private void swap(Path copy, Path target) throws IOException {
         for (int attempt = 1; ; attempt++) {
             try {
                 synchronized (this) {
                     if (cancelled) throw new CancellationException();
                     try {
-                        Files.move(copy, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                        Files.move(copy, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
                     } catch (AtomicMoveNotSupportedException e) {
-                        Files.move(copy, file, StandardCopyOption.REPLACE_EXISTING);
+                        Files.move(copy, target, StandardCopyOption.REPLACE_EXISTING);
                     }
                 }
                 return;
@@ -140,7 +148,8 @@ final class Rebuild {
         }
     }
 
-    private void deleteCopy() {
+    private static void deleteCopy(Part part) {
+        Path copy = copyOf(part.to);
         try {
             Files.deleteIfExists(copy);
         } catch (IOException e) {

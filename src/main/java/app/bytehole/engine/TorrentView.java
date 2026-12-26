@@ -20,10 +20,11 @@ public record TorrentView(
      * @param speeds the speed over its whole life, one point every {@code speedStep} seconds; only for the open torrent
      * @param uploaded bytes sent to others over its whole life
      * @param sharedSeconds time spent sharing since it finished
+     * @param oldCopy the folder that still holds the files from before a move, once they are no longer needed, or null
      * @param finishedAt when it finished, in milliseconds since 1970, or 0
      */
     public record Extra(boolean watch, float ready, String playable, String warning, int speedStep, float[] speeds,
-                        long uploaded, long sharedSeconds, long finishedAt) {}
+                        long uploaded, long sharedSeconds, long finishedAt, String oldCopy) {}
 
     public enum Phase {
         CHECKING("Checking files"), REBUILDING("Rebuilding its file"), METADATA("Fetching file list"), DOWNLOADING("Downloading"),

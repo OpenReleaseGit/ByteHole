@@ -56,6 +56,20 @@ func TestCheckDir(t *testing.T) {
 	}
 }
 
+func TestBrowse(t *testing.T) {
+	root := t.TempDir()
+	put(t, root, `Films\a.txt`, `Hidden\b.txt`, `Music\c.txt`, `file.txt`)
+	hidden, _ := windows.UTF16PtrFromString(filepath.Join(root, "Hidden"))
+	windows.SetFileAttributes(hidden, windows.FILE_ATTRIBUTE_HIDDEN)
+	found := browse(filepath.Join(root, "Not", "There"))
+	if found.Path != root || found.Parent != filepath.Dir(root) || strings.Join(found.Folders, "|") != "Films|Music" || len(found.Drives) == 0 {
+		t.Fatalf("%+v", found)
+	}
+	if top := browse(`C:\`); top.Path != `C:\` || top.Parent != "" {
+		t.Fatalf("%+v", top)
+	}
+}
+
 func TestCarryOverAndForgetLeaveOtherFilesAlone(t *testing.T) {
 	portable, local := t.TempDir(), t.TempDir()
 	p := places{local: local}

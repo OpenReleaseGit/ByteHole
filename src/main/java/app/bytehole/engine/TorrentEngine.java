@@ -63,8 +63,10 @@ import org.libtorrent4j.alerts.SaveResumeDataAlert;
 import org.libtorrent4j.alerts.SessionStatsAlert;
 import org.libtorrent4j.alerts.TorrentAlert;
 import org.libtorrent4j.swig.add_torrent_params;
+import org.libtorrent4j.swig.bitfield;
 import org.libtorrent4j.swig.byte_vector;
 import org.libtorrent4j.swig.error_code;
+import org.libtorrent4j.swig.int_bitfield_map;
 import org.libtorrent4j.swig.libtorrent;
 import org.libtorrent4j.swig.peer_info;
 import org.libtorrent4j.StorageMode;
@@ -123,6 +125,10 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
         /** Holds a huge file that is claimed in full, so it is filled from start to end. */
         boolean inOneGo;
         Rebuild rebuild;
+        /** Where that rebuild puts the files, or null for the same place. */
+        Path moveTo;
+        /** Where the files are now, for the torrent to be added again from there. */
+        Path newDir;
 
         Entry(String id, TorrentHandle handle, Extras extras) {
             this.id = id;
@@ -580,6 +586,13 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
     private void reopen(Entry e) throws IOException {
         AddTorrentParams params = readResume(resumeFile(e.id));
         params.setStorageMode(StorageMode.STORAGE_MODE_ALLOCATE);
+        if (e.newDir != null) {
+            params.setSavePath(e.newDir.toString());
+            // Without a record of what is in place, every piece is read back and checked.
+            params.swig().set_have_pieces(new bitfield());
+            params.swig().set_verified_pieces(new bitfield());
+            params.swig().set_unfinished_pieces(new int_bitfield_map());
+        }
         List<String> order = List.copyOf(entries.keySet());
         session.removeTorrent(e.handle);
         entries.remove(e.id);
@@ -595,37 +608,139 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
             TorrentInfo info = e.handle.torrentFile();
             if (e.rebuild != null || info == null) return;
             Path file = Path.of(e.handle.savePath()).resolve(filename);
-            long size = -1;
+            Rebuild.Part part = null;
             for (int i = 0; i < info.numFiles(); i++) {
-                if (Path.of(info.files().filePath(i, e.handle.savePath())).equals(file)) size = info.files().fileSize(i);
+                if (Path.of(info.files().filePath(i, e.handle.savePath())).equals(file)) part = new Rebuild.Part(file, file, info.files().fileSize(i));
             }
-            if (size < 0) {
+            if (part == null) {
                 notices.add("Cannot write " + file.getFileName() + ": it lies in too many parts on the drive.");
                 return;
             }
-            long room = room(file.getParent());
-            if (room >= 0 && room < size + KEEP_FREE_BYTES) {
-                notices.add(file.getFileName() + " needs repair, which takes " + Format.size(size + KEEP_FREE_BYTES) + " of free space on its drive. It has "
-                        + Format.size(room) + ". Free some space, then press Resume.");
+            long room = room(file.getParent()), need = part.size() + KEEP_FREE_BYTES;
+            if (room < 0 || room >= need) {
+                notices.add("Repairing " + file.getFileName() + ". Nothing you downloaded is lost, and it carries on by itself.");
+                rewrite(e, new Rebuild(List.of(part)));
+            } else if (!inDownloadFolder(e) && room(config.downloadDir()) >= size(partsFor(e, info, config.downloadDir())) + KEEP_FREE_BYTES) {
+                move(e, info);
+            } else {
+                notices.add(file.getFileName() + " needs repair, which takes " + Format.size(need) + " of free space. " + drive(file) + " has "
+                        + Format.size(room) + ". Free some space there, or choose a download folder on a drive with more room, then press Resume.");
+            }
+        });
+    }
+
+    @Override
+    public void relocate(String id) {
+        with(id, e -> {
+            TorrentInfo info = e.handle.torrentFile();
+            if (e.rebuild != null || e.reopening || e.extras.review || info == null || inDownloadFolder(e)) return;
+            if (!e.extras.oldDir.isEmpty()) {
+                notices.add("It was moved before. Delete the old copy first.");
                 return;
             }
-            Rebuild rebuild = e.rebuild = new Rebuild(file, size);
-            e.extras.held = true;       // so it carries on by itself, also after a restart
-            e.handle.pause();
-            requestSave(e);
-            e.handle.flushCache();
-            notices.add("Repairing " + file.getFileName() + ". Nothing you downloaded is lost, and it carries on by itself.");
-            // Normally the flush reports back. If it does not, the result is verified to be safe.
-            worker.schedule(guarded(() -> copy(e, rebuild, true)), FLUSH_SECONDS, TimeUnit.SECONDS);
+            long need = size(partsFor(e, info, config.downloadDir())) + KEEP_FREE_BYTES, room = room(config.downloadDir());
+            if (room >= 0 && room < need) notices.add("Moving it takes " + Format.size(need) + ". " + drive(config.downloadDir()) + " has " + Format.size(room) + ".");
+            else move(e, info);
         });
+    }
+
+    /** Copies everything to the download folder. The originals stay until the user deletes them. */
+    private void move(Entry e, TorrentInfo info) {
+        // Never write over what is there already: another torrent app may be using the same folder.
+        Path base = config.downloadDir(), target = base;
+        for (int n = 1; taken(e, info, target); n++) target = base.resolve(n == 1 ? "ByteHole" : "ByteHole " + n);
+        e.moveTo = target;
+        notices.add("Moving " + e.handle.status(STATUS_FIELDS).name() + " to " + target + ". It carries on there by itself.");
+        rewrite(e, new Rebuild(partsFor(e, info, target)));
+    }
+
+    private static boolean taken(Entry e, TorrentInfo info, Path target) {
+        return partsFor(e, info, target).stream().anyMatch(part -> Files.exists(part.to()));
+    }
+
+    /** The files that exist so far, and where they go in another folder. */
+    private static List<Rebuild.Part> partsFor(Entry e, TorrentInfo info, Path target) {
+        List<Rebuild.Part> parts = new ArrayList<>();
+        for (int i = 0; i < info.numFiles(); i++) {
+            Path from = Path.of(info.files().filePath(i, e.handle.savePath()));
+            if (!info.files().padFileAt(i) && Files.isRegularFile(from)) {
+                parts.add(new Rebuild.Part(from, Path.of(info.files().filePath(i, target.toString())), info.files().fileSize(i)));
+            }
+        }
+        return parts;
+    }
+
+    private static long size(List<Rebuild.Part> parts) { return parts.stream().mapToLong(Rebuild.Part::size).sum(); }
+
+    private boolean inDownloadFolder(Entry e) { return Path.of(e.handle.savePath()).startsWith(config.downloadDir()); }
+
+    private static String drive(Path path) {
+        Path root = path.toAbsolutePath().getRoot();
+        return Windows.PRESENT && root != null ? "Drive " + root.toString().replace("\\", "") : "The drive";
+    }
+
+    /** Pauses the download, waits until everything it holds is on the drive, then lets the copy run. */
+    private void rewrite(Entry e, Rebuild rebuild) {
+        e.rebuild = rebuild;
+        TorrentStatus s = e.handle.status(STATUS_FIELDS);
+        if (!isPaused(s) || s.errorCode().isError()) e.extras.held = true;      // so it carries on by itself, also after a restart
+        e.handle.pause();
+        requestSave(e);
+        e.handle.flushCache();
+        // Normally the flush reports back. If it does not, the result is verified to be safe.
+        worker.schedule(guarded(() -> copy(e, rebuild, true)), FLUSH_SECONDS, TimeUnit.SECONDS);
+    }
+
+    @Override
+    public void deleteOldCopy(String id) {
+        with(id, e -> {
+            TorrentInfo info = e.handle.torrentFile();
+            if (info == null || oldCopy(e, e.handle.status(STATUS_FIELDS)) == null) return;
+            Path old = Path.of(e.extras.oldDir), here = Path.of(e.handle.savePath());
+            for (int i = 0; i < info.numFiles(); i++) {
+                Path file = Path.of(info.files().filePath(i, old.toString()));
+                if (file.startsWith(old) && !old.equals(here)) Files.deleteIfExists(file);
+                for (Path dir = file.getParent(); dir != null && !dir.equals(old) && dir.startsWith(old); dir = dir.getParent()) {
+                    if (!deleteIfEmpty(dir)) break;
+                }
+            }
+            e.extras.oldDir = "";
+            requestSave(e);
+            notices.add("The old copy is deleted.");
+        });
+    }
+
+    private static boolean deleteIfEmpty(Path dir) {
+        try {
+            return Files.deleteIfExists(dir);
+        } catch (IOException e) {
+            return false;       // something else is in there
+        }
+    }
+
+    /** The folder with the files from before a move, once the moved ones are checked and hold at least as much. */
+    private static String oldCopy(Entry e, TorrentStatus s) {
+        boolean checked = switch (s.state()) {
+            case DOWNLOADING, FINISHED, SEEDING -> !s.errorCode().isError();
+            default -> false;
+        };
+        return !e.extras.oldDir.isEmpty() && !e.reopening && checked && s.totalDone() >= e.extras.oldBytes ? e.extras.oldDir : null;
     }
 
     private void copy(Entry e, Rebuild rebuild, boolean verify) {
         rebuild.start(problem -> submit(() -> {
             if (rebuild.isCancelled() || !e.handle.isValid()) return;
             e.rebuild = null;
+            Path target = e.moveTo;
+            e.moveTo = null;
             e.handle.swig().clear_error();
-            if (problem != null) {
+            if (problem == null && target != null) {
+                e.extras.oldDir = e.handle.savePath();
+                e.extras.oldBytes = e.handle.status(STATUS_FIELDS).totalDone();
+                e.newDir = target;
+                e.reopening = true;
+                notices.add("The files are copied. ByteHole checks them now" + (e.extras.held ? ", then the download carries on." : "."));
+            } else if (problem != null) {
                 e.extras.held = false;
                 notices.add("The file could not be repaired: " + problem.getMessage() + ". Press Resume to try again.");
             } else {
@@ -667,7 +782,7 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
         statuses.forEach((e, s) -> {
             boolean paused = isPaused(s);
             boolean running = !paused && (s.state() == TorrentStatus.State.DOWNLOADING || s.state() == TorrentStatus.State.DOWNLOADING_METADATA);
-            if (e.extras.review || e.rebuild != null || s.errorCode().isError() || !(running || paused && e.extras.held)) return;
+            if (e.extras.review || e.rebuild != null || e.reopening || s.errorCode().isError() || !(running || paused && e.extras.held)) return;
             e.slowSeconds = running && s.downloadPayloadRate() < SLOW_BYTES ? e.slowSeconds + 1 : 0;
             wanting.add(new Lineup.Slot(e.id, running, e.slowSeconds > SLOW_AFTER_SECONDS));
         });
@@ -868,9 +983,11 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
         if (phase == Phase.DOWNLOADING && isQuiet()) {
             verdict = new Verdict(Verdict.Level.WAITING, "Holding for a connection test", "Every peer stays connected. Full speed returns in a few seconds.");
         } else if (phase == Phase.REBUILDING) {
-            verdict = new Verdict(Verdict.Level.WAITING, "Repairing the file, " + (int) (e.rebuild.fraction() * 100) + "%",
-                    "Windows stored it in too many small parts to add more. It is being written out in one piece. Your data is kept, and "
-                            + (e.extras.held ? "the download carries on by itself." : "the download stays paused afterwards."));
+            String percent = (int) (e.rebuild.fraction() * 100) + "%", after = e.extras.held ? "the download carries on by itself." : "the download stays paused afterwards.";
+            verdict = e.moveTo != null ? new Verdict(Verdict.Level.WAITING, "Moving to " + e.moveTo + ", " + percent,
+                    "The original stays where it is. The copy is checked piece by piece, then " + after)
+                    : new Verdict(Verdict.Level.WAITING, "Repairing the file, " + percent, "Windows stored it in too many small parts to add more. It is being written out in one piece. Your data is kept, and "
+                            + after);
         }
         String name = s.name() == null || s.name().isBlank() ? "Magnet " + e.id.substring(0, 8) : s.name();
         boolean choosing = phase == Phase.REVIEW;
@@ -878,7 +995,7 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
         TorrentView.Extra extra = new TorrentView.Extra(e.extras.watch, ready(e, s, info),
                 info == null || e.playFile < 0 ? null : Path.of(e.handle.savePath(), info.files().filePath(e.playFile)).toString(),
                 e.warning == null ? null : e.warning.text(), e.extras.speeds.step(), detailed ? e.extras.speeds.points() : new float[0],
-                s.allTimeUpload(), s.finishedDuration() / 1000, Math.max(0, s.completedTime()));
+                s.allTimeUpload(), s.finishedDuration() / 1000, Math.max(0, s.completedTime()), oldCopy(e, s));
         return new TorrentView(e.id, name, phase, choosing ? 0 : s.progress(), s.totalWantedDone(),
                 choosing ? info == null ? 0 : info.totalSize() : s.totalWanted(),
                 live, trueRate, average, s.uploadPayloadRate(),
@@ -900,7 +1017,7 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
     }
 
     private static String problem(ErrorCode error) {
-        return tooManyParts(error) ? "Windows cannot add to this file, because it lies in too many parts on the drive. Free up as much space as the file takes, then press Resume to repair it."
+        return tooManyParts(error) ? "Windows cannot add to this file, because it lies in too many parts on the drive. Press Resume to repair it."
                 : error.getMessage();
     }
 

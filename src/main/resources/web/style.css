@@ -85,6 +85,8 @@ body.empty #speed-detail, body:not(.empty) #hint { display: none; }
 #d-stats dd { font-weight: 500; font-size: 15px; font-variant-numeric: tabular-nums; }
 #d-verdict { display: flex; gap: 11px; padding: 12px; border-radius: 12px; background: var(--raised); }
 #d-verdict .dot { margin-top: 6px; }
+#d-where { font-size: 12.5px; overflow-wrap: anywhere; user-select: text; }
+#d-old { display: grid; gap: 8px; justify-items: start; }
 #d-actions, #d-confirm { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
 #d-confirm span { flex-basis: 100%; }
 #d-actions button, #d-confirm button, .ghost, .primary, .field button:not(.switch) { height: 32px; padding: 0 13px; border-radius: 9px; background: var(--raised); font-weight: 500; font-size: 13px; transition: background .15s; }

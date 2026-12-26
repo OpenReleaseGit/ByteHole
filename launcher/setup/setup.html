@@ -40,6 +40,24 @@ p { color: var(--faint); text-wrap: pretty; }
 .go .main { background: var(--pink); color: var(--dark); font-weight: 600; min-width: 150px; }
 .go .main:hover { background: #fff; }
 .problem { padding-left: 14px; border-left: 3px solid var(--amber); color: var(--ink); }
+#pick { right: 44px; top: 0; bottom: 0; width: 392px; display: grid; align-content: center; gap: 14px; }
+#drives { display: flex; flex-wrap: wrap; gap: 8px; }
+#drives button { padding: 6px 13px; border-radius: 11px; background: var(--raised); text-align: left; font-weight: 500; line-height: 1.3; }
+#drives button:hover { background: var(--hover); }
+#drives button[aria-pressed=true] { background: var(--pink); color: var(--dark); }
+#drives small { display: block; font-weight: 400; font-size: 12px; opacity: .75; }
+#here { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+#here button { flex: none; width: 32px; height: 32px; border-radius: 9px; background: var(--raised); display: grid; place-items: center; }
+#here button:hover { background: var(--hover); }
+#here button:disabled { opacity: .35; cursor: default; }
+#here span { min-width: 0; font-weight: 500; overflow-wrap: anywhere; line-height: 1.35; }
+#folders { height: 190px; overflow-y: auto; padding: 6px; scrollbar-width: thin; scrollbar-color: var(--hover) transparent; }
+#folders button { width: 100%; display: flex; align-items: center; gap: 11px; padding: 7px 9px; border-radius: 9px; text-align: left; overflow-wrap: anywhere; }
+#folders button:hover { background: var(--raised); }
+#folders p { padding: 8px 9px; }
+#pick svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
+#folders svg { color: var(--pink); }
+#pick .hint { font-size: 13px; overflow-wrap: anywhere; }
 #work, #end { left: 0; right: 0; bottom: 40px; display: grid; justify-items: center; gap: 6px; text-align: center; }
 #work p { font-size: 16px; color: var(--ink); }
 #work small { font-size: 13px; color: var(--faint); }
@@ -60,6 +78,17 @@ section { animation: rise .45s cubic-bezier(.2, .8, .2, 1); }
   <p class="problem" role="alert" hidden></p>
   <div class="go"><button class="main"></button><button class="other"></button></div>
 </section>
+<section id="pick" hidden>
+  <h1>Pick a place</h1>
+  <div id="drives"></div>
+  <div class="card">
+    <div id="here"><button aria-label="Up one folder"><svg viewBox="0 0 18 18"><path d="M9 15V3.5M4 8l5-5 5 5"/></svg></button><span></span></div>
+    <div id="folders"></div>
+  </div>
+  <p class="hint"></p>
+  <p class="problem" role="alert" hidden></p>
+  <div class="go"><button class="main">Use this folder</button><button class="other">Back</button></div>
+</section>
 <section id="work" hidden aria-live="polite"><p></p><small></small></section>
 <section id="end" hidden><h1></h1><p></p><div class="go"><button class="main"></button><button class="other"></button></div></section>
 
@@ -72,7 +101,10 @@ const removing = () => state.mode === 'remove';
 
 // ---- Screens ----
 
-const only = (name) => { for (const id of ['start', 'work', 'end']) $('#' + id).hidden = id !== name; };
+const only = (name) => { for (const id of ['start', 'pick', 'work', 'end']) $('#' + id).hidden = id !== name; };
+
+/** A long path may break between its folders. */
+const breakable = (path) => path.replaceAll('\\', '\\\u200b');
 
 function option(title, detail, name) {
   const button = document.createElement('button'), text = document.createElement('span');
@@ -80,7 +112,7 @@ function option(title, detail, name) {
   button.append(text);
   for (const [tag, value] of [['b', title], ['small', detail]]) {
     const part = document.createElement(tag);
-    part.textContent = value.replaceAll('\\', '\\\u200b'); // a long path breaks between folders
+    part.textContent = breakable(value);
     if (value) text.append(part);
   }
   if (name) {
@@ -92,7 +124,7 @@ function option(title, detail, name) {
     const change = document.createElement('em');
     change.textContent = 'Change';
     button.append(change);
-    button.onclick = () => ask('browse');
+    button.onclick = () => window.bhSetup('browse', folder.replace(/\\ByteHole$/i, '\\'));
   }
   return button;
 }
@@ -124,6 +156,46 @@ function showStart(problem = '') {
   only('start');
   scene.aim(0.27, 0.5, 74, { right: 0.5 });
 }
+
+// ---- Picking a folder ----
+
+let place = '';
+const gigabytes = (bytes) => bytes >= 1e12 ? (bytes / 1e12).toFixed(1) + ' TB' : Math.round(bytes / 1e9) + ' GB';
+const inside = (path, name) => path + (path.endsWith('\\') ? '' : '\\') + name;
+
+function showPicker(found) {
+  place = found.path;
+  $('#drives').replaceChildren(...(found.drives || []).map((drive) => {
+    const button = document.createElement('button'), free = document.createElement('small');
+    button.textContent = drive.path.slice(0, 2);
+    free.textContent = gigabytes(drive.free) + ' free';
+    button.append(free);
+    button.setAttribute('aria-pressed', place.toLowerCase().startsWith(drive.path.toLowerCase()));
+    button.onclick = () => window.bhSetup('browse', drive.path);
+    return button;
+  }));
+  $('#here span').textContent = breakable(place);
+  $('#here button').disabled = !found.parent;
+  $('#here button').onclick = () => window.bhSetup('browse', found.parent);
+  const rows = found.folders.map((name) => {
+    const button = document.createElement('button');
+    button.innerHTML = '<svg viewBox="0 0 18 18"><path d="M2 14.5v-11h5l1.7 2H16v9z"/></svg>';
+    button.append(name);
+    button.onclick = () => window.bhSetup('browse', inside(place, name));
+    return button;
+  });
+  if (!rows.length) {
+    rows.push(document.createElement('p'));
+    rows[0].textContent = found.closed ? "Windows doesn't let you open this folder." : 'No folders in here.';
+  }
+  $('#folders').replaceChildren(...rows);
+  $('#folders').scrollTop = 0;
+  $('#pick .hint').textContent = 'ByteHole goes in ' + breakable(/\\ByteHole$/i.test(place) ? place : inside(place, 'ByteHole'));
+  $('#pick .problem').hidden = true;
+  if ($('#pick').hidden) only('pick');
+}
+$('#pick .main').onclick = () => window.bhSetup('choose', place);
+$('#pick .other').onclick = () => showStart();
 
 function begin() {
   shown = target = 0;
@@ -162,7 +234,12 @@ window.setup = {
   progress(what, progress) { $('#work p').textContent = what; target = progress; },
   done() { target = 1; finished = true; },
   failed(why, overdrive) { keepOverdrive = overdrive; shown = target = 0; finished = false; showStart(why); },
-  folder(dir, why) { if (dir) folder = dir; showStart(why); },
+  listing: showPicker,
+  folder(dir, why) {
+    if (dir) { folder = dir; showStart(); return; }
+    $('#pick .problem').textContent = why;
+    $('#pick .problem').hidden = false;
+  },
 };
 
 // ---- The black hole, drawn as in the app ----

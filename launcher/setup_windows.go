@@ -241,16 +241,16 @@ func (p places) setupWindow(state setupState) bool {
 		case "state":
 			text, _ := json.Marshal(state)
 			return string(text)
-		case "browse":
-			w.Dispatch(func() {
-				if picked := pickFolder(window, "Where should ByteHole be installed?"); picked != "" {
-					if dir, err := checkDir(picked); err != nil {
-						tell("folder", "", sentence(err))
-					} else {
-						tell("folder", dir, "")
-					}
+		case "browse": // off the window's thread, because a sleeping drive takes seconds to answer
+			go func() { tell("listing", browse(detail)) }()
+		case "choose":
+			go func() {
+				if dir, err := checkDir(detail); err != nil {
+					tell("folder", "", sentence(err))
+				} else {
+					tell("folder", dir, "")
 				}
-			})
+			}()
 		case "install":
 			var options installOptions
 			if json.Unmarshal([]byte(detail), &options) == nil {
