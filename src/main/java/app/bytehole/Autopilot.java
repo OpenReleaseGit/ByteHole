@@ -38,6 +38,7 @@ public final class Autopilot implements AutoCloseable {
     private final Downloads downloads;
     private final Feeds feeds;
     private final Shutdown shutdown = new Shutdown();
+    private final Security security;
     private final Queue<String> notices = new ConcurrentLinkedQueue<>();
     private final Queue<String> alerts = new ConcurrentLinkedQueue<>();
     private final Map<Path, Long> sizes = new HashMap<>();
@@ -50,11 +51,14 @@ public final class Autopilot implements AutoCloseable {
     Autopilot(Home home, Config config, Downloads downloads) {
         this.config = config;
         this.downloads = downloads;
+        this.security = new Security(home.data(), config, downloads, this::say, alerts::add);
         this.feeds = new Feeds(config, home.data(), item -> {
             bring(item.link(), item.title(), false);
             say("From your feed: " + item.title());
         });
     }
+
+    public Security security() { return security; }
 
     public Feeds feeds() { return feeds; }
 
@@ -101,6 +105,7 @@ public final class Autopilot implements AutoCloseable {
             if (Settings.on(config, "notifyDone")) alerts.add(f.name() + " has finished downloading.");
             if (Settings.on(config, "defenderScan")) scan(f);
         }
+        security.tick();
         whenDone();
         shutdown.tick(System.currentTimeMillis());
     }
@@ -174,5 +179,8 @@ public final class Autopilot implements AutoCloseable {
     }
 
     @Override
-    public void close() { scans.shutdownNow(); }
+    public void close() {
+        security.close();
+        scans.shutdownNow();
+    }
 }

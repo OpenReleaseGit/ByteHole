@@ -15,7 +15,7 @@ const demo = params.has('demo') ? Object.fromEntries(params) : null;
 const scene = createScene($('space'));
 window.bytehole = { scene };   // the Windows shell around the page calls into this
 
-let state = null, selectedId = null, settingsTab = 'easy', lastArrivals = 0, wizardStep = -1, started = performance.now();
+let state = null, selectedId = null, settingsTab = 'downloads', confirmUnscanned = false, lastArrivals = 0, wizardStep = -1, started = performance.now();
 let shellStatus = { default: false, startup: false }, trayTip = '', traySynced = false, warnedLink = '', view = '';
 
 // ---- Talking to the download service and to the window it runs in ----
@@ -183,7 +183,7 @@ function renderBanner() {
 }
 $('banner-act').addEventListener('click', () => {
   if ($('banner').dataset.kind === 'ending') send('stay-on');
-  else { settingsTab = 'advanced'; openSettings(); }
+  else { settingsTab = 'security'; openSettings(); }
 });
 
 /** Keeps the hole centred in the space the side panels leave free. */
@@ -255,6 +255,11 @@ function renderDetail() {
     $('d-verdict').dataset.level = verdict.level;
     text($('d-headline'), verdict.headline);
     text($('d-why'), verdict.detail);
+  }
+  const alerts = state.threats.filter((a) => a.torrent === t.id);
+  $('d-alert').hidden = !alerts.length;
+  if (alerts.length) {
+    text($('d-alert').firstChild, alerts.map((a) => `Defender ${a.gone ? 'removed' : 'blocked'} ${a.file.split(/[\\/]/).pop()} (${a.threat}).`).join(' '));
   }
   $('d-warning').hidden = !t.warning;
   text($('d-warning'), t.warning || '');
@@ -348,61 +353,81 @@ $('detail').addEventListener('click', (e) => {
 
 // ---- Settings ----
 
-const EASY = [
-  ['#', 'Downloads'],
-  ['folder'],
-  ['folderGuard', 'Protect the ByteHole folder', 'While ByteHole runs, its files can be copied but not deleted, renamed or moved. Remove downloads here instead.'],
-  ['reviewAdds', 'Let me choose files first', 'Shows what is inside before anything downloads, and warns about fakes.'],
-  ['autoSort', 'Sort finished downloads into folders', 'Videos, Music, Documents and so on, by what is inside.'],
-  ['seedAfter', 'Keep sharing when a download finishes', 'Uploading is what makes other peers send to you faster.'],
-  ['notifyDone', 'Tell me when a download finishes'],
-  ['whenDone', 'When everything is done', 'Applies once, with a minute to change your mind.', { nothing: 'Do nothing', sleep: 'Sleep', shutdown: 'Shut down' }],
-  ['#', 'Speed'],
-  ['overdrive'],
-  ['gentle', 'Slow down so the PC stays usable', '', { off: 'Never', using: "While I'm using it", hours: 'At set hours' }],
-  ['gentleFrom', 'Slow down from', '', 'time', (s) => s.gentle === 'hours'],
-  ['gentleTo', 'Full speed again at', '', 'time', (s) => s.gentle === 'hours'],
-  ['gentleDownKb', 'Download speed while slowed, KB/s', '0 means no limit.', 'number', (s) => s.gentle !== 'off'],
-  ['gentleUpKb', 'Upload speed while slowed, KB/s', '0 means no limit.', 'number', (s) => s.gentle !== 'off'],
-  ['#', 'This PC'],
-  ['keepAwake', 'Keep the PC awake while downloading'],
-  ['closeToTray', 'Keep running when I close the window', 'ByteHole stays in the hidden icons by the clock. Right-click it there to quit.'],
-  ['topDock', 'Dock to the top of the screen when minimized', 'A slim bar with the black hole and your downloads.'],
-  ['dockShows', 'The dock shows', '', { cycle: 'Each in turn', overall: 'Overall status' }, (s) => s.topDock === 'true'],
-  ['startup'],
-  ['default'],
-  ['#', 'Phone'],
-  ['phoneRemote'],
-  ['wizard'],
-];
-const ADVANCED = [
-  ['#', 'Queue and limits'],
-  ['activeDownloads', 'Downloads at once', 'The rest wait their turn. Drag them in the list to change the order. 0 runs everything.', 'number'],
-  ['maxConnections', 'Connections at once', 'More peers means more sources. Weak routers may want 300 to 500.', 'number'],
-  ['downLimitKb', 'Download limit, KB/s', '0 means no limit.', 'number'],
-  ['upLimitKb', 'Upload limit, KB/s', '0 lets ByteHole manage it.', 'number'],
-  ['guardUplink', 'Protect downloads from my own uploads', 'Trims uploads when they start to delay incoming data.'],
-  ['seedRatioPercent', 'Stop sharing at this ratio, percent', '100 means you gave back as much as you took. 0 never stops.', 'number'],
-  ['#', 'Privacy and safety'],
-  ['vpnGuard', 'Only download through my VPN', 'Ties torrents to the VPN. If it drops, everything stops until it is back.'],
-  ['vpnName', 'VPN adapter name', 'Leave empty to find it automatically.', 'text', (s) => s.vpnGuard === 'true'],
-  ['defenderScan', 'Scan finished downloads with Defender', 'Off by default. Large downloads can take a while.'],
-  ['encryption', 'Encryption', 'Requiring it hides torrents from your provider but loses peers that cannot encrypt.', { allow: 'Allow both', require: 'Require', off: 'Off' }],
-  ['#', 'Add torrents by themselves'],
-  ['watchDir'],
-  ['clipboard', 'Catch magnet links I copy', 'Copy one anywhere and ByteHole picks it up.'],
-  ['#', 'Connection'],
-  ['listenPort', 'Port for incoming peers', 'Forward this port in your router if automatic mapping fails.', 'number'],
-  ['portMapping', 'Ask the router to open the port', 'UPnP and NAT-PMP.'],
-  ['utp', 'uTP connections', 'TCP is faster. Automatic adds uTP only when peers are scarce.', { auto: 'Automatic', on: 'Always', off: 'Never' }],
-  ['dht', 'DHT', 'Finds peers without a tracker.'],
-  ['lsd', 'Local peer discovery', 'Finds peers on your own network.'],
-  ['extraTrackers', 'Add public trackers to public torrents'],
-  ['#', 'Disk'],
-  ['sequential', 'Download everything in order', 'Slightly slower overall. You can also turn this on for one download with its Watch button.'],
-  ['preallocate', 'Reserve disk space up front', 'Keeps files in one piece on hard drives. New downloads only.'],
-  ['antivirusSkip', 'Overdrive: no antivirus scan while writing', 'Faster on quick lines. Windows still scans a file when you open it. Applies the next time Overdrive is turned on.'],
-];
+/** The settings, by tab: its name, its icon, and its rows. A row starting with '#' is a heading. */
+const TABS = {
+  downloads: ['Downloads', 'M12 4v11m-4.5-4 4.5 4.5 4.5-4.5M5 20h14', [
+    ['folder'],
+    ['reviewAdds', 'Let me choose files first', 'Shows what is inside before anything downloads, and warns about fakes.'],
+    ['autoSort', 'Sort finished downloads into folders', 'Videos, Music, Documents and so on, by what is inside.'],
+    ['seedAfter', 'Keep sharing when a download finishes', 'Uploading is what makes other peers send to you faster.'],
+    ['notifyDone', 'Tell me when a download finishes'],
+    ['whenDone', 'When everything is done', 'Applies once, with a minute to change your mind.', { nothing: 'Do nothing', sleep: 'Sleep', shutdown: 'Shut down' }],
+    ['#', 'Add torrents by themselves'],
+    ['watchDir'],
+    ['clipboard', 'Catch magnet links I copy', 'Copy one anywhere and ByteHole picks it up.'],
+    ['#', 'Queue and disk'],
+    ['activeDownloads', 'Downloads at once', 'The rest wait their turn. Drag them in the list to change the order. 0 runs everything.', 'number'],
+    ['seedRatioPercent', 'Stop sharing at this ratio, percent', '100 means you gave back as much as you took. 0 never stops.', 'number'],
+    ['sequential', 'Download everything in order', 'Slightly slower overall. You can also turn this on for one download with its Watch button.'],
+    ['preallocate', 'Reserve disk space up front', 'Keeps files in one piece on hard drives. New downloads only.'],
+  ]],
+  speed: ['Speed', 'M4.5 18a9 9 0 1 1 15 0M12 14l4-5', [
+    ['overdrive'],
+    ['antivirusSkip', 'Overdrive: no antivirus scan while writing', 'Faster on quick lines. Windows still scans a file when you open it. Applies the next time Overdrive is turned on.'],
+    ['guardUplink', 'Protect downloads from my own uploads', 'Trims uploads when they start to delay incoming data.'],
+    ['#', 'Slow down for other things'],
+    ['gentle', 'Slow down so the PC stays usable', '', { off: 'Never', using: "While I'm using it", hours: 'At set hours' }],
+    ['gentleFrom', 'Slow down from', '', 'time', (s) => s.gentle === 'hours'],
+    ['gentleTo', 'Full speed again at', '', 'time', (s) => s.gentle === 'hours'],
+    ['gentleDownKb', 'Download speed while slowed, KB/s', '0 means no limit.', 'number', (s) => s.gentle !== 'off'],
+    ['gentleUpKb', 'Upload speed while slowed, KB/s', '0 means no limit.', 'number', (s) => s.gentle !== 'off'],
+    ['#', 'Limits'],
+    ['downLimitKb', 'Download limit, KB/s', '0 means no limit.', 'number'],
+    ['upLimitKb', 'Upload limit, KB/s', '0 lets ByteHole manage it.', 'number'],
+    ['maxConnections', 'Connections at once', 'More peers means more sources. Weak routers may want 300 to 500.', 'number'],
+  ]],
+  security: ['Security', 'M12 3.5 5 6v5.5c0 4.2 2.9 7.6 7 9 4.1-1.4 7-4.8 7-9V6zM9 12l2.2 2.2L15.2 10', [
+    ['#', 'ByteHole folder'],
+    ['folderGuard', 'Protect the ByteHole folder', 'While ByteHole runs, its files can be copied but not deleted, renamed or moved. Remove downloads here instead.'],
+    ['fileLock', 'Lock finished files', 'While ByteHole runs, no other program can change a finished download. Copies you make are free to edit.', 'flag', (s) => s.folderGuard === 'true'],
+    ['programBlock', 'Block programs in the ByteHole folder', 'Windows refuses to run any program from there, even while ByteHole is closed. To use one you trust, copy it somewhere else first.'],
+    ['internetMark', 'Mark finished files as from the internet', 'Windows then warns you before it opens an unknown program, like it does for browser downloads.'],
+    ['#', 'Microsoft Defender'],
+    ['defenderAlerts', 'Tell me when Defender removes a file', 'Shows which download it was, and what you can do about it.'],
+    ['defenderScan', 'Scan finished downloads with Defender', 'Off by default. Large downloads can take a while.'],
+    ['UNSCANNED'],
+    ['#', 'Extra protection'],
+    ['SCRIPTS'],
+    ['#', 'Privacy'],
+    ['vpnGuard', 'Only download through my VPN', 'Ties torrents to the VPN. If it drops, everything stops until it is back.'],
+    ['vpnName', 'VPN adapter name', 'Leave empty to find it automatically.', 'text', (s) => s.vpnGuard === 'true'],
+    ['encryption', 'Encryption', 'Requiring it hides torrents from your provider but loses peers that cannot encrypt.', { allow: 'Allow both', require: 'Require', off: 'Off' }],
+  ]],
+  connection: ['Connection', 'M5 10a10 10 0 0 1 14 0M8 13.5a5.5 5.5 0 0 1 8 0M12 17.5v.01', [
+    ['#', 'Reaching peers'],
+    ['listenPort', 'Port for incoming peers', 'Forward this port in your router if automatic mapping fails.', 'number'],
+    ['portMapping', 'Ask the router to open the port', 'UPnP and NAT-PMP.'],
+    ['utp', 'uTP connections', 'TCP is faster. Automatic adds uTP only when peers are scarce.', { auto: 'Automatic', on: 'Always', off: 'Never' }],
+    ['#', 'Finding peers'],
+    ['dht', 'DHT', 'Finds peers without a tracker.'],
+    ['lsd', 'Local peer discovery', 'Finds peers on your own network.'],
+    ['extraTrackers', 'Add public trackers to public torrents'],
+  ]],
+  assistant: ['Assistant', 'M12 4l1.7 4.8 4.8 1.7-4.8 1.7L12 17l-1.7-4.8-4.8-1.7 4.8-1.7zM18.5 16v4M16.5 18h4', []],     // its rows come from assistant.js
+  app: ['App', 'M4 5h16v11H4zM9 20h6M12 16v4', [
+    ['#', 'This PC'],
+    ['startup'],
+    ['default'],
+    ['keepAwake', 'Keep the PC awake while downloading'],
+    ['closeToTray', 'Keep running when I close the window', 'ByteHole stays in the hidden icons by the clock. Right-click it there to quit.'],
+    ['topDock', 'Dock to the top of the screen when minimized', 'A slim bar with the black hole and your downloads.'],
+    ['dockShows', 'The dock shows', '', { cycle: 'Each in turn', overall: 'Overall status' }, (s) => s.topDock === 'true'],
+    ['#', 'Phone'],
+    ['phoneRemote'],
+    ['#', 'Setup'],
+    ['wizard'],
+  ]],
+};
 
 function field(title, hint) {
   const row = document.createElement('div');
@@ -415,7 +440,7 @@ function field(title, hint) {
 function set(key, value) {
   state.settings[key] = String(value);
   send('set', { key, value });
-  if (['gentle', 'vpnGuard', 'phoneRemote', 'topDock'].includes(key)) renderSettings(true);
+  if (['folderGuard', 'gentle', 'vpnGuard', 'phoneRemote', 'topDock'].includes(key)) renderSettings(true);
   if (key === 'topDock') shell(value === true || value === 'true' ? 'autodock-on' : 'autodock-off');
   if (key === 'closeToTray') shell(value === true || value === 'true' ? 'tray-on' : 'tray-off');
 }
@@ -449,6 +474,16 @@ function settingRow([key, title, hint, kind, when]) {
   } else if (key === 'overdrive') {
     row = field('Overdrive', 'Tunes Windows itself: firewall, TCP, power plan, Wi-Fi power saving. Needs an administrator prompt, and one click undoes it.');
     row.append(toggle(state.overdrive.on, () => send('overdrive')));
+  } else if (key === 'SCRIPTS') {
+    row = ruleRow(key, 'Block scripts and installers too', 'Uses AppLocker, a Windows setting for the whole PC, with a rule only for the ByteHole folder. It misses some kinds of scripts. Needs an administrator prompt, and turning it off removes the rule.',
+      (on) => send('rule', { kind: key, on: on ? 1 : 0 }));
+  } else if (key === 'UNSCANNED') {
+    row = ruleRow(key, 'Stop Defender checking the ByteHole folder', 'Not recommended. Defender would no longer remove files there, or warn you about dangerous ones. Needs an administrator prompt.',
+      (on) => { confirmUnscanned = on; if (!on) send('rule', { kind: key, on: 0 }); renderSettings(true); });
+    if (confirmUnscanned) return make('div', '', '', row, make('div', 'warning confirm', '',
+      make('p', '', 'Malware in a download would go unnoticed until you copy it somewhere else. Keep the other protections on.'),
+      make('span', 'pair', '', action('Stop checking', () => { confirmUnscanned = false; send('rule', { kind: key, on: 1 }); renderSettings(true); }),
+        action('Cancel', () => { confirmUnscanned = false; renderSettings(true); }))));
   } else if (key === 'wizard') {
     row = field('Setup', 'Walk through the first-run choices again.');
     row.append(action('Run setup', () => { $('settings').hidden = true; openWizard(); }));
@@ -475,6 +510,16 @@ function settingRow([key, title, hint, kind, when]) {
   return row;
 }
 
+/** A PC-wide Windows rule. It belongs to one folder, so after the folder changes it has to be set again. */
+function ruleRow(kind, title, hint, turn) {
+  const { folder, busy } = state.rules[kind], stale = folder !== null && folder !== state.settings.downloadDir;
+  const row = field(title, busy ? 'Waiting for Windows. Look for its administrator prompt.' : stale ? `In place for ${folder}, not for your current folder.` : hint);
+  const button = toggle(folder !== null, turn);
+  button.disabled = busy;
+  row.append(stale && !busy ? make('span', 'pair', '', action('Update', () => send('rule', { kind, on: 1 })), button) : button);
+  return row;
+}
+
 function phoneCode() {
   if (!state.phone) return make('p', 'phone faint', 'Getting the address ready. This PC needs to be on your home network.');
   const code = qrcode(0, 'M');
@@ -492,14 +537,14 @@ function phoneCode() {
 /** Rebuilds the page when asked to; between polls it only refreshes what can change behind the user's back. */
 function renderSettings(rebuild) {
   const body = $('settings-body');
-  const key = settingsTab + (settingsTab === 'assistant' ? assistant.settingsKey() : '') + state.settings.downloadDir + state.overdrive.on + shellStatus.default + shellStatus.startup + state.settings.watchDir + state.phone + state.settings.whenDone;
+  const key = settingsTab + (settingsTab === 'assistant' ? assistant.settingsKey() : '') + state.settings.downloadDir + state.overdrive.on + shellStatus.default + shellStatus.startup + state.settings.watchDir + state.phone + state.settings.whenDone + JSON.stringify(state.rules);
   if (!rebuild && (body.dataset.key === key || body.contains(document.activeElement) && document.activeElement.matches('input'))) return;
   const scrolled = body.scrollTop;
   body.dataset.key = key;
-  body.replaceChildren(...(settingsTab === 'assistant' ? assistant.settingRows(field, () => renderSettings(true))
-    : (settingsTab === 'easy' ? EASY : ADVANCED).map(settingRow).filter(Boolean)));
+  body.replaceChildren(...(settingsTab === 'assistant' ? assistant.settingRows(field, () => renderSettings(true)) : TABS[settingsTab][2].map(settingRow).filter(Boolean)));
   body.scrollTop = scrolled;
-  document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === settingsTab));
+  text($('settings-title'), TABS[settingsTab][0]);
+  document.querySelectorAll('#settings-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === settingsTab));
 }
 
 async function openSettings() {
@@ -508,9 +553,17 @@ async function openSettings() {
   shellStatus = await shell('status') || shellStatus;
   renderSettings(true);
 }
-document.querySelector('.tabs').addEventListener('click', (e) => {
-  if (e.target.dataset.tab) { settingsTab = e.target.dataset.tab; renderSettings(true); }
-});
+$('settings-tabs').append(...Object.entries(TABS).map(([id, [name, icon]]) => {
+  const tab = action('', () => {
+    settingsTab = id;
+    confirmUnscanned = false;
+    renderSettings(true);
+    $('settings-body').scrollTop = 0;
+  });
+  tab.dataset.tab = id;
+  tab.innerHTML = `<svg viewBox="0 0 24 24"><path d="${icon}"/></svg>${name}`;
+  return tab;
+}));
 
 // ---- First-run setup ----
 

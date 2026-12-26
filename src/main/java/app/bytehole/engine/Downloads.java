@@ -73,5 +73,8 @@ public interface Downloads {
     /** Deletes what a finished {@link #relocate} left in the old folder. */
     void deleteOldCopy(String id);
 
+    /** Stops protecting these files against deletion, because the antivirus wants them gone. */
+    void letGo(Set<Path> files);
+
     void remove(String id, boolean deleteFiles);
 }

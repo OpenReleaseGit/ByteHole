@@ -51,6 +51,7 @@ Every download is a planet circling a black hole. As it runs it spirals inward, 
 - **VPN guard.** Turn it on and everything pauses the moment your VPN drops.
 - **Checks for space** before a download fills your drive.
 - **Virus scan.** ByteHole can have Windows Defender scan each finished download. It's off until you switch it on.
+- **Safer downloads.** Programs can't run from the ByteHole folder, finished files are locked while ByteHole runs, and you hear about it when Defender removes one.
 
 ## It does the chores
 
@@ -92,7 +93,7 @@ Closing the window keeps ByteHole downloading in the background. To quit, click 
 <details>
 <summary><b>How do I remove it?</b></summary>
 <br>
-In Settings, turn off <b>Overdrive</b> and <b>Start with Windows</b>, then quit ByteHole. Delete <code>ByteHole.exe</code>, the <code>ByteHoleData</code> folder next to it, and the <code>ByteHole</code> folder in <code>%LOCALAPPDATA%</code>.
+In Settings, turn off <b>Overdrive</b>, <b>Start with Windows</b> and, under Security, <b>Block programs in the ByteHole folder</b> and anything else you switched on there. Then quit ByteHole. Delete <code>ByteHole.exe</code>, the <code>ByteHoleData</code> folder next to it, and the <code>ByteHole</code> folder in <code>%LOCALAPPDATA%</code>.
 </details>
 
 <details>

@@ -69,13 +69,16 @@
     <dl id="totals"><div><dt>Down</dt><dd></dd></div><div><dt>Up</dt><dd></dd></div><div><dt>All done</dt><dd></dd></div><div><dt>Downloads</dt><dd></dd></div></dl>
     <button id="pause-all" class="ghost"></button>
   </header>
-  <div class="columns"><span>Name</span><span>Progress</span><span>Finishes</span><span>Download</span><span>Upload</span><span class="extra">Size</span><span class="extra">Uploaded</span><span></span></div>
+  <div class="columns"><span>Name</span><span>Progress</span><span>Finishes</span><span>Download</span><span>Upload</span><span class="extra">Size</span><span class="extra">Uploaded</span><span class="act">Actions</span><span></span></div>
   <div id="list-rows"></div>
 </main>
 
 <aside id="detail" class="glass drawer right" hidden>
   <header><span id="d-phase" class="badge"></span><button class="x" data-close>×</button></header>
   <h2 id="d-name"></h2>
+  <div id="d-alert" class="warning confirm" hidden><p></p>
+    <p>Leave it if you do not know the file. If you are sure it is safe, restore it in Windows Security, then check the files again. Checking without restoring downloads it again.</p>
+    <span class="pair"><button data-op="defender">Open Windows Security</button><button data-op="recheck">Check files again</button><button data-op="alert-dismiss">Dismiss</button></span></div>
   <div class="bar"><i id="d-bar"></i></div>
   <p class="row"><b id="d-percent"></b><span id="d-size" class="faint"></span></p>
   <dl id="d-stats"></dl>
@@ -117,11 +120,11 @@
 
 <section id="settings" class="veil" hidden>
   <div class="glass sheet">
-    <header>
-      <div class="tabs"><button data-tab="easy" class="on">Easy</button><button data-tab="assistant">Assistant</button><button data-tab="advanced">Advanced</button></div>
-      <button class="x" data-close>×</button>
-    </header>
-    <div id="settings-body"></div>
+    <nav id="settings-tabs"></nav>
+    <div>
+      <header><h2 id="settings-title"></h2><button class="x" data-close>×</button></header>
+      <div id="settings-body"></div>
+    </div>
   </div>
 </section>
 
