@@ -228,11 +228,12 @@ public final class Server implements AutoCloseable {
             case "grab" -> {
                 Search.Status s = search.status();
                 int index = Integer.parseInt(q.get("n"));
-                if (s.id() != Integer.parseInt(q.get("search")) || index < 0 || index >= s.results().size()) return false;
-                Search.Result picked = s.results().get(index);
+                if (s.id() != Integer.parseInt(q.get("search")) || index < 0 || index >= s.arrivals().size()) return false;
+                Search.Result picked = s.arrivals().get(index);
                 autopilot.bring(picked.link(), picked.title(), true);
             }
             case "source-add" -> tell(search.add(q.getOrDefault("kind", ""), q.getOrDefault("url", ""), new String(body, StandardCharsets.UTF_8)), "Search source added.");
+            case "source-turn" -> search.turn(Search.Kind.valueOf(q.get("kind")), "1".equals(q.get("on")));
             case "source-remove" -> search.remove(Integer.parseInt(q.get("n")));
             case "feed-add" -> tell(autopilot.feeds().add(q.getOrDefault("url", ""), q.getOrDefault("words", "")), "Feed added.");
             case "feed-remove" -> autopilot.feeds().remove(Integer.parseInt(q.get("n")));
@@ -388,9 +389,18 @@ public final class Server implements AutoCloseable {
         Json j = new Json().object().put("id", s.id()).put("query", s.query()).put("running", s.running());
         j.key("results").array();
         // Links stay here: some carry the key of the user's own search server.
-        for (Search.Result r : s.results()) j.object().put("title", r.title()).put("size", r.size()).put("seeds", r.seeds()).put("peers", r.peers()).put("source", r.source()).endObject();
+        Map<Search.Result, Integer> places = new HashMap<>();
+        for (int i = 0; i < s.arrivals().size(); i++) places.putIfAbsent(s.arrivals().get(i), i);
+        for (Search.Result r : s.results()) {
+            j.object().put("n", places.get(r)).put("title", r.title()).put("size", r.size()).put("seeds", r.seeds()).put("peers", r.peers()).put("source", r.source())
+                    .put("type", r.type().name()).put("year", r.year()).put("popularity", r.popularity()).put("license", r.license()).endObject();
+        }
         j.endArray().key("problems").array();
         s.problems().forEach(j::value);
+        j.endArray().key("waiting").array();
+        s.waiting().forEach(j::value);
+        j.endArray().key("builtIn").array();
+        for (Search.Source source : Search.BUILT_IN) j.object().put("kind", source.kind().name()).put("name", source.name()).put("on", search.on(source.kind())).endObject();
         j.endArray().key("sources").array();
         for (Search.Source source : search.sources()) j.object().put("name", source.name()).put("url", source.url()).endObject();
         return j.endArray().endObject().toString();

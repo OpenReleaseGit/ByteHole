@@ -27,6 +27,9 @@ public final class Config {
         }
     }
 
+    /** A file in the same folder as the settings. */
+    public Path beside(String name) { return file.resolveSibling(name); }
+
     /** The folder of the app's own, inside the one the user chose. Every download is written here and nowhere else. */
     public Path downloadDir() {
         Path chosen = chosenDir(), name = chosen.getFileName();

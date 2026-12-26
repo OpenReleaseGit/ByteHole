@@ -47,9 +47,67 @@ class SourcesTest {
         assertEquals("https://archive.org/download/notld/notld_archive.torrent", archive.getFirst().link());
         assertEquals("One", archive.get(1).title());
         var prowlarr = Search.prowlarr("[{\"title\":\"A\",\"size\":9,\"seeders\":3,\"leechers\":1,\"indexer\":\"X\",\"protocol\":\"torrent\",\"downloadUrl\":\"http://p/1\"},{\"title\":\"N\",\"protocol\":\"usenet\",\"downloadUrl\":\"u\"}]");
-        assertEquals(List.of(new Search.Result("A", 9, 3, 1, "X", "http://p/1")), prowlarr);
+        assertEquals(List.of(result("A", 9, 3, "X", "http://p/1", Search.Type.OTHER, 0, -1)), prowlarr);
         assertThrows(IOException.class, () -> Search.prowlarr("<html>"));
-        assertFalse(Search.archiveAddress("a\" OR *:* (").contains("*"));
+        assertFalse(Search.archiveAddress("a\" OR *:* (", true).contains("*"));
+    }
+
+    private static Search.Result result(String title, long size, int seeds, String source, String link, Search.Type type, int year, long popularity) {
+        return new Search.Result(title, size, seeds, seeds < 0 ? -1 : 1, source, link, type, year, popularity, "");
+    }
+
+    private static List<String> ranked(String query, Search.Result... results) {
+        return Ranking.rank(query, List.of(results)).stream().map(Search.Result::title).toList();
+    }
+
+    @Test
+    void bestMatchBeatsMostSeeds() {
+        assertEquals(List.of("Night of the Living Dead", "Living at night with the dead sea"), ranked("night of the living dead",
+                result("Living at night with the dead sea", 5, 900, "X", "a", Search.Type.VIDEO, 0, -1), result("Night of the Living Dead", 5, -1, "Y", "b", Search.Type.VIDEO, 1968, 9000)));
+        assertEquals(List.of("Ubuntu 26.04 Desktop amd64", "Ubuntu 26.04 Desktop arm64", "Ubuntu 18.04 Desktop amd64", "Kubuntu 26.04 Desktop amd64"), ranked("ubuntu",
+                result("Kubuntu 26.04 Desktop amd64", 1, -1, "F", "k", Search.Type.SYSTEM, 2026, -1), result("Ubuntu 18.04 Desktop amd64", 1, -1, "F", "o", Search.Type.SYSTEM, 2018, -1),
+                result("Ubuntu 26.04 Desktop arm64", 1, -1, "F", "r", Search.Type.SYSTEM, 2026, -1), result("Ubuntu 26.04 Desktop amd64", 1, -1, "F", "n", Search.Type.SYSTEM, 2026, -1)));
+        assertEquals(List.of("Alive", "Alive two"), ranked("alive", result("Alive", 1, 40, "X", "a", Search.Type.OTHER, 0, -1), result("Alive two", 1, 0, "X", "b", Search.Type.OTHER, 0, -1)));
+    }
+
+    @Test
+    void sameTorrentShowsOnce() {
+        assertEquals(1, ranked("sintel", result("Sintel", 7, 3, "X", "magnet:?xt=urn:btih:ABC", Search.Type.VIDEO, 0, -1), result("Sintel film", 7, 90, "Y", "magnet:?dn=s&xt=urn:btih:abc", Search.Type.VIDEO, 0, -1)).size());
+        assertEquals(2, ranked("sintel", result("Sintel", -1, 3, "X", "http://a", Search.Type.VIDEO, 0, -1), result("Sintel", -1, 9, "Y", "http://b", Search.Type.VIDEO, 0, -1)).size());
+    }
+
+    private static final String LIST = "<?xml version=\"1.0\"?><rss><channel><title>List</title>"
+            + "<item><title>Mint 23 - Cinnamon</title><description>x</description><link>https://f/mint-23.iso.torrent</link><pubDate>Wed, 11 Mar 2026 18:44:05 -0300</pubDate></item>"
+            + "<item><title>Audacity 4 &amp; docs</title><link>https://f/audacity.exe.torrent</link></item>"
+            + "<item><title>Images</title><category>Dataset</category><infohash>08ADA5A7A6183AAE1E09D831DF6748D566095A10</infohash><link>https://a/details</link><size>123</size></item>"
+            + "<item><title>Not a torrent</title><link>https://f/page</link></item></channel></rss>";
+
+    @Test
+    void readsPublishedLists() throws IOException {
+        List<Search.Result> list = Catalog.read("F", new java.io.ByteArrayInputStream(LIST.getBytes(StandardCharsets.UTF_8)));
+        assertEquals(List.of("Mint 23 - Cinnamon", "Audacity 4 & docs", "Images"), list.stream().map(Search.Result::title).toList());
+        assertEquals(Search.Type.SYSTEM, list.getFirst().type());
+        assertEquals(2026, list.getFirst().year());
+        assertTrue(list.get(2).link().startsWith("magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10"));
+        assertEquals(123, list.get(2).size());
+        assertThrows(IOException.class, () -> Catalog.read("F", new java.io.ByteArrayInputStream("<rss><item>".getBytes(StandardCharsets.UTF_8))));
+    }
+
+    @Test
+    void searchesAKeptListWithoutTheSite(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        java.nio.file.Path file = java.nio.file.Files.writeString(dir.resolve("list.txt"), LIST);
+        Catalog catalog = new Catalog("F", "http://127.0.0.1:1/", file);
+        assertEquals("Mint 23 - Cinnamon", catalog.search("linux mint").getFirst().title());
+        assertTrue(catalog.search("nothing like it").isEmpty());
+        java.nio.file.Files.setLastModifiedTime(file, java.nio.file.attribute.FileTime.fromMillis(0));
+        assertEquals(1, new Catalog("F", "http://127.0.0.1:1/", file).search("audacity").size(), "an old list is better than none");
+    }
+
+    @Test
+    void openFilmsMatchTheirKind() {
+        assertEquals(4, Search.films("open movies").size());
+        assertEquals("Sintel", Search.films("sintel").getFirst().title());
+        assertTrue(Search.films("ubuntu").isEmpty());
     }
 
     @Test
