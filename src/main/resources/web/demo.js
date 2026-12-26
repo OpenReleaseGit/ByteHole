@@ -19,7 +19,7 @@ export function demoState(seconds, options = {}) {
       id: 'demo' + i, name, phase, phaseLabel: asking ? 'Choose files' : phase[0].toUpperCase() + phase.slice(1), progress: asking ? 0 : progress, done: size * progress, size,
       live, true: live * 0.96, average: live * 0.9, up: phase === 'seeding' ? 2.1e6 : live * 0.04,
       eta: live ? size * (1 - progress) / live : -1, etaLive: live ? size * (1 - progress) / live : -1, active: 600 + seconds, wasted: 3e5,
-      uploaded: size * progress * 0.18, shared: phase === 'seeding' ? 4200 : 0, oldCopy: options.moved && i === 1 ? 'C:\\Users\\you\\Downloads\\ByteHole' : null, finishedAt: phase === 'seeding' ? Date.now() - 42e5 : 0,
+      uploaded: size * progress * 0.18, shared: phase === 'seeding' ? 4200 : 0, outside: !!options.moved && (i === 2 || i === 5), oldCopy: options.moved && i === 1 ? 'C:\\Users\\you\\Downloads\\ByteHole' : null, finishedAt: phase === 'seeding' ? Date.now() - 42e5 : 0,
       connected: 40 + i * 23, seeds: 12 + i * 9, offering: 9 + i * 4, swarmSeeds: 300 + i * 120, error: null, saveDir: options.moved && i === 1 ? 'D:\\Downloads\\Torrents' : 'C:\\Users\\you\\Downloads\\ByteHole',
       verdict: phase === 'downloading' ? [
         { level: 'good', headline: 'At full pull', detail: 'Within 10% of the fastest this connection has gone this session.' },

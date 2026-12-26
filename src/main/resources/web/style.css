@@ -121,6 +121,11 @@ body.listing #readout { display: none; }
 .item > span { font-weight: 500; }
 .item .name { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .item b { font-weight: 600; font-size: 15px; overflow: hidden; text-overflow: ellipsis; }
+.item .name > div { min-width: 0; }
+.item .name b { display: block; }
+.place-note { display: flex; align-items: center; gap: 10px; margin-top: 3px; }
+.place-note small { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.place-note button { flex: none; height: 24px; padding: 0 10px; border-radius: 7px; background: var(--pink); color: var(--dark); font-weight: 600; font-size: 12px; }
 .item .planet { flex: none; width: 18px; height: 18px; border-radius: 50%; background: linear-gradient(160deg, var(--light) 35%, var(--color) 36%); }
 .item .done { display: grid; grid-template-columns: 52px 1fr; align-items: center; gap: 10px; }
 .item strong { font-weight: 600; font-size: 15px; }

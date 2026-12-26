@@ -261,9 +261,7 @@ function renderDetail() {
   text($('d-where'), 'Saved in ' + t.saveDir);
   $('d-old').hidden = !t.oldCopy;
   text($('d-old').firstChild, t.oldCopy ? `Moved and checked. The old copy in ${t.oldCopy} is no longer needed by ByteHole. Keep it if another torrent app still uses it.` : '');
-  const target = state.settings.downloadDir, elsewhere = !(t.saveDir + '\\').toLowerCase().startsWith((target.replace(/\\$/, '') + '\\').toLowerCase());
-  $('d-relocate').hidden = !state.windows || !elsewhere || !!t.oldCopy || ['review', 'rebuilding', 'metadata', 'checking'].includes(t.phase);
-  text($('d-relocate'), 'Move to ' + target);
+  $('d-relocate').hidden = !t.outside;
   $('d-first').hidden = state.torrents[0].id === t.id || t.progress >= 1;
   drawSpeeds(t);
   text($('d-toggle'), t.phase === 'paused' || t.phase === 'done' || t.phase === 'failed' ? 'Resume' : 'Pause');

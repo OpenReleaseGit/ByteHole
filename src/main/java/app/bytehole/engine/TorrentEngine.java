@@ -76,6 +76,7 @@ import org.libtorrent4j.swig.settings_pack.enc_policy;
 import org.libtorrent4j.swig.settings_pack.int_types;
 import org.libtorrent4j.swig.settings_pack.string_types;
 import org.libtorrent4j.swig.status_flags_t;
+import org.libtorrent4j.swig.torrent_flags_t;
 
 /**
  * Owns the libtorrent session. All engine work happens on one thread; the UI submits commands and reads the
@@ -607,6 +608,11 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
             params.swig().set_have_pieces(new bitfield());
             params.swig().set_verified_pieces(new bitfield());
             params.swig().set_unfinished_pieces(new int_bitfield_map());
+            // The check runs right away, also for a paused or finished download. A paused one is paused again after it.
+            torrent_flags_t flags = params.getFlags().and_(TorrentFlags.PAUSED.inv());
+            params.setFlags(e.extras.held ? flags : flags.or_(TorrentFlags.STOP_WHEN_READY));
+            e.extras.held = false;
+            e.extras.save(extrasFile(e.id));
         }
         List<String> order = List.copyOf(entries.keySet());
         session.removeTorrent(e.handle);
@@ -685,6 +691,14 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
         notices.add(s.name() + " is paused. It is saved in " + e.handle.savePath() + ", and moving it to your ByteHole folder takes " + Format.size(need)
                 + " there. Press Resume to let it carry on where it is.");
         return true;
+    }
+
+    /** Saved outside the download folder, and in a state in which it can be moved. */
+    private boolean canBringIn(Entry e, Phase phase) {
+        return switch (phase) {
+            case REBUILDING, REVIEW, METADATA, CHECKING -> false;
+            default -> !e.reopening && e.metadataHandled && e.extras.oldDir.isEmpty() && !inDownloadFolder(e);
+        };
     }
 
     private boolean sameDrive(Entry e) {
@@ -1099,7 +1113,7 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
         TorrentView.Extra extra = new TorrentView.Extra(e.extras.watch, ready(e, s, info),
                 info == null || e.playFile < 0 ? null : Path.of(e.handle.savePath(), info.files().filePath(e.playFile)).toString(),
                 e.warning == null ? null : e.warning.text(), e.extras.speeds.step(), detailed ? e.extras.speeds.points() : new float[0],
-                s.allTimeUpload(), s.finishedDuration() / 1000, Math.max(0, s.completedTime()), oldCopy(e, s));
+                s.allTimeUpload(), s.finishedDuration() / 1000, Math.max(0, s.completedTime()), oldCopy(e, s), canBringIn(e, phase));
         return new TorrentView(e.id, name, phase, choosing ? 0 : s.progress(), s.totalWantedDone(),
                 choosing ? info == null ? 0 : info.totalSize() : s.totalWanted(),
                 live, trueRate, average, s.uploadPayloadRate(),

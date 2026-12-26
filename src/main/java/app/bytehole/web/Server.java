@@ -377,7 +377,7 @@ public final class Server implements AutoCloseable {
         j.endArray();
         TorrentView.Extra x = t.extra();
         j.put("watch", x.watch()).put("ready", x.ready()).put("plays", x.playable() != null).put("warning", x.warning()).put("speedStep", x.speedStep())
-                .put("uploaded", x.uploaded()).put("shared", x.sharedSeconds()).put("finishedAt", x.finishedAt()).put("oldCopy", x.oldCopy());
+                .put("uploaded", x.uploaded()).put("shared", x.sharedSeconds()).put("finishedAt", x.finishedAt()).put("oldCopy", x.oldCopy()).put("outside", x.outside());
         j.key("speeds").array();
         for (float point : x.speeds()) j.value(Math.round(point));
         j.endArray().endObject();

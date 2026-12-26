@@ -1,5 +1,6 @@
 package app.bytehole.engine;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -248,6 +249,47 @@ class EngineTransferTest {
             await(leecher, t -> t.phase() == Phase.SEEDING);
             assertEquals(-1, Files.mismatch(folder.resolve("big.bin"), chosen.resolve("ByteHole/pack/big.bin")));
             assertFalse(Files.exists(temp.resolve("first/ByteHole/pack")));
+        }
+    }
+
+    @Test
+    void aFinishedAndPausedDownloadIsMovedOnRequestAndStaysAsItWas() throws Exception {
+        Path old = Files.createDirectories(temp.resolve("old/ByteHole")), folder = Files.createDirectories(old.resolve("pack"));
+        byte[] content = new byte[40 << 20];
+        new Random(13).nextBytes(content);
+        Files.write(folder.resolve("big.bin"), content);
+        Path torrent = temp.resolve("pack.torrent"), otherDrive = Files.createTempDirectory(Path.of("/dev/shm"), "bytehole"), sameDrive = temp.resolve("same");
+        Files.write(torrent, new TorrentBuilder().path(folder.toFile()).setPrivate(true).generate().entry().bencode());
+        Config config = config("o", old);
+        try (TorrentEngine engine = new TorrentEngine(Home.at(temp.resolve("o")), config)) {
+            engine.addFile(torrent, false);
+            String id = await(engine, t -> t.phase() == Phase.SEEDING && !t.extra().outside()).id();
+            engine.pause(id);
+            await(engine, t -> t.phase() == Phase.DONE);
+
+            config.downloadDir(otherDrive);
+            await(engine, t -> t.extra().outside());
+            engine.relocate(id);
+            Path copied = otherDrive.resolve("ByteHole");
+            TorrentView moved = await(engine, t -> t.saveDir().equals(copied.toString()) && t.extra().oldCopy() != null);
+            assertEquals(1, moved.progress());
+            await(engine, t -> t.phase() == Phase.DONE && !t.extra().outside());
+            assertArrayEquals(content, Files.readAllBytes(copied.resolve("pack/big.bin")));
+            engine.deleteOldCopy(id);
+            await(engine, t -> t.extra().oldCopy() == null);
+            assertFalse(Files.exists(folder));
+
+            engine.resume(id);
+            await(engine, t -> t.phase() == Phase.SEEDING);
+            config.downloadDir(sameDrive);
+            await(engine, t -> t.extra().outside());
+            engine.relocate(id);
+            await(engine, t -> t.saveDir().equals(sameDrive.resolve("ByteHole").toString()) && t.phase() == Phase.SEEDING);
+            assertArrayEquals(content, Files.readAllBytes(sameDrive.resolve("ByteHole/pack/big.bin")));
+        } finally {
+            try (var files = Files.walk(otherDrive)) {
+                for (Path path : files.sorted(java.util.Comparator.reverseOrder()).toList()) Files.delete(path);
+            }
         }
     }
 
