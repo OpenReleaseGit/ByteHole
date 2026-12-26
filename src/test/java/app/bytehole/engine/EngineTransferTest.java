@@ -177,6 +177,45 @@ class EngineTransferTest {
     }
 
     @Test
+    void movesADownloadToTheNewFolderWithoutTouchingWhatIsThere() throws Exception {
+        Path seedDir = Files.createDirectories(temp.resolve("seed")), folder = Files.createDirectories(seedDir.resolve("pack"));
+        byte[] content = new byte[300 << 20];
+        new Random(11).nextBytes(content);
+        Files.write(folder.resolve("big.bin"), content);
+        Files.writeString(folder.resolve("note.txt"), "hello".repeat(50_000));
+        Path torrent = temp.resolve("pack.torrent"), old = temp.resolve("old"), fresh = temp.resolve("new");
+        Files.write(torrent, new TorrentBuilder().path(folder.toFile()).setPrivate(true).generate().entry().bencode());
+        Path others = Files.createDirectories(fresh.resolve("pack")).resolve("big.bin");
+        Files.writeString(others, "from another torrent app");
+        Config seedConfig = config("k", seedDir), config = config("l", old);
+        try (TorrentEngine seeder = new TorrentEngine(Home.at(temp.resolve("k")), seedConfig);
+             TorrentEngine leecher = new TorrentEngine(Home.at(temp.resolve("l")), config)) {
+            seeder.addFile(torrent, false);
+            String id = await(seeder, t -> t.phase() == Phase.SEEDING).id();
+            leecher.addFile(torrent, false);
+            await(leecher, t -> true);
+            leecher.connectPeer(id, "127.0.0.1", seedConfig.listenPort());
+            await(leecher, t -> t.done() > 0);
+            Files.writeString(old.resolve("pack/mine.txt"), "not part of the torrent");
+            config.downloadDir(fresh);
+            leecher.relocate(id);
+            Path now = fresh.resolve("ByteHole");
+            await(leecher, t -> Path.of(t.saveDir()).equals(now) && t.done() > 0 && t.extra().oldCopy() != null);
+            assertTrue(Files.exists(old.resolve("pack/big.bin")), "the original stays until the user says so");
+            leecher.connectPeer(id, "127.0.0.1", seedConfig.listenPort());
+            await(leecher, t -> t.phase() == Phase.SEEDING && t.progress() == 1);
+            assertEquals(-1, Files.mismatch(folder.resolve("big.bin"), now.resolve("pack/big.bin")));
+            assertEquals("from another torrent app", Files.readString(others));
+
+            leecher.deleteOldCopy(id);
+            await(leecher, t -> t.extra().oldCopy() == null);
+            assertFalse(Files.exists(old.resolve("pack/big.bin")));
+            assertTrue(Files.exists(old.resolve("pack/mine.txt")));
+            assertTrue(Files.exists(now.resolve("pack/big.bin")));
+        }
+    }
+
+    @Test
     void aTestHoldsTransfersAndLetsThemGoAgain() throws Exception {
         try (TorrentEngine engine = new TorrentEngine(Home.at(temp.resolve("j")), config("j", temp))) {
             engine.quiet(true);

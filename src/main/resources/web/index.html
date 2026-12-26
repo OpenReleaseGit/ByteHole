@@ -85,6 +85,7 @@
     <button data-op="toggle" id="d-toggle"></button>
     <button data-op="open">Open folder</button>
     <button data-op="first" id="d-first">Go first</button>
+    <button data-op="relocate" id="d-relocate"></button>
     <button data-op="hunt">Find peers</button>
     <button data-op="recheck">Recheck</button>
     <button data-op="remove" class="danger">Remove</button>
@@ -95,6 +96,8 @@
     <button data-op="remove-all" class="danger">Delete the files too</button>
     <button data-op="remove-cancel" class="ghost">Cancel</button>
   </div>
+  <div id="d-old" hidden><p class="faint"></p><button data-op="delete-old" class="ghost">Delete old copy</button></div>
+  <p id="d-where" class="faint"></p>
   <h3 id="d-files-title">Files</h3>
   <div id="d-files"></div>
 </aside>

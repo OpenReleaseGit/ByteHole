@@ -254,6 +254,12 @@ function renderDetail() {
   $('d-play').hidden = !t.plays;
   $('d-play').disabled = watching && !playable;
   text($('d-play'), playable ? 'Play' : watching ? `Ready to play soon (${Math.floor(Math.max(0, t.ready) * 100)}%)` : 'Watch while downloading');
+  text($('d-where'), 'Saved in ' + t.saveDir);
+  $('d-old').hidden = !t.oldCopy;
+  text($('d-old').firstChild, t.oldCopy ? `Moved and checked. The old copy in ${t.oldCopy} is no longer needed by ByteHole. Keep it if another torrent app still uses it.` : '');
+  const target = state.settings.downloadDir, elsewhere = !(t.saveDir + '\\').toLowerCase().startsWith((target.replace(/\\$/, '') + '\\').toLowerCase());
+  $('d-relocate').hidden = !state.windows || !elsewhere || !!t.oldCopy || ['review', 'rebuilding', 'metadata', 'checking'].includes(t.phase);
+  text($('d-relocate'), 'Move to ' + target);
   $('d-first').hidden = state.torrents[0].id === t.id || t.progress >= 1;
   drawSpeeds(t);
   text($('d-toggle'), t.phase === 'paused' || t.phase === 'done' || t.phase === 'failed' ? 'Resume' : 'Pause');
@@ -413,7 +419,7 @@ function settingRow([key, title, hint, kind, when]) {
   if (when && !when(s)) return null;
   let row;
   if (key === 'folder') {
-    row = field('Save downloads to', s.downloadDir);
+    row = field('Save new downloads to', s.downloadDir + '. Downloads you already have stay where they are. Open one to move it.');
     row.querySelector('p').className = 'path';
     row.append(action('Change', () => send('folder')));
   } else if (key === 'watchDir') {

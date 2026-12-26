@@ -206,6 +206,8 @@ public final class Server implements AutoCloseable {
             case "pause" -> downloads.pause(id);
             case "resume" -> downloads.resume(id);
             case "recheck" -> downloads.recheck(id);
+            case "relocate" -> downloads.relocate(id);
+            case "delete-old" -> downloads.deleteOldCopy(id);
             case "hunt" -> downloads.hunt(id);
             case "focus" -> downloads.focus(id);
             case "remove" -> downloads.remove(id, "1".equals(q.get("files")));
@@ -382,7 +384,7 @@ public final class Server implements AutoCloseable {
         j.endArray();
         TorrentView.Extra x = t.extra();
         j.put("watch", x.watch()).put("ready", x.ready()).put("plays", x.playable() != null).put("warning", x.warning()).put("speedStep", x.speedStep())
-                .put("uploaded", x.uploaded()).put("shared", x.sharedSeconds()).put("finishedAt", x.finishedAt());
+                .put("uploaded", x.uploaded()).put("shared", x.sharedSeconds()).put("finishedAt", x.finishedAt()).put("oldCopy", x.oldCopy());
         j.key("speeds").array();
         for (float point : x.speeds()) j.value(Math.round(point));
         j.endArray().endObject();
