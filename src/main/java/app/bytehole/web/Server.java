@@ -360,7 +360,7 @@ public final class Server implements AutoCloseable {
             WindowsRule rule = autopilot.security().rule(kind);
             j.key(kind.name()).object().put("folder", rule.folder()).put("busy", rule.isBusy()).endObject();
         }
-        j.endObject().key("alerts").array();
+        j.endObject().key("threats").array();
         autopilot.security().alerts().forEach(a -> j.object().put("torrent", a.torrent()).put("file", a.file()).put("threat", a.threat())
                 .put("gone", a.gone()).put("at", a.at()).endObject());
         j.endArray();
