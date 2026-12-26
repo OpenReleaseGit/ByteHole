@@ -114,6 +114,26 @@ public final class Search {
         }
     }
 
+    /** Searches every source and waits for all of them. A source that fails is left out. */
+    public List<Result> find(String query) throws InterruptedException {
+        List<Source> all = new ArrayList<>(List.of(ARCHIVE));
+        all.addAll(sources());
+        List<Result> results = java.util.Collections.synchronizedList(new ArrayList<>());
+        List<Thread> askers = all.stream().map(source -> Thread.ofVirtual().name("search").start(() -> {
+            try {
+                results.addAll(ask(source, query.strip()));
+            } catch (IOException | RuntimeException e) {
+                Log.info("Search at " + source.name() + " failed: " + e);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        })).toList();
+        for (Thread asker : askers) asker.join();
+        synchronized (results) {
+            return results.stream().sorted(Comparator.comparingInt(Result::seeds).reversed()).toList();
+        }
+    }
+
     private synchronized void merge(int id, List<Result> found, String problem, boolean last) {
         if (status.id() != id) return;     // a newer search has started
         List<Result> results = new ArrayList<>(status.results());

@@ -1,5 +1,6 @@
 package app.bytehole;
 
+import app.bytehole.ai.Fault;
 import app.bytehole.core.Config;
 import app.bytehole.core.Home;
 import app.bytehole.core.Log;
@@ -47,6 +48,7 @@ public final class Main {
         try (TorrentEngine engine = new TorrentEngine(home, config);
              Autopilot autopilot = new Autopilot(home, config, engine);
              Server server = new Server(engine, config, home, autopilot)) {
+            autopilot.onThreat((id, text) -> server.assistant().report(Fault.Kind.THREAT, id, text));
             for (String arg : args) add(arg, engine, autopilot);
             Thread housekeeping = new Thread(() -> keepHouse(home, config, engine, autopilot, server), "housekeeping");
             housekeeping.setDaemon(true);
@@ -85,6 +87,7 @@ public final class Main {
                     Log.error("Could not read inbox", e);
                 }
                 autopilot.tick();
+                server.assistant().tick();
                 Thread.sleep(500);
             }
         } catch (InterruptedException e) {

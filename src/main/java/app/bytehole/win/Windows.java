@@ -17,6 +17,7 @@ public final class Windows {
     private static final int PROCESS_POWER_THROTTLING = 4;
     private static final int EXECUTION_SPEED_AND_TIMER = 0x1 | 0x4;
     private static final int ES_CONTINUOUS = 0x80000000, ES_SYSTEM_REQUIRED = 0x1;
+    private static final int CRYPTPROTECT_UI_FORBIDDEN = 0x1;
 
     private Windows() {}
 
@@ -73,6 +74,32 @@ public final class Windows {
             return (int) CLIPBOARD_VERSION.invokeExact();
         } catch (Throwable e) {
             return 0;
+        }
+    }
+
+    /**
+     * Encrypts a secret so that only this Windows account can read it, or decrypts one. Returns null when Windows
+     * refuses, and on other systems.
+     */
+    public static byte[] secret(byte[] data, boolean encrypt) {
+        if (!PRESENT) return null;
+        try (Arena arena = Arena.ofConfined()) {
+            // DATA_BLOB: a 32-bit length, four bytes of padding, and a pointer.
+            MemorySegment in = arena.allocate(16, 8), out = arena.allocate(16, 8);
+            in.set(ValueLayout.JAVA_INT, 0, data.length);
+            in.set(ValueLayout.ADDRESS, 8, arena.allocateFrom(ValueLayout.JAVA_BYTE, data));
+            MemorySegment none = MemorySegment.NULL;
+            int ok = (int) function("crypt32", encrypt ? "CryptProtectData" : "CryptUnprotectData", FunctionDescriptor.of(ValueLayout.JAVA_INT,
+                    ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_INT, ValueLayout.ADDRESS))
+                    .invokeExact(in, none, none, none, none, CRYPTPROTECT_UI_FORBIDDEN, out);
+            if (ok == 0) return null;
+            MemorySegment result = out.get(ValueLayout.ADDRESS, 8);
+            byte[] bytes = result.reinterpret(Integer.toUnsignedLong(out.get(ValueLayout.JAVA_INT, 0))).toArray(ValueLayout.JAVA_BYTE);
+            MemorySegment left = (MemorySegment) function("kernel32", "LocalFree", FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS)).invokeExact(result);
+            return bytes;
+        } catch (Throwable e) {
+            Log.error("Windows could not protect a secret", e);
+            return null;
         }
     }
 
