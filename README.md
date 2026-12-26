@@ -31,7 +31,7 @@ Every download is a planet circling a black hole. As it runs it spirals inward, 
 
 - **Speed you can trust.** ByteHole shows what really arrived on your drive, and works out the time left from that.
 - **It tells you what's slowing you down.** Open any download and one plain sentence says whether it's the people sharing it, your Wi-Fi, your drive or your internet plan.
-- **It checks your connection.** On Wi-Fi, ByteHole tells you when a cable would be faster, warns about a weak signal, and can measure your real internet speed with one click.
+- **It checks your connection.** On Wi-Fi, ByteHole tells you when a cable would be faster, warns about a weak signal, and can test your internet speed, your Wi-Fi and your port with one click, without breaking a download.
 - **Your order.** Drag downloads into the order you want them, and choose how many run at once.
 - **Gentle hours.** Set times when ByteHole slows down so everyone else can use the internet.
 - **Overdrive.** One switch tunes Windows for faster downloads. Windows asks for your permission first, and one click puts everything back the way it was.

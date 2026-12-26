@@ -1,6 +1,7 @@
 package app.bytehole.web;
 
 import app.bytehole.Autopilot;
+import app.bytehole.Checks;
 import app.bytehole.core.Config;
 import app.bytehole.core.Home;
 import app.bytehole.core.Json;
@@ -11,10 +12,8 @@ import app.bytehole.engine.SessionView;
 import app.bytehole.engine.TorrentView;
 import app.bytehole.net.Advice;
 import app.bytehole.net.Feeds;
-import app.bytehole.net.LineTest;
 import app.bytehole.net.Link;
 import app.bytehole.net.LinkWatch;
-import app.bytehole.net.PortCheck;
 import app.bytehole.net.Search;
 import app.bytehole.win.Overdrive;
 import app.bytehole.win.Windows;
@@ -51,12 +50,11 @@ public final class Server implements AutoCloseable {
     private final Config config;
     private final Overdrive overdrive;
     private final LinkWatch linkWatch;
-    private final LineTest lineTest = new LineTest();
     private final HttpServer http;
     private final String key;
     private final Autopilot autopilot;
     private final Search search;
-    private final PortCheck portCheck = new PortCheck();
+    private final Checks checks;
     private final PhoneDoor phone;
     private final AtomicInteger arrivals = new AtomicInteger();
 
@@ -68,7 +66,7 @@ public final class Server implements AutoCloseable {
         this.phone = new PhoneDoor(config, this::handlePhone);
         this.overdrive = new Overdrive(home.data());
         this.linkWatch = new LinkWatch(home.data());
-        lineTest.restore(config.number("lineMbps", 0));
+        this.checks = new Checks(downloads, config, linkWatch::link, autopilot::say);
         byte[] random = new byte[24];
         new SecureRandom().nextBytes(random);
         key = HexFormat.of().formatHex(random);
@@ -236,7 +234,8 @@ public final class Server implements AutoCloseable {
             case "feed-remove" -> autopilot.feeds().remove(Integer.parseInt(q.get("n")));
             case "feed-grab" -> autopilot.feeds().latest(q.getOrDefault("url", "")).stream().filter(i -> i.id().equals(q.get("item"))).findFirst()
                     .ifPresent(i -> autopilot.bring(i.link(), i.title(), true));
-            case "portcheck" -> portCheck.start(downloads.view().port());
+            case "portcheck" -> checks.start(Checks.Kind.PORT);
+            case "wifitest" -> checks.start(Checks.Kind.WIFI);
             case "stay-on" -> autopilot.shutdown().cancel();
             case "phone-new" -> phone.newKey();
             case "set" -> {
@@ -249,10 +248,7 @@ public final class Server implements AutoCloseable {
                 else Thread.ofVirtual().start(() -> browse("watch".equals(q.get("for"))));
             }
             case "overdrive" -> overdrive.run(!overdrive.isApplied(), Settings.on(config, "antivirusSkip"), autopilot::say);
-            case "linetest" -> lineTest.start(mbps -> {
-                if (mbps > 0) config.set("lineMbps", Long.toString(Math.round(mbps)));
-                else autopilot.say("The speed test server did not answer. Try again in a minute.");
-            });
+            case "linetest" -> checks.start(Checks.Kind.LINE);
             default -> { return false; }
         }
         return true;
@@ -342,16 +338,19 @@ public final class Server implements AutoCloseable {
                 .put("seconds", autopilot.shutdown().secondsLeft(System.currentTimeMillis())).endObject();
 
         Link link = linkWatch.link();
-        downloads.network(link, lineTest.mbps());
-        j.put("portCheck", portCheck.state().name().toLowerCase()).put("phone", phone.address(link.adapter()));
-        Advice advice = Advice.of(link, lineTest.mbps(), s.liveRate());
+        downloads.network(link, checks.line.mbps());
+        j.put("portCheck", checks.port.state().name().toLowerCase()).put("phone", phone.address(link.adapter()));
+        Advice advice = Advice.of(link, checks.line.mbps(), s.liveRate());
         j.key("link").object().put("kind", link.kind().name().toLowerCase()).put("level", advice.level().name().toLowerCase())
                 .put("label", advice.label()).put("adapter", link.adapter()).put("mbps", link.mbps())
                 .put("signal", link.signalPercent()).put("radio", link.radio()).put("vpn", link.vpn());
         j.key("tips").array();
         advice.tips().forEach(j::value);
         j.endArray().endObject();
-        j.key("line").object().put("state", lineTest.state().name().toLowerCase()).put("mbps", lineTest.mbps()).endObject();
+        Checks.Kind running = checks.running();
+        j.put("testing", running == null ? "" : running.name().toLowerCase());
+        j.key("line").object().put("state", checks.line.state().name().toLowerCase()).put("mbps", checks.line.mbps()).endObject();
+        j.key("wifi").object().put("state", checks.wifi.result().state().name().toLowerCase()).put("text", checks.wifi.result().text()).endObject();
         j.key("overdrive").object().put("on", overdrive.isApplied()).put("busy", overdrive.isBusy()).endObject();
 
         j.key("settings").object().put("downloadDir", config.downloadDir().toString());

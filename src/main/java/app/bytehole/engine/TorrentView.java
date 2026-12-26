@@ -26,7 +26,7 @@ public record TorrentView(
                         long uploaded, long sharedSeconds, long finishedAt) {}
 
     public enum Phase {
-        CHECKING("Checking files"), METADATA("Fetching file list"), DOWNLOADING("Downloading"),
+        CHECKING("Checking files"), REBUILDING("Rebuilding its file"), METADATA("Fetching file list"), DOWNLOADING("Downloading"),
         REVIEW("Choose files"), QUEUED("Waiting its turn"), SEEDING("Seeding"), DONE("Finished"), PAUSED("Paused"), FAILED("Stopped by an error");
 
         public final String label;

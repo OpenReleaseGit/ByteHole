@@ -19,7 +19,7 @@ public record Advice(Level level, String label, List<String> tips) {
             case WIFI -> {
                 level = Level.WARN;
                 label = join("Wi-Fi", link.band().isEmpty() ? "" : link.band() + " GHz", speed(link.mbps()));
-                tips.add("Wi-Fi shares the air and resends lost packets, which costs speed. A network cable is faster and steadier"
+                tips.add("A network cable would be faster and steadier"
                         + (link.hasEthernetPort() ? ", and this PC has a port for one." : "."));
                 if (link.signalPercent() > 0 && link.signalPercent() < 50) {
                     level = Level.BAD;

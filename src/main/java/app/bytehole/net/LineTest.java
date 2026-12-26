@@ -33,32 +33,28 @@ public final class LineTest {
         }
     }
 
-    /** Starts a test unless one is running. {@code done} receives the result in Mbps, or 0 on failure. */
-    public synchronized void start(java.util.function.DoubleConsumer done) {
-        if (state == State.RUNNING) return;
+    /** Measures for a few seconds and returns Mbps, or 0 on failure. */
+    public double run() throws InterruptedException {
         state = State.RUNNING;
-        Thread.ofVirtual().name("line-test").start(() -> {
-            double result = measure();
+        double result = 0;
+        try {
+            result = measure();
             if (result > 0) mbps = result;
+        } finally {
             state = result > 0 ? State.DONE : State.FAILED;
-            done.accept(result);
-        });
+        }
+        return result;
     }
 
-    private double measure() {
+    private static double measure() throws InterruptedException {
         AtomicLong received = new AtomicLong();
         long end = System.currentTimeMillis() + WARM_UP_MILLIS + MEASURE_MILLIS;
         for (int i = 0; i < STREAMS; i++) Thread.ofVirtual().start(() -> pull(received, end));
-        try {
-            Thread.sleep(WARM_UP_MILLIS);
-            long before = received.get(), startNanos = System.nanoTime();
-            Thread.sleep(MEASURE_MILLIS);
-            double seconds = (System.nanoTime() - startNanos) / 1e9;
-            return (received.get() - before) * 8 / 1e6 / seconds;
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return 0;
-        }
+        Thread.sleep(WARM_UP_MILLIS);
+        long before = received.get(), startNanos = System.nanoTime();
+        Thread.sleep(MEASURE_MILLIS);
+        double seconds = (System.nanoTime() - startNanos) / 1e9;
+        return (received.get() - before) * 8 / 1e6 / seconds;
     }
 
     private static void pull(AtomicLong received, long end) {

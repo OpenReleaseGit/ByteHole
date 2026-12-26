@@ -30,6 +30,7 @@ function when(t, waiting) {
     case 'seeding': case 'done':
       return ['Finished' + (t.finishedAt ? ' ' + clockText(t.finishedAt) : ''), t.active > 0 ? 'took ' + duration(t.active) : ''];
     case 'queued': return ['Waiting its turn', waiting === 1 ? 'next up' : waiting + ' in line'];
+    case 'rebuilding': return [t.verdict?.headline || t.phaseLabel, ''];
     default: return [t.phaseLabel, ''];
   }
 }

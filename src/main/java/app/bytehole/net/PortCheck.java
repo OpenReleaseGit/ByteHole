@@ -15,19 +15,16 @@ public final class PortCheck {
 
     public State state() { return state; }
 
-    public synchronized void start(int port) {
-        if (state == State.RUNNING) return;
+    public void run(int port) throws InterruptedException {
         state = State.RUNNING;
-        Thread.ofVirtual().name("port-check").start(() -> {
-            try {
-                state = read(Web.get(SOURCE + port, "Accept", "application/json").text());
-            } catch (IOException | RuntimeException e) {
-                Log.info("Port check failed: " + e);
-                state = State.FAILED;
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-        });
+        State outcome = State.FAILED;
+        try {
+            outcome = read(Web.get(SOURCE + port, "Accept", "application/json").text());
+        } catch (IOException | RuntimeException e) {
+            Log.info("Port check failed: " + e);
+        } finally {
+            state = outcome;
+        }
     }
 
     static State read(String json) {

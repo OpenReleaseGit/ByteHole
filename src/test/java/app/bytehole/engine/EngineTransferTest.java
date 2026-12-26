@@ -100,6 +100,109 @@ class EngineTransferTest {
         }
     }
 
+    @Test
+    void aBigDownloadIsClaimedInFullAlsoFromAMagnetLink() throws Exception {
+        long before = TorrentEngine.bigFileBytes;
+        TorrentEngine.bigFileBytes = 8 << 20;
+        Path seedDir = Files.createDirectories(temp.resolve("seed"));
+        byte[] content = new byte[40 << 20];
+        new Random(5).nextBytes(content);
+        Files.write(seedDir.resolve("huge.bin"), content);
+        Path torrent = temp.resolve("huge.torrent");
+        Files.write(torrent, new TorrentBuilder().path(seedDir.resolve("huge.bin").toFile()).generate().entry().bencode());
+        Config seedConfig = offline("e", seedDir), fileConfig = offline("f", temp.resolve("file")), magnetConfig = offline("g", temp.resolve("magnet"));
+        try (TorrentEngine seeder = new TorrentEngine(Home.at(temp.resolve("e")), seedConfig);
+             TorrentEngine byFile = new TorrentEngine(Home.at(temp.resolve("f")), fileConfig);
+             TorrentEngine byMagnet = new TorrentEngine(Home.at(temp.resolve("g")), magnetConfig)) {
+            seeder.addFile(torrent, false);
+            await(seeder, t -> t.phase() == Phase.SEEDING);
+            byFile.addFile(torrent, false);
+            byMagnet.addMagnet(magnet(torrent) + "&tr=http://127.0.0.1:9/announce", false);
+            for (TorrentEngine engine : new TorrentEngine[] {byFile, byMagnet}) {
+                await(engine, t -> true);
+                long deadline = System.nanoTime() + 60_000_000_000L;
+                while (engine.view().torrents().stream().noneMatch(t -> t.phase() == Phase.SEEDING) && System.nanoTime() < deadline) {
+                    // A magnet link is added again once its file list is known, which drops its peers.
+                    engine.view().torrents().stream().findFirst().ifPresent(t -> engine.connectPeer(t.id(), "127.0.0.1", seedConfig.listenPort()));
+                    Thread.sleep(500);
+                }
+                await(engine, t -> t.phase() == Phase.SEEDING);
+            }
+        } finally {
+            TorrentEngine.bigFileBytes = before;
+        }
+        for (String name : new String[] {"f", "g"}) {
+            assertEquals(-1, Files.mismatch(seedDir.resolve("huge.bin"), temp.resolve(name.equals("f") ? "file" : "magnet").resolve("huge.bin")));
+            try (var saved = Files.list(temp.resolve(name).resolve("torrents"))) {
+                Path resume = saved.filter(p -> p.toString().endsWith(".resume")).findFirst().orElseThrow();
+                assertTrue(new String(Files.readAllBytes(resume), java.nio.charset.StandardCharsets.ISO_8859_1).contains("10:allocation8:allocate"), name);
+            }
+        }
+    }
+
+    @Test
+    void repairsAFileInTheMiddleOfADownloadAndCarriesOn() throws Exception {
+        Path seedDir = Files.createDirectories(temp.resolve("seed"));
+        byte[] content = new byte[400 << 20];
+        new Random(9).nextBytes(content);
+        Files.write(seedDir.resolve("huge.bin"), content);
+        Path torrent = temp.resolve("huge.torrent");
+        Files.write(torrent, new TorrentBuilder().path(seedDir.resolve("huge.bin").toFile()).setPrivate(true).generate().entry().bencode());
+        Config seedConfig = config("h", seedDir), config = config("i", temp.resolve("got"));
+        try (TorrentEngine seeder = new TorrentEngine(Home.at(temp.resolve("h")), seedConfig);
+             TorrentEngine leecher = new TorrentEngine(Home.at(temp.resolve("i")), config)) {
+            seeder.addFile(torrent, false);
+            String id = await(seeder, t -> t.phase() == Phase.SEEDING).id();
+            leecher.addFile(torrent, false);
+            await(leecher, t -> true);
+            leecher.connectPeer(id, "127.0.0.1", seedConfig.listenPort());
+            long held = await(leecher, t -> t.done() > 0).done();
+            leecher.rebuild(id, "huge.bin");
+            assertTrue(held < content.length, "the download must still be under way");
+            String notice = "";
+            for (int i = 0; i < 600 && !notice.startsWith("The file is repaired"); i++) {
+                Thread.sleep(50);
+                notice = java.util.Objects.requireNonNullElse(leecher.pollNotice(), "");
+            }
+            assertEquals("The file is repaired. The download carries on.", notice);
+            TorrentView after = await(leecher, t -> t.phase() != Phase.REBUILDING);
+            assertTrue(after.done() >= held, "nothing is lost");
+            assertEquals(content.length, Files.size(temp.resolve("got/huge.bin")));
+            await(leecher, t -> t.phase() == Phase.DOWNLOADING || t.phase() == Phase.SEEDING);
+            leecher.connectPeer(id, "127.0.0.1", seedConfig.listenPort());
+            await(leecher, t -> t.phase() == Phase.SEEDING);
+            assertEquals(-1, Files.mismatch(seedDir.resolve("huge.bin"), temp.resolve("got/huge.bin")));
+            assertFalse(Files.exists(temp.resolve("got/huge.bin" + Rebuild.SUFFIX)));
+        }
+    }
+
+    @Test
+    void aTestHoldsTransfersAndLetsThemGoAgain() throws Exception {
+        try (TorrentEngine engine = new TorrentEngine(Home.at(temp.resolve("j")), config("j", temp))) {
+            engine.quiet(true);
+            awaitCap(engine, 8 << 10);
+            engine.quiet(false);
+            awaitCap(engine, 0);
+        }
+    }
+
+    private static String magnet(Path torrent) throws Exception {
+        return org.libtorrent4j.swig.libtorrent.make_magnet_uri(org.libtorrent4j.swig.add_torrent_params.load_torrent_buffer(
+                org.libtorrent4j.Vectors.bytes2byte_vector(Files.readAllBytes(torrent)), new org.libtorrent4j.swig.error_code()));
+    }
+
+    private static void awaitCap(TorrentEngine engine, int cap) throws InterruptedException {
+        for (int i = 0; i < 100 && engine.view().uploadCap() != cap; i++) Thread.sleep(50);
+        assertEquals(cap, engine.view().uploadCap());
+    }
+
+    /** For torrents that are not private: keeps the test off public trackers and the DHT. */
+    private Config offline(String name, Path downloads) throws Exception {
+        Config config = config(name, downloads);
+        for (String on : new String[] {"extraTrackers", "dht", "lsd", "portMapping"}) app.bytehole.core.Settings.set(config, on, "false");
+        return config;
+    }
+
     private Config config(String name, Path downloads) throws Exception {
         Config config = new Config(Home.at(temp.resolve(name)).config());
         config.downloadDir(downloads);
