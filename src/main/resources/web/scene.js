@@ -16,6 +16,9 @@ const VORTEX = [
 const BAND = [[2.3, 0.8, 0.13, '#ff8a4c'], [2.04, 0.68, 0.075, '#ffc46b'], [1.84, 0.6, 0.04, '#fff0c2']];
 const INK = '#f4eefc', FAINT = '#9d92b0', CYAN = '#7fe3ff', PINK = '#ffb4ec';
 
+/** The colours of a torrent's planet, so lists can show the same ones. */
+export const planetOf = (id) => PLANETS[Math.floor(hash(id, 1) * PLANETS.length)];
+
 /** A steady number in [0, 1) from text, so a torrent or peer always lands in the same place. */
 function hash(text, salt = 0) {
   let h = 2166136261 ^ salt;
@@ -35,7 +38,7 @@ export function createScene(canvas) {
   let readout = { value: '', unit: '', caption: '' };
   let selected = null, hovered = null, pickHandler = () => {};
   let width = 0, height = 0, ratio = 1, clock = 0, power = 0;
-  let mini = false;
+  let mini = false, bare = false, quiet = false, falling = false;
   let centerX = 0, insetLeft = 0, insetRight = 0;
   // Layout, recomputed when the window changes: the hole's radius, the orbit band, the rim where peers sit, and how
   // far orbits stretch sideways to use a wide window.
@@ -53,8 +56,8 @@ export function createScene(canvas) {
     if (mini) {
       centerX = width / 2;
       centerY = height / 2;
-      rim = Math.min(width, height) / 2 - 8;
-      hole = rim * 0.36;
+      rim = Math.min(width, height) / 2 - (bare ? 2 : 8);
+      hole = rim * (bare ? 0.44 : 0.36);
       orbitIn = hole * 2.2;
       orbitOut = rim;
       stretch = 1;
@@ -84,7 +87,7 @@ export function createScene(canvas) {
   }
 
   function makeBody(t, index) {
-    const [color, light] = PLANETS[Math.floor(hash(t.id, 1) * PLANETS.length)];
+    const [color, light] = planetOf(t.id);
     return { color, light, look: Math.floor(hash(t.id, 2) * 3), ringed: hash(t.id, 3) < 0.35, tilt: hash(t.id, 5) - 0.5,
       angle: index * 2.39996 + hash(t.id, 4), lane: hash(t.id, 8),
       radius: rim * 1.6, rate: 0, hover: 0, born: clock, x: 0, y: 0, size: 10, peers: [], name: '', stat: '' };
@@ -162,7 +165,7 @@ export function createScene(canvas) {
     g.lineCap = 'butt';
 
     // The last minute and a half of speed, as bars around the hole. The newest is at the top.
-    const samples = history.slice(-90), top = Math.max(1, ...samples), inner = hole * 2.5;
+    const samples = bare ? [] : history.slice(-90), top = Math.max(1, ...samples), inner = hole * 2.5;
     g.lineWidth = Math.max(1.5, hole * 0.03);
     for (let i = 0; i < samples.length; i++) {
       const a = -Math.PI / 2 - (samples.length - 1 - i) / 90 * TAU, length = hole * (0.03 + 0.26 * samples[i] / top);
@@ -188,6 +191,7 @@ export function createScene(canvas) {
       g.stroke();
     }
 
+    if (bare) return;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.fillStyle = INK;
@@ -207,11 +211,11 @@ export function createScene(canvas) {
   function drawBody(t, b, dt) {
     const active = t.phase === 'downloading' || t.phase === 'metadata' || t.phase === 'checking';
     const finished = t.phase === 'seeding' || t.phase === 'done';
-    const k = 1 - Math.exp(-dt * 1.6);
-    const home = finished ? orbitOut + 22 : orbitOut - (orbitOut - orbitIn) * ease(clamp(t.progress, 0, 1)) + (b.lane - 0.5) * 14;
+    const k = 1 - Math.exp(-dt * (falling ? 9 : 1.6));
+    const home = falling ? hole * 0.5 : finished ? orbitOut + 22 : orbitOut - (orbitOut - orbitIn) * ease(clamp(t.progress, 0, 1)) + (b.lane - 0.5) * 14;
     b.radius += (home - b.radius) * k;
     b.rate += ((active && t.live > 0 ? clamp(0.2 + 0.8 * t.live / Math.max(session.live, 1), 0, 1) : 0) - b.rate) * k;
-    b.angle += dt * 0.22 * Math.pow(b.radius / orbitOut, -1.5) * (active ? 1 : finished ? 0.45 : 0.08);
+    b.angle += dt * (falling ? 2.4 : 0.22) * Math.pow(b.radius / orbitOut, -1.5) * (active ? 1 : finished ? 0.45 : 0.08);
     const picked = t.id === selected, hot = picked || t.id === hovered;
     b.hover += ((hot ? 1 : 0) - b.hover) * (1 - Math.exp(-dt * 12));
     place(b.radius, b.angle, b);
@@ -368,7 +372,7 @@ export function createScene(canvas) {
   /** Draws a body's label unless it would land on one already drawn; `taken` collects the boxes used so far. */
   function drawLabel(t, b, taken) {
     const finished = t.phase === 'seeding' || t.phase === 'done', hot = t.id === selected || t.id === hovered;
-    if (finished && !hot) return;
+    if ((finished || quiet) && !hot) return;
     // Labels point away from the hole, unless that would run them under a side panel or off the window.
     const room = 250 + b.size, pad = 8;
     const right = b.x >= centerX ? b.x + room < width - insetRight || b.x - room < insetLeft : b.x - room < insetLeft && b.x + room < width - insetRight;
@@ -428,7 +432,7 @@ export function createScene(canvas) {
       const turn = Math.sin(a.angle - c.angle) >= 0 ? 1 : -1, push = dt * 1.4 * (1 - gap / need);
       a.angle += turn * push; c.angle -= turn * push;
     }
-    for (const t of order) drawBody(t, bodies.get(t.id), dt);
+    if (!bare) for (const t of order) drawBody(t, bodies.get(t.id), dt);
     drawHole();
     // Picked and hovered labels come first and always show; the rest show fastest first, where there is room.
     const clear = hole * 1.8, taken = [{ left: centerX - clear, right: centerX + clear, top: centerY - clear, bottom: centerY + clear }];
@@ -484,8 +488,16 @@ export function createScene(canvas) {
     select(id) { selected = id; },
     /** The torrent drawn at a point of the canvas, or null. */
     at(x, y) { return nearest(x, y); },
-    /** Draws only the hole and the planets, for the small floating window. */
-    setMini(on) { mini = on; centerX = 0; width = 0; },
+    /** Leaves names off the planets, for when a list next to them has them already. */
+    setQuiet(on) { quiet = on; },
+    /** What to draw: 'full', 'mini' for the hole and its planets, or 'bare' for the hole alone. */
+    setView(view) { mini = view !== 'full'; bare = view === 'bare'; centerX = 0; width = 0; },
+    /** Pulls every planet into the hole. */
+    fall() { falling = true; if (waves.length < 4) waves.push(clock); },
+    /** Lets them fly back out to their orbits. */
+    burst() { falling = false; for (const b of bodies.values()) b.radius = hole; waves.push(clock); },
+    /** Where the hole is on the page. */
+    center() { return { x: centerX, y: centerY }; },
     onPick(handler) { pickHandler = handler; },
     /** Sends a ripple out from the hole. */
     wave() { if (waves.length < 4) waves.push(clock); },

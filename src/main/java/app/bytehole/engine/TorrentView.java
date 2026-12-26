@@ -18,8 +18,12 @@ public record TorrentView(
      * @param playable full path of that file, or null
      * @param warning why this torrent looks suspicious, or null
      * @param speeds the speed over its whole life, one point every {@code speedStep} seconds; only for the open torrent
+     * @param uploaded bytes sent to others over its whole life
+     * @param sharedSeconds time spent sharing since it finished
+     * @param finishedAt when it finished, in milliseconds since 1970, or 0
      */
-    public record Extra(boolean watch, float ready, String playable, String warning, int speedStep, float[] speeds) {}
+    public record Extra(boolean watch, float ready, String playable, String warning, int speedStep, float[] speeds,
+                        long uploaded, long sharedSeconds, long finishedAt) {}
 
     public enum Phase {
         CHECKING("Checking files"), METADATA("Fetching file list"), DOWNLOADING("Downloading"),

@@ -24,6 +24,7 @@ Every download is a planet circling a black hole. As it runs it spirals inward, 
 - **Or bring your own.** Drop a torrent file on the window, or copy a magnet link and press **Ctrl+V**.
 - **Pick your files first.** See what's inside before anything downloads, and take only what you want.
 - **Watch while it downloads.** Start the video before the rest has arrived.
+- **See it all at a glance.** The downloads list shows speed, upload, and what time each one will be done.
 - **Right-click a planet** to pause it, move it to the front, open its folder or remove it.
 
 ## Built to be fast
@@ -48,6 +49,7 @@ Every download is a planet circling a black hole. As it runs it spirals inward, 
 - **Control it from your phone.** Scan a code to see your downloads, pause them or send new ones from the couch.
 - **Sorts finished files** into folders for video, music and more, if you want it to.
 - **Tells you when it's done,** then can put the PC to sleep or shut it down.
+- **Docks to the top of your screen.** Minimize ByteHole and it falls into its own black hole, then opens as a slim bar showing your downloads. Tuck it away or close it whenever you like, and downloads carry on.
 - **Mini window.** Shrink ByteHole to a small black hole that stays on top while you work.
 
 ## It fits into your PC

@@ -41,15 +41,27 @@
   <button data-act="list" data-tip="Everything in orbit, in queue order"><svg viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg><span>Downloads</span></button>
   <button data-act="feeds" data-tip="Follow a feed and grab new releases by themselves"><svg viewBox="0 0 24 24"><path d="M5 11a8 8 0 0 1 8 8M5 5a14 14 0 0 1 14 14"/><circle cx="6" cy="18" r="1.2"/></svg><span>Feeds</span></button>
   <button data-act="mini" data-tip="Shrink to a small floating window"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4z"/><path d="M13 12h5v5h-5z"/></svg><span>Mini</span></button>
+  <button data-act="minimise" data-tip="Shrink to a bar at the top of the screen"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4z"/><path d="M8 9h8"/></svg><span>Dock</span></button>
   <i></i>
   <button data-act="overdrive" data-tip="Overdrive: tune Windows for speed"><svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg><span>Overdrive</span></button>
   <button data-act="settings" data-tip="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg><span>Settings</span></button>
 </nav>
+<section id="strip">
+  <div id="strip-text"><b></b><span></span><div class="bar"><i></i></div></div>
+  <div id="strip-buttons">
+    <button data-strip="shows"><svg viewBox="0 0 24 24"><path d="M4 9a8 8 0 0 1 14-3l2 2M20 4v4h-4M20 15a8 8 0 0 1-14 3l-2-2M4 20v-4h4"/></svg></button>
+    <button data-strip="pause"><svg viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></svg></button>
+    <button data-strip="tuck" title="Tuck away, leaving only the black hole"><svg viewBox="0 0 24 24"><path d="m6 14 6-6 6 6"/></svg></button>
+    <button data-strip="open" title="Open the full window"><svg viewBox="0 0 24 24"><path d="M14 5h5v5M19 5l-7 7M10 19H5v-5M5 19l7-7"/></svg></button>
+    <button data-strip="close" title="Close the dock. Downloads carry on in the hidden icons by the clock."><svg viewBox="0 0 24 24"><path d="m7 7 10 10M17 7 7 17"/></svg></button>
+  </div>
+</section>
 <button id="mini-back" title="Back to the full window">⤢</button>
 <div id="menu" class="glass" hidden></div>
 
 <aside id="list" class="glass drawer left" hidden>
-  <header><h2>In orbit</h2><button id="pause-all" class="ghost"></button><button class="x" data-close>×</button></header>
+  <header><h2>Downloads</h2><button id="pause-all" class="ghost"></button><button class="x" data-close>×</button></header>
+  <dl id="totals"><div><dt>Down</dt><dd></dd></div><div><dt>Up</dt><dd></dd></div><div><dt>All done</dt><dd></dd></div></dl>
   <div id="list-rows"></div>
 </aside>
 

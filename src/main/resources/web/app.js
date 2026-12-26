@@ -4,15 +4,17 @@ import { demoState } from './demo.js';
 import { $, action, duration, make, rate, rateText, size, text, toggle } from './util.js';
 import { createDiscover } from './discover.js';
 import { createReview } from './review.js';
+import { createDownloads, isStopped, percentText as percent, speedOf } from './downloads.js';
+import { createStrip } from './strip.js';
 import qrcode from './vendor/qrcode.js';
 
 const params = new URLSearchParams(location.search);
 const demo = params.has('demo') ? Object.fromEntries(params) : null;
 const scene = createScene($('space'));
-window.bytehole = { scene };
+window.bytehole = { scene };   // the Windows shell around the page calls into this
 
 let state = null, selectedId = null, settingsTab = 'easy', lastArrivals = 0, wizardStep = -1, started = performance.now();
-let shellStatus = { default: false, startup: false }, trayTip = '', traySynced = false, warnedLink = '';
+let shellStatus = { default: false, startup: false }, trayTip = '', traySynced = false, warnedLink = '', listPlaced = false;
 
 // ---- Talking to the download service and to the window it runs in ----
 
@@ -26,6 +28,10 @@ async function send(op, query = {}, body) {
 
 const discover = createDiscover({ send, toast, demo });
 const review = createReview({ send, demo });
+
+const downloads = createDownloads({ send, pick });
+const strip = createStrip({ send, shell, scene, demo, set: (key, value) => set(key, value) });
+Object.assign(window.bytehole, { dock: strip.dock, shape: strip.shape });
 
 /** Asks the Windows shell around the page to do something only it can. Resolves to null outside the app's window. */
 async function shell(command) {
@@ -50,8 +56,6 @@ async function refresh() {
 
 // ---- Words and numbers ----
 
-const percent = (t) => (t.progress >= 1 ? '100' : (Math.floor(t.progress * 1000) / 10).toFixed(1)) + '%';
-const speedOf = (t) => (t.true > 0 ? t.true : t.live);
 
 function labelFor(t) {
   const stat = t.phase === 'downloading' ? [percent(t), rateText(speedOf(t)), duration(t.eta > 0 ? t.eta : t.etaLive)].filter(Boolean).join('  ·  ')
@@ -122,9 +126,11 @@ function render() {
   const busy = torrents.filter((t) => t.phase === 'downloading').length;
   const tip = busy ? `ByteHole  ·  ${rateText(shown)}  ·  ${busy} downloading` : 'ByteHole';
   if (tip !== trayTip) shell('tip:' + (trayTip = tip));
-  if (!traySynced) { traySynced = true; shell(state.settings.closeToTray === 'true' ? 'tray-on' : 'tray-off'); }
+  if (!traySynced) { traySynced = true; shell(state.settings.closeToTray === 'true' ? 'tray-on' : 'tray-off'); shell(state.settings.topDock === 'true' ? 'autodock-on' : 'autodock-off'); }
 
-  renderList();
+  if (!listPlaced && torrents.length) { listPlaced = true; showList(state.settings.listOpen === 'true'); }
+  downloads.render(state, selectedId);
+  strip.render(state);
   renderDetail();
   if (!$('settings').hidden) renderSettings(false);
   if (wizardStep < 0 && state.settings.setupDone !== 'true') openWizard();
@@ -148,69 +154,18 @@ $('banner-act').addEventListener('click', () => {
 
 /** Keeps the hole centred in the space the side panels leave free. */
 function layout() {
-  const wide = innerWidth >= 1000, left = wide && !$('list').hidden ? 362 : 0, right = wide && !$('detail').hidden ? 362 : 0;
+  const wide = innerWidth >= 1000, left = wide && !$('list').hidden ? 452 : 0, right = wide && !$('detail').hidden ? 362 : 0;
   scene.setInsets(left, right);
+  scene.setQuiet(left > 0);   // the list already names every download
   $('readout').style.left = left + 'px';
   $('readout').style.right = right + 'px';
 }
 addEventListener('resize', layout);
 
-let dragged = null;
-
-function renderList() {
-  const rows = $('list-rows'), key = state.torrents.map((t) => t.id).join();
-  if (dragged) return;
-  if (rows.dataset.key !== key) {
-    rows.dataset.key = key;
-    rows.replaceChildren(...state.torrents.map(listRow));
-  }
-  state.torrents.forEach((t, i) => {
-    const row = rows.children[i];
-    row.classList.toggle('picked', t.id === selectedId);
-    text(row.querySelector('b'), t.name);
-    row.querySelector('i').style.width = t.progress * 100 + '%';
-    const [left, right] = row.querySelectorAll('span');
-    text(left, t.phase === 'downloading' ? percent(t) + ' of ' + size(t.size) : t.phaseLabel + '  ·  ' + size(t.size));
-    text(right, t.phase === 'downloading' ? rateText(speedOf(t)) : t.phase === 'seeding' ? '↑ ' + rateText(t.up) : '');
-    text(row.querySelector('.quick'), isStopped(t) ? '▶' : '❚❚');
-    row.querySelector('.quick').title = isStopped(t) ? 'Resume' : 'Pause';
-  });
-  $('pause-all').hidden = !state.torrents.length;
-  text($('pause-all'), state.torrents.some((t) => !isStopped(t)) ? 'Pause all' : 'Resume all');
+function showList(on) {
+  $('list').hidden = !on;
+  layout();
 }
-const isStopped = (t) => ['paused', 'done', 'failed'].includes(t.phase);
-
-/** One download in the list. Dragging it changes its place in the queue. */
-function listRow(t) {
-  const row = make('div', 'item');
-  row.draggable = true;
-  row.dataset.id = t.id;
-  row.innerHTML = '<div class="head"><b></b></div><div class="bar"><i></i></div><small><span></span><span></span></small>';
-  row.firstChild.append(action('', (e) => {
-    e.stopPropagation();
-    send(isStopped(state.torrents.find((x) => x.id === t.id)) ? 'resume' : 'pause', { id: t.id });
-  }, 'quick'));
-  row.addEventListener('click', () => pick(t.id));
-  row.addEventListener('dragstart', (e) => { dragged = row; row.classList.add('dragged'); e.dataTransfer.effectAllowed = 'move'; });
-  row.addEventListener('dragover', (e) => {
-    if (!dragged || dragged === row) return;
-    e.preventDefault();
-    const box = row.getBoundingClientRect();
-    row[e.clientY < box.top + box.height / 2 ? 'before' : 'after'](dragged);
-  });
-  row.addEventListener('dragend', () => {
-    row.classList.remove('dragged');
-    const place = [...$('list-rows').children].indexOf(row);
-    dragged = null;
-    $('list-rows').dataset.key = '';
-    send('move', { id: t.id, place });
-  });
-  return row;
-}
-$('pause-all').addEventListener('click', () => {
-  const pause = state.torrents.some((t) => !isStopped(t));
-  for (const t of state.torrents) if (t.phase !== 'review' && isStopped(t) !== pause) send(pause ? 'pause' : 'resume', { id: t.id });
-});
 
 /** A click on a download: the file chooser while it waits for one, the detail panel otherwise. */
 function pick(id) {
@@ -242,7 +197,8 @@ function renderDetail() {
     ['True speed', t.true > 0 ? rateText(t.true) : '—'], ['Live speed', rateText(t.live)],
     ['Time left', duration(t.eta > 0 ? t.eta : t.etaLive) || '—'], ['Average', t.average > 0 ? rateText(t.average) : '—'],
     ['Peers', `${t.connected} connected, ${t.offering} sending`], ['Seeds', `${t.seeds} here, ${t.swarmSeeds} known`],
-    ['Uploading', rateText(t.up)], ['Wasted data', size(t.wasted)],
+    ['Uploading', rateText(t.up)], ['Uploaded', size(t.uploaded)],
+    ['Time spent', duration(t.active) || '—'], ['Wasted data', size(t.wasted)],
   ];
   const dl = $('d-stats');
   if (!dl.children.length) dl.innerHTML = stats.map(() => '<div><dt></dt><dd></dd></div>').join('');
@@ -360,6 +316,8 @@ const EASY = [
   ['#', 'This PC'],
   ['keepAwake', 'Keep the PC awake while downloading'],
   ['closeToTray', 'Keep running when I close the window', 'ByteHole stays in the hidden icons by the clock. Right-click it there to quit.'],
+  ['topDock', 'Dock to the top of the screen when minimized', 'A slim bar with the black hole and your downloads.'],
+  ['dockShows', 'The dock shows', '', { cycle: 'Each in turn', overall: 'Overall status' }, (s) => s.topDock === 'true'],
   ['startup'],
   ['default'],
   ['#', 'Phone'],
@@ -406,7 +364,8 @@ function field(title, hint) {
 function set(key, value) {
   state.settings[key] = String(value);
   send('set', { key, value });
-  if (['gentle', 'vpnGuard', 'phoneRemote'].includes(key)) renderSettings(true);
+  if (['gentle', 'vpnGuard', 'phoneRemote', 'topDock'].includes(key)) renderSettings(true);
+  if (key === 'topDock') shell(value === true || value === 'true' ? 'autodock-on' : 'autodock-off');
   if (key === 'closeToTray') shell(value === true || value === 'true' ? 'tray-on' : 'tray-off');
 }
 
@@ -583,13 +542,13 @@ document.addEventListener('paste', (e) => {
   if (!addMagnets(e.clipboardData.getData('text'))) toast('Copy a magnet link first, then paste it here. To search, use the box at the top.');
 });
 let dragDepth = 0;
-addEventListener('dragenter', (e) => { e.preventDefault(); if (++dragDepth === 1 && !dragged) document.body.classList.add('dropping'); });
+addEventListener('dragenter', (e) => { e.preventDefault(); if (++dragDepth === 1 && !downloads.dragging()) document.body.classList.add('dropping'); });
 addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dropping'); } });
 addEventListener('dragover', (e) => e.preventDefault());
 addEventListener('drop', (e) => {
   e.preventDefault();
   dragDepth = 0;
-  if (dragged) return;
+  if (downloads.dragging()) return;
   document.body.classList.remove('dropping');
   if (e.dataTransfer.files.length) addFiles(e.dataTransfer.files);
   else addMagnets(e.dataTransfer.getData('text'));
@@ -597,14 +556,8 @@ addEventListener('drop', (e) => {
 
 // ---- Dock, panels and keys ----
 
-/** The small floating window: just the hole and the speed. */
-function setMini(on) {
-  document.body.classList.toggle('mini', on);
-  scene.setMini(on);
-  shell(on ? 'mini-on' : 'mini-off');
-}
-$('mini-back').addEventListener('click', () => setMini(false));
-$('space').addEventListener('pointerdown', (e) => { if (document.body.classList.contains('mini') && e.button === 0) shell('drag'); });
+$('mini-back').addEventListener('click', () => strip.become('full'));
+$('space').addEventListener('pointerdown', (e) => { if (strip.current() === 'mini' && e.button === 0) shell('drag'); });
 
 /** The menu on a right-click, for a planet or a row in the list. */
 function openMenu(id, x, y) {
@@ -628,8 +581,9 @@ function openMenu(id, x, y) {
 const ACTIONS = {
   add: () => $('file').click(),
   feeds: () => discover.toggle('feeds'),
-  mini: () => setMini(true),
-  list: () => { $('list').hidden = !$('list').hidden; layout(); },
+  mini: () => strip.become('mini'),
+  minimise: () => strip.dock(),
+  list: () => { listPlaced = true; showList($('list').hidden); set('listOpen', !$('list').hidden); },
   overdrive: () => send('overdrive'),
   settings: openSettings,
 };
@@ -647,7 +601,7 @@ $('dock').addEventListener('pointerout', () => { $('tip').style.opacity = 0; });
 $('link').addEventListener('click', () => { $('link-card').hidden = !$('link-card').hidden; });
 $('port-test').addEventListener('click', () => send('portcheck'));
 $('line-test').addEventListener('click', () => send('linetest'));
-scene.onPick((id) => { if (!document.body.classList.contains('mini')) id === selectedId ? select(null) : id ? pick(id) : select(null); });
+scene.onPick((id) => { if (strip.current() === 'full') id === selectedId ? select(null) : id ? pick(id) : select(null); });
 document.addEventListener('click', (e) => {
   const close = e.target.closest('[data-close]');
   if (close) {
@@ -655,6 +609,7 @@ document.addEventListener('click', (e) => {
     if (panel.id === 'review') review.later();
     if (panel.id === 'detail') select(null);
     else panel.hidden = true;
+    if (panel.id === 'list') set('listOpen', false);
     layout();
   }
   if (e.target.classList.contains('veil') && e.target.id === 'settings') e.target.hidden = true;
@@ -666,14 +621,13 @@ addEventListener('keydown', (e) => {
   const typing = e.target.matches?.('input, select') && e.target.offsetParent !== null;   // a field in a closed panel does not count
   const current = state && state.torrents.find((t) => t.id === selectedId);
   if (e.key === 'Escape') {
-    if (document.body.classList.contains('mini')) setMini(false);
+    if (strip.current() !== 'full') strip.become('full');
     else if (!$('menu').hidden) $('menu').hidden = true;
     else if (!$('review').hidden) review.later();
     else if (!$('discover').hidden) { discover.close(); $('omni-input').blur(); }
     else if (!$('settings').hidden) $('settings').hidden = true;
     else if (!$('link-card').hidden) $('link-card').hidden = true;
     else if (selectedId) select(null);
-    else { $('list').hidden = true; layout(); }
   } else if (e.ctrlKey && e.key.toLowerCase() === 'o') { e.preventDefault(); ACTIONS.add(); }
   else if (typing || !$('wizard').hidden || !$('review').hidden) return;
   else if (e.key === '/' || e.ctrlKey && e.key.toLowerCase() === 'f') { e.preventDefault(); $('omni-input').focus(); }
@@ -688,7 +642,7 @@ addEventListener('contextmenu', (e) => {
   if (e.target.matches?.('input')) return;
   e.preventDefault();
   $('menu').hidden = true;
-  if (document.body.classList.contains('mini')) return;
+  if (strip.current() !== 'full') return;
   const id = e.target.id === 'space' ? scene.at(e.offsetX, e.offsetY) : e.target.closest?.('.item')?.dataset.id;
   if (id) openMenu(id, e.clientX, e.clientY);
 });
