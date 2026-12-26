@@ -1,121 +1,84 @@
 <div align="center">
 
-<a href="https://github.com/zodyking/bytehole/raw/main/ByteHole-Setup.exe"><img src="docs/hero.webp" alt="ByteHole. Nothing escapes its pull. Fast, guarded torrents for Windows. The slide show then moves on to the list view and the orbit view." width="100%"></a>
+<a href="https://github.com/zodyking/bytehole/raw/main/ByteHole-Setup.exe"><img src="docs/slideshow.webp" alt="ByteHole. Nothing escapes its pull. Fast, guarded torrents for Windows. The slide show then moves on to the list view and the orbit view." width="100%"></a>
 
 # ByteHole
 
-**The torrent app that turns your downloads into planets and feeds them to a black hole.**
+### Torrents with serious gravity.
 
-<a href="https://github.com/zodyking/bytehole/raw/main/ByteHole-Setup.exe"><img src="docs/download.webp" width="450" alt="Download ByteHole for Windows"></a>
+A fast, protected torrent app for Windows that turns every download<br>into a planet and feeds it to a black hole.
 
-Free · Windows 10 and 11 · Installs in seconds
+<a href="https://github.com/zodyking/bytehole/raw/main/ByteHole-Setup.exe"><img src="docs/download-button.webp" width="450" alt="Download ByteHole for Windows"></a>
+
+Free &nbsp;·&nbsp; Windows 10 and 11 &nbsp;·&nbsp; Installs in seconds
+
+[Features](#features) &nbsp;·&nbsp; [Security](#security) &nbsp;·&nbsp; [Questions](#questions) &nbsp;·&nbsp; [Speed test](#speed-test)
 
 </div>
 
 <br>
 
-<table>
-<tr>
-<td width="33%" valign="top"><h3>Fast</h3>Reaches more of the people sharing your file at once, and tells you in one sentence what's holding a download back.</td>
-<td width="33%" valign="top"><h3>Guarded</h3>Programs can't run from your download folder, only ByteHole can change what's in it, and fakes stand out before you download them.</td>
-<td width="33%" valign="top"><h3>Clever</h3>Search, ask for help and fix problems from one bar. The assistant even tests its own fixes.</td>
-</tr>
-</table>
+# Features
 
-## How it works
+### Find it and start
 
-1. **Find it.** Type what you want in the bar at the top, paste a magnet link, or drop in a torrent file.
-2. **Pick your files.** See what's inside first, and take only what you want.
-3. **Watch it fall in.** Your download becomes a planet and spirals into the hole as it finishes. The number in the middle is your speed.
+Everything begins in one bar at the top of the window.
 
-## Everything it does
+- **Search many sites at once** for free films, music, books, Linux systems, open-source apps and research data. The best match comes first.
+- **Add torrents your way.** Paste a magnet link, drop in a file, or follow a feed that downloads new releases for you.
+- **See what's inside first** and take only the files you want.
+- **Watch while it downloads.** Press play before the rest has arrived.
 
-Open a section to see more.
+### Speed
 
-<details>
-<summary><b>Search and add</b> &nbsp;Find it, preview it, press play</summary>
+ByteHole connects to more of the people sharing your file, and is honest about the result.
 
-- **Search many sites at once.** Free films, music, books, Linux systems, open-source apps and research data, with the best match first.
-- **Choose your sites.** Switch them on and off, sign in to ones you belong to, or add your own under **Settings, Search**.
-- **Look inside first.** See every file and its size before anything downloads.
-- **Watch while it downloads.** Start the video before the rest has arrived.
-- **Follow feeds.** New releases that match your words download by themselves.
-- **Hands-free adding.** ByteHole can watch a folder for torrent files, or catch magnet links as you copy them. <sub>Off until you switch it on.</sub>
+- **Real numbers.** The speed and time left come from what has actually arrived on your drive.
+- **Straight answers.** One sentence tells you whether the people sharing, your Wi-Fi, your drive or your internet plan is holding you back.
+- **One-click tests** for your internet, Wi-Fi and port that don't break a download.
+- **Overdrive.** One switch tunes Windows for faster downloads, and one click puts everything back.
+- **Gentle hours.** Slow down at set times, or whenever you're using the PC.
 
-</details>
+### Security
 
-<details>
-<summary><b>Speed</b> &nbsp;More sources, fewer mysteries</summary>
+Protection is on from the moment you install.
 
-- **Speed you can trust.** ByteHole counts what really arrived on your drive, and works out the time left from that.
-- **A straight answer when it's slow.** One sentence says whether it's the people sharing, your Wi-Fi, your drive or your internet plan.
-- **One-click tests** for your internet, your Wi-Fi and your port, without breaking a download.
-- **Your order.** Drag downloads into the order you want, and choose how many run at once.
-- **Gentle hours.** Slow down at set times, or while you're using the PC. <sub>Off until you switch it on.</sub>
-- **Overdrive.** One switch tunes Windows for faster downloads, and one click puts everything back. Windows asks for your permission first. <sub>Off until you switch it on.</sub>
+- **Locked folder.** Only ByteHole can add, change or delete files in its folder. You can still open and copy everything.
+- **No surprise programs.** Windows refuses to run programs from that folder, even while ByteHole is closed.
+- **Fake warnings.** If a program is hiding in with a movie, you hear about it before you download it.
+- **Defender alerts.** If Windows Defender removes a download, ByteHole tells you which one and what you can do.
 
-</details>
+Want more? Switch on the **VPN guard**, which stops torrents the moment your VPN drops, a **Defender scan** of every finished download, a **block on installers and most scripts**, or **required encryption**.
 
-<details>
-<summary><b>Security</b> &nbsp;On from the start, stricter if you want it</summary>
+No app can promise that a file is safe, so only open what you trust.
+
+### Assistant
+
+Connect your ChatGPT plan and ByteHole gets a troubleshooter that knows your downloads.
+
+- **Fixes problems by itself.** When a download stalls or slows down, it finds the cause, fixes what it safely can and tells you in one short alert.
+- **Keeps only what works.** New connection settings stay only if your downloads really get faster.
+- **Takes plain requests.** "I need this by 8 tonight." "Keep my games lag-free." "Is this one safe?"
+- **Asks before the big things,** like removing a download, starting a new one or changing Windows.
+- **Speaks, if you like.** Ten natural voices run on your own PC.
+
+### Made to be looked at
+
+- **Orbit view.** Your downloads circle the black hole and spiral in as they finish.
+- **List view.** Speed, upload, size and finish time for every download. Press **Tab** to switch.
+- **Dock.** Minimize ByteHole and it collapses into a slim bar at the top of your screen.
+- **Phone remote.** Scan a code to check, pause or add downloads from the couch.
+
+### At home on your PC
+
+- **Opens torrent files and magnet links** from any website.
+- **Keeps downloading when you close it,** from the hidden icons by the clock.
+- **Tidies up.** Finished files can sort themselves into folders for video, music and more.
+- **Knows when to stop.** Get a message when everything is done, or let the PC sleep or shut down.
+
 <br>
 
-| On from the start | What it does |
-| --- | --- |
-| **Program block** | Windows refuses to run programs from the ByteHole folder, even while ByteHole is closed. |
-| **Locked folder** | Only ByteHole can add, change or delete files in its folder, even while it's closed. You can still open and copy everything. |
-| **Fake warning** | If a program is hiding in with a movie, you hear about it before you download it. |
-| **Internet mark** | Windows warns you before it opens an unknown program, as it does for browser downloads. |
-| **Defender alerts** | If Windows Defender removes a download, ByteHole tells you which one and what you can do. |
-
-| Yours to switch on | What it does |
-| --- | --- |
-| **VPN guard** | Torrents only use your VPN. If it drops, everything stops until it's back. |
-| **Virus scan** | Windows Defender scans each download when it finishes. |
-| **Script and installer block** | Stops installers and most kinds of script in the ByteHole folder too. Windows asks for your permission first. |
-| **Required encryption** | Only connects to people who can encrypt the traffic. |
-
-These lower your risk. They can't promise that a file is safe, so only open what you trust.
-
-</details>
-
-<details>
-<summary><b>Assistant</b> &nbsp;Fixes problems, answers questions, can talk</summary>
-
-- **It steps in when something breaks.** ByteHole watches for about twenty kinds of trouble, from a sudden drop in speed to a full drive. The assistant finds the cause, fixes what it safely can and sends you one short alert.
-- **It tests its own fixes.** New connection settings only stay if your downloads really get faster.
-- **Just ask, in the search bar.** "I need this by 8 tonight." "Keep my games lag-free." "Is this one safe?"
-- **You stay in charge.** It asks before it removes anything, starts a new download or changes Windows.
-- **Uses your ChatGPT plan.** Connect it in Settings with one click. There's no key to copy, and ByteHole charges nothing.
-- **It can talk.** Pick from ten natural voices that run on your PC. <sub>Off until you switch it on.</sub>
-
-</details>
-
-<details>
-<summary><b>Views</b> &nbsp;A show when you want one, a list when you don't</summary>
-
-- **Orbit.** Your downloads circle the black hole and get pulled in as they finish. Right-click a planet to pause it, move it to the front or open its folder.
-- **List.** Every download's speed, upload, size and the time it will be done. Press **Tab** to switch.
-- **Dock.** Minimize ByteHole and it falls into its own black hole, then opens as a slim bar at the top of your screen.
-- **Mini window.** A small black hole that stays on top while you work.
-- **On your phone.** Scan a code to check, pause or add downloads from the couch, on the same Wi-Fi. <sub>Off until you switch it on.</sub>
-
-</details>
-
-<details>
-<summary><b>Everyday</b> &nbsp;It fits into your PC and does the chores</summary>
-
-- **Installs like a proper app,** and comes off just as cleanly from Windows Settings.
-- **Opens torrents for you.** Double-click a torrent file or click a magnet link on any website.
-- **Keeps going when you close it.** ByteHole waits in the hidden icons next to the clock.
-- **Starts with Windows** if you want it to, and picks up where it left off.
-- **Tidies up.** It can sort finished files into folders for video, music and more. <sub>Off until you switch it on.</sub>
-- **Tells you when it's done,** and can then put the PC to sleep or shut it down.
-- **Checks for space** before a download fills your drive.
-
-</details>
-
-## Questions
+# Questions
 
 <details>
 <summary><b>Windows says it protected my PC. What now?</b></summary>
@@ -189,6 +152,8 @@ ByteHole includes libtorrent, libtorrent4j, Apache Commons Compress, go-webview2
 
 </details>
 
-## How it compares
+<br>
+
+# Speed test
 
 <img src="docs/race.webp" width="100%" alt="Estimated time to download 150 GB. ByteHole 33 mins, Deluge 39 mins, qBittorrent 1hr 16mins, Transmission 2hr 8mins.">
