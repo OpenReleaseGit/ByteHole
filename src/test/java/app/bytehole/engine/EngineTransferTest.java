@@ -45,6 +45,8 @@ class EngineTransferTest {
                 id = await(leecher, t -> true).id();
                 leecher.connectPeer(id, "127.0.0.1", seedConfig.listenPort());
                 TorrentView done = await(leecher, t -> t.phase() == Phase.SEEDING);
+                assertTrue(Math.abs(System.currentTimeMillis() - done.extra().finishedAt()) < 60_000, "finished at " + done.extra().finishedAt());
+                await(seeder, t -> t.extra().uploaded() >= done.wanted());
                 assertEquals(done.wanted(), done.done());
                 assertEquals(-1, Files.mismatch(folder.resolve("big.bin"), temp.resolve("got/payload/big.bin")));
             }

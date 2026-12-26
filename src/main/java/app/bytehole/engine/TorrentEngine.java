@@ -740,7 +740,8 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
         TorrentInfo info = s.hasMetadata() ? e.handle.torrentFile() : null;
         TorrentView.Extra extra = new TorrentView.Extra(e.extras.watch, ready(e, s, info),
                 info == null || e.playFile < 0 ? null : Path.of(e.handle.savePath(), info.files().filePath(e.playFile)).toString(),
-                e.warning == null ? null : e.warning.text(), e.extras.speeds.step(), detailed ? e.extras.speeds.points() : new float[0]);
+                e.warning == null ? null : e.warning.text(), e.extras.speeds.step(), detailed ? e.extras.speeds.points() : new float[0],
+                s.allTimeUpload(), s.finishedDuration() / 1000, Math.max(0, s.completedTime()));
         return new TorrentView(e.id, name, phase, choosing ? 0 : s.progress(), s.totalWantedDone(),
                 choosing ? info == null ? 0 : info.totalSize() : s.totalWanted(),
                 live, trueRate, average, s.uploadPayloadRate(),

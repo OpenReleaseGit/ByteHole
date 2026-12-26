@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -24,10 +25,9 @@ const (
 
 	wmClose, wmCommand, wmLButtonUp, wmLButtonDblClk, wmRButtonUp = 0x0010, 0x0111, 0x0202, 0x0203, 0x0205
 	wmTray                                                        = 0x8000 + 7 // WM_APP + 7
-	swHide, swShow, swRestore                                     = 0, 5, 9
+	swHide, swMaximise, swShow, swRestore                         = 0, 3, 5, 9
 	menuOpen, menuQuit                                            = 1, 2
-	wmNCLButtonDown, wmGetMinMaxInfo, htCaption                   = 0x00A1, 0x0024, 2
-	miniSize                                                      = 230 // at 100% display scale
+	wmNCLButtonDown, wmGetMinMaxInfo, wmSysCommand, htCaption     = 0x00A1, 0x0024, 0x0112, 2
 )
 
 var (
@@ -51,7 +51,6 @@ var (
 	setWindowPos       = user32.NewProc("SetWindowPos")
 	getWindowPlacement = user32.NewProc("GetWindowPlacement")
 	setWindowPlacement = user32.NewProc("SetWindowPlacement")
-	systemParameters   = user32.NewProc("SystemParametersInfoW")
 	getDpiForWindow    = user32.NewProc("GetDpiForWindow")
 	releaseCapture     = user32.NewProc("ReleaseCapture")
 	getCursorPos       = user32.NewProc("GetCursorPos")
@@ -103,9 +102,13 @@ type shell struct {
 	hidden      atomic.Bool
 	quitting    bool
 	tray        notifyIconData
-	mini        bool
+	shape       string // full, mini, dock or tuck
 	fullStyle   uintptr
 	fullPlace   windowPlacement
+	autoDock    atomic.Bool // minimising docks the window instead
+	flying      bool        // on its way to the dock
+	covered     bool        // the dock is behind a full-screen app
+	watching    bool        // looking out for full-screen apps
 }
 
 // WINDOWPLACEMENT
@@ -116,7 +119,7 @@ type windowPlacement struct {
 }
 
 func newShell(view web.WebView, exe string) *shell {
-	s := &shell{view: view, window: uintptr(view.Window()), exe: exe}
+	s := &shell{view: view, window: uintptr(view.Window()), exe: exe, shape: shapeFull}
 	s.closeToTray.Store(true)
 	return s
 }
@@ -168,7 +171,11 @@ func shellProc(window, message, wparam, lparam uintptr) uintptr {
 		s.show()
 		return 0
 	case wmGetMinMaxInfo:
-		if s.mini { // the usual smallest size does not apply to the small window
+		if s.shape != shapeFull { // the usual smallest size does not apply to the small shapes
+			return 0
+		}
+	case wmSysCommand:
+		if s.sysCommand(wparam & 0xFFF0) {
 			return 0
 		}
 	case taskbarCreated: // Explorer restarted and forgot every tray icon
@@ -187,6 +194,9 @@ func (s *shell) hide() {
 
 func (s *shell) show() {
 	s.hidden.Store(false)
+	if s.shape == shapeDock || s.shape == shapeTuck {
+		s.take(shapeFull)
+	}
 	s.view.Eval("window.bytehole && bytehole.scene.pause(false)")
 	if minimised, _, _ := isIconic.Call(s.window); minimised != 0 {
 		showWindowProc.Call(s.window, swRestore)
@@ -194,34 +204,6 @@ func (s *shell) show() {
 		showWindowProc.Call(s.window, swShow)
 	}
 	setForeground.Call(s.window)
-}
-
-// setMini swaps between the normal window and a small one without a frame that floats in the corner above other windows.
-func (s *shell) setMini(on bool) {
-	const style = ^uintptr(15)                                              // GWL_STYLE, -16
-	const frameChanged, showWindow uintptr = 0x0020, 0x0040                 // SWP_
-	const topMost, notTopMost = ^uintptr(0), ^uintptr(1)                    // HWND_TOPMOST -1, HWND_NOTOPMOST -2
-	const popup, visible, clipChildren = 0x80000000, 0x10000000, 0x02000000 // WS_
-	if on == s.mini {
-		return
-	}
-	s.mini = on
-	if !on {
-		setWindowLongPtr.Call(s.window, style, s.fullStyle)
-		setWindowPos.Call(s.window, notTopMost, 0, 0, 0, 0, 0x0001|0x0002|frameChanged) // SWP_NOSIZE | SWP_NOMOVE
-		setWindowPlacement.Call(s.window, uintptr(unsafe.Pointer(&s.fullPlace)))
-		return
-	}
-	s.fullPlace.length = uint32(unsafe.Sizeof(s.fullPlace))
-	getWindowPlacement.Call(s.window, uintptr(unsafe.Pointer(&s.fullPlace)))
-	s.fullStyle, _, _ = setWindowLongPtr.Call(s.window, style, popup|visible|clipChildren)
-	var work struct{ left, top, right, bottom int32 }
-	systemParameters.Call(0x0030, 0, uintptr(unsafe.Pointer(&work)), 0) // SPI_GETWORKAREA
-	dpi, _, _ := getDpiForWindow.Call(s.window)
-	size := int32(miniSize * max(dpi, 96) / 96)
-	setWindowPos.Call(s.window, topMost, uintptr(work.right-size-16), uintptr(work.bottom-size-16), uintptr(size), uintptr(size), frameChanged|showWindow)
-	round := uint32(2) // DWMWCP_ROUND, on Windows 11
-	dwmSetWindowAttr.Call(s.window, 33, uintptr(unsafe.Pointer(&round)), 4)
 }
 
 // notify shows a Windows notification from the tray icon.
@@ -276,8 +258,17 @@ func (s *shell) command(what string) string {
 		}
 	case what == "tray-on" || what == "tray-off":
 		s.closeToTray.Store(what == "tray-on")
-	case what == "mini-on" || what == "mini-off":
-		s.view.Dispatch(func() { s.setMini(what == "mini-on") })
+	case what == "autodock-on" || what == "autodock-off":
+		s.autoDock.Store(what == "autodock-on")
+	case strings.HasPrefix(what, "shape:"):
+		s.view.Dispatch(func() { s.take(strings.TrimPrefix(what, "shape:")) })
+	case strings.HasPrefix(what, "dock:"): // followed by where the black hole is in the page
+		var x, y int32
+		if _, err := fmt.Sscanf(what, "dock:%d,%d", &x, &y); err == nil {
+			s.view.Dispatch(func() { s.fly(x, y) })
+		}
+	case what == "hide":
+		s.view.Dispatch(s.hide)
 	case what == "drag": // the small window has no title bar, so the page asks for it to be moved
 		s.view.Dispatch(func() {
 			releaseCapture.Call()
