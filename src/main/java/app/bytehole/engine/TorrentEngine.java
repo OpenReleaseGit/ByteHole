@@ -35,10 +35,12 @@ import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.libtorrent4j.AddTorrentParams;
 import org.libtorrent4j.AlertListener;
 import org.libtorrent4j.AnnounceEntry;
@@ -170,6 +172,7 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
     private SessionHandle session;
     private long sessionGained;
     private final Map<String, Long> lastHeld = new LinkedHashMap<>();
+    private volatile Map<String, String> trial = Map.of();
     private double linePeak;
     private int uploadCap, governedCap;
     private long ticks;
@@ -327,6 +330,27 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
             e.handle.forceLSDAnnounce();
             notices.add("Asked every tracker and the DHT for more peers.");
         });
+    }
+
+    @Override
+    public void tryOut(Map<String, String> values) {
+        trial = Map.copyOf(values);
+        settingsChanged();
+    }
+
+    @Override
+    public List<FileView> files(String id) {
+        try {
+            return worker.submit(() -> {
+                Entry e = entries.get(id);
+                return e == null || !e.handle.isValid() ? List.<FileView>of() : files(e, e.handle.status(STATUS_FIELDS));
+            }).get(3, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (ExecutionException | TimeoutException | RejectedExecutionException e) {
+            Log.info("File list: " + e);
+        }
+        return List.of();
     }
 
     @Override
@@ -1090,7 +1114,7 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
         for (Row row : rows) torrents.add(describe(row.entry, row.status, row.peers, live, row.entry.id.equals(focus)));
         view = new SessionView(List.copyOf(torrents), live, sessionSpeed.bytesPerSecond(), up, connected, dhtNodes,
                 reachable, portMapped, port, uploadCap, piecesPassed, linePeak, history.clone(),
-                freeBytes, gentle, guarded);
+                freeBytes, gentle, guarded, (double) queuedWriteBytes / diskQueueLimit);
     }
 
     private TorrentView describe(Entry e, TorrentStatus s, List<PeerInfo> peers, double lineRate, boolean detailed) {
@@ -1213,7 +1237,7 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
      */
     private void reachFurther(boolean downloading, int connected) {
         downloadingSeconds = downloading ? downloadingSeconds + 1 : 0;
-        String mode = Settings.get(config, "utp");
+        String mode = tunable("utp");
         boolean scarce = downloading && (outgoingUtp || downloadingSeconds > SCARCE_AFTER_SECONDS && connected < SCARCE_PEERS);
         boolean wanted = mode.equals("on") || mode.equals("auto") && scarce;
         if (wanted == outgoingUtp) return;
@@ -1224,10 +1248,15 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
         Log.info("Dialling over uTP as well: " + wanted);
     }
 
+    /** A setting, or the value being tried out in its place. */
+    private String tunable(String key) { return trial.getOrDefault(key, Settings.get(config, key)); }
+
     /** The choices on the Advanced page. Everything here can change while downloads run. */
     private void applyUserSettings() {
         SettingsPack change = new SettingsPack();
-        change.setInteger(int_types.connections_limit.swigValue(), Settings.number(config, "maxConnections"));
+        change.setInteger(int_types.connections_limit.swigValue(), Integer.parseInt(tunable("maxConnections")));
+        change.setInteger(int_types.max_out_request_queue.swigValue(), Integer.parseInt(tunable("requestQueue")));
+        change.setInteger(int_types.connection_speed.swigValue(), Integer.parseInt(tunable("connectRate")));
         int policy = switch (Settings.get(config, "encryption")) {
             case "require" -> enc_policy.pe_forced.swigValue();
             case "off" -> enc_policy.pe_disabled.swigValue();
@@ -1239,7 +1268,7 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
         change.setBoolean(bool_types.enable_lsd.swigValue(), Settings.on(config, "lsd"));
         change.setBoolean(bool_types.enable_upnp.swigValue(), Settings.on(config, "portMapping"));
         change.setBoolean(bool_types.enable_natpmp.swigValue(), Settings.on(config, "portMapping"));
-        change.setBoolean(bool_types.enable_incoming_utp.swigValue(), !Settings.get(config, "utp").equals("off"));
+        change.setBoolean(bool_types.enable_incoming_utp.swigValue(), !tunable("utp").equals("off"));
         int wantedPort = config.listenPort();
         if (wantedPort != port) {
             port = wantedPort;

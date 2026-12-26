@@ -2,6 +2,8 @@ package app.bytehole.engine;
 
 import app.bytehole.net.Link;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /** What the interface needs from the engine. All methods return at once and are safe from any thread. */
@@ -47,6 +49,15 @@ public interface Downloads {
 
     /** Call after a setting changes, so the engine picks it up. */
     void settingsChanged();
+
+    /**
+     * Uses these values instead of the saved settings until the next call, to try them out. Knows the settings
+     * maxConnections, requestQueue, connectRate and utp. An empty map goes back to what is saved.
+     */
+    void tryOut(Map<String, String> values);
+
+    /** The files of one torrent. Waits a moment for the engine; empty when there are none yet. */
+    List<TorrentView.FileView> files(String id);
 
     void pause(String id);
 

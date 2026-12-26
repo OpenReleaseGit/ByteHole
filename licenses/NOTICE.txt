@@ -10,3 +10,13 @@ Tracker list from ngosang/trackerslist              https://github.com/ngosang/t
 qrcode-generator by Kazuhiko Arase, MIT           https://github.com/kazuhikoarase/qrcode-generator
 jsoup (Jonathan Hedley), MIT                        https://jsoup.org
 SnakeYAML Engine, Apache License 2.0                https://bitbucket.org/snakeyaml/snakeyaml-engine
+
+Apache Commons Compress, IO, Lang and Codec,
+  Apache License 2.0                              https://commons.apache.org
+
+Downloaded only when the user turns the voice on, and run as a separate program:
+
+Supertonic 3 voice (Supertone), code MIT, model
+  under the OpenRAIL-M license                      https://huggingface.co/Supertone/supertonic-3
+sherpa-onnx (k2-fsa), Apache License 2.0            https://github.com/k2-fsa/sherpa-onnx
+ONNX Runtime (Microsoft), MIT                       https://onnxruntime.ai

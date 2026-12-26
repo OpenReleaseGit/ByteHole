@@ -2,6 +2,8 @@ package app.bytehole.web;
 
 import app.bytehole.Autopilot;
 import app.bytehole.Checks;
+import app.bytehole.ai.Assistant;
+import app.bytehole.ai.SignIn;
 import app.bytehole.core.Config;
 import app.bytehole.core.Home;
 import app.bytehole.core.Json;
@@ -59,6 +61,7 @@ public final class Server implements AutoCloseable {
     private final Search search;
     private final Checks checks;
     private final PhoneDoor phone;
+    private final Assistant assistant;
     private final AtomicInteger arrivals = new AtomicInteger();
 
     public Server(Downloads downloads, Config config, Home home, Autopilot autopilot) throws IOException {
@@ -70,6 +73,8 @@ public final class Server implements AutoCloseable {
         this.overdrive = new Overdrive(home.data());
         this.linkWatch = new LinkWatch(home.data());
         this.checks = new Checks(downloads, config, linkWatch::link, autopilot::say);
+        this.assistant = new Assistant(home, Assistant.reach(downloads, config, search, checks, linkWatch::link, overdrive::isApplied,
+                () -> overdrive.run(true, Settings.on(config, "antivirusSkip"), autopilot::say), result -> autopilot.bring(() -> search.fetch(result), result.title(), true)), autopilot::say);
         byte[] random = new byte[24];
         new SecureRandom().nextBytes(random);
         key = HexFormat.of().formatHex(random);
@@ -83,11 +88,14 @@ public final class Server implements AutoCloseable {
     /** The address the app's window opens. */
     public String url() { return "http://127.0.0.1:" + http.getAddress().getPort() + "/?k=" + key; }
 
+    public Assistant assistant() { return assistant; }
+
     /** Tells the window that torrents arrived from outside it, such as a double-clicked file. */
     public void arrived() { arrivals.incrementAndGet(); }
 
     @Override
     public void close() {
+        assistant.close();
         phone.open(false);
         http.stop(0);
     }
@@ -119,6 +127,8 @@ public final class Server implements AutoCloseable {
                 send(exchange, 200, "application/json", state());
             } else if (path.equals("/api/search") && exchange.getRequestMethod().equals("GET")) {
                 send(exchange, 200, "application/json", searchState());
+            } else if (path.equals("/api/assistant") && exchange.getRequestMethod().equals("GET")) {
+                send(exchange, 200, "application/json", assistant.talk());
             } else if (path.equals("/api/folders") && exchange.getRequestMethod().equals("GET")) {
                 send(exchange, 200, "application/json", Folders.list(query.getOrDefault("path", "")));
             } else if (path.equals("/api/providers") && exchange.getRequestMethod().equals("GET")) {
@@ -257,6 +267,14 @@ public final class Server implements AutoCloseable {
             case "feed-remove" -> autopilot.feeds().remove(Integer.parseInt(q.get("n")));
             case "feed-grab" -> autopilot.feeds().latest(q.getOrDefault("url", "")).stream().filter(i -> i.id().equals(q.get("item"))).findFirst()
                     .ifPresent(i -> autopilot.bring(i.link(), i.title(), true));
+            case "ask" -> { return assistant.ask(new String(body, StandardCharsets.UTF_8), q.get("id")); }
+            case "decide" -> { return assistant.decide(Integer.parseInt(q.get("card")), "1".equals(q.get("yes"))); }
+            case "assistant-clear" -> assistant.clear();
+            case "chatgpt-connect" -> assistant.connect();
+            case "chatgpt-cancel" -> assistant.signIn().cancel();
+            case "chatgpt-disconnect" -> assistant.disconnect();
+            case "chatgpt-usage" -> SignIn.browse("https://chatgpt.com/settings/usage");
+            case "voice-test" -> assistant.voice().say("This is how I sound. Your downloads are in good hands.");
             case "portcheck" -> checks.start(Checks.Kind.PORT);
             case "wifitest" -> checks.start(Checks.Kind.WIFI);
             case "stay-on" -> autopilot.shutdown().cancel();
@@ -265,6 +283,7 @@ public final class Server implements AutoCloseable {
                 if (!Settings.set(config, q.get("key"), q.get("value"))) return false;
                 downloads.settingsChanged();
                 if (q.get("key").equals("phoneRemote")) openPhone();
+                if (q.get("key").equals("voice")) assistant.voice().settingChanged();
             }
             case "folder" -> {
                 if ("watch".equals(q.get("for"))) watchFolder(q.getOrDefault("path", ""));
@@ -349,7 +368,11 @@ public final class Server implements AutoCloseable {
         for (String n; (n = autopilot.pollNotice()) != null; ) j.value(n);
         j.endArray();
         j.key("alerts").array();
-        for (String a; (a = autopilot.pollAlert()) != null; ) j.value(a);
+        for (String a; (a = autopilot.pollAlert()) != null; ) {
+            j.value(a);
+            // The assistant speaks about threats itself.
+            if (!a.contains("threat")) assistant.voice().say(a);
+        }
         j.endArray();
         j.key("ending").object().put("action", autopilot.shutdown().action())
                 .put("seconds", autopilot.shutdown().secondsLeft(System.currentTimeMillis())).endObject();
@@ -379,6 +402,7 @@ public final class Server implements AutoCloseable {
                 .put("gone", a.gone()).put("at", a.at()).endObject());
         j.endArray();
 
+        assistant.summary(j);
         j.key("settings").object().put("downloadDir", config.downloadDir().toString()).put("chosenDir", config.chosenDir().toString());
         for (String name : Settings.ALL.keySet()) {
             j.put(name, name.equals("listenPort") ? Integer.toString(config.listenPort()) : Settings.get(config, name));

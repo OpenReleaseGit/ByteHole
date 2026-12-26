@@ -290,6 +290,43 @@ button:disabled { opacity: .55; cursor: default; }
 .check[data-level=busy] .dot { background: var(--pink); animation: breathe 1s infinite; }
 #checks-note { padding-top: 10px; border-top: 1px solid var(--line); }
 
+/* The bar's two readings of what was typed, the answers, and the card for what only the user may decide. */
+#omni-picks { position: absolute; left: 0; right: 0; top: 48px; padding: 6px; display: grid; }
+#omni #omni-picks button { height: 38px; padding: 0 12px; border-radius: 10px; display: flex; align-items: center; gap: 10px; background: none; color: var(--ink); font-weight: 500; text-align: left; }
+#omni #omni-picks button.on, #omni #omni-picks button:hover { background: var(--hover); }
+#omni-picks span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#omni-picks kbd { font: inherit; font-size: 12px; }
+#omni.busy > svg { stroke: var(--pink); animation: breathe 1.6s ease-in-out infinite; }
+.plain { font-size: 12.5px; font-weight: 500; color: var(--cyan); }
+.plain:hover { color: var(--ink); }
+.answers { gap: 12px; }
+.note { max-width: 88%; padding: 11px 14px; border-radius: 14px; background: var(--raised); display: grid; gap: 8px; user-select: text; justify-self: start; border-top-left-radius: 5px; }
+.note p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.note.you { justify-self: end; background: var(--hover); border-radius: 14px 14px 5px; }
+.note.app { background: none; box-shadow: inset 0 0 0 1px var(--line); }
+.note .plain { justify-self: start; }
+.did { list-style: none; padding: 0; display: grid; gap: 4px; font-size: 13px; }
+.did li { padding-left: 20px; position: relative; overflow-wrap: anywhere; }
+.did li::before { content: ""; position: absolute; left: 3px; top: .3em; width: 9px; height: 5px; border: solid var(--green); border-width: 0 0 2px 2px; rotate: -45deg; }
+.offer { padding: 10px 12px; border-radius: 11px; background: var(--space); display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.offer > div { display: grid; min-width: 0; }
+.offer b, #asks b { font-weight: 600; overflow-wrap: anywhere; }
+.offer .pair { flex: none; }
+.plan { font-size: 12.5px; }
+.plan .pair { gap: 14px; }
+.plan.full .faint { color: var(--amber); }
+#asks { position: fixed; left: 22px; bottom: 112px; width: 320px; padding: 14px; display: grid; gap: 8px; border-color: var(--pink); z-index: var(--z-panel); animation: rise .3s; }
+#asks p { font-size: 13px; }
+.account { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 15px; border-radius: 13px; background: var(--raised); }
+.account > div { min-width: 0; }
+.account b { font-weight: 600; }
+.account p { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; }
+.account .problem { color: var(--amber); }
+.account button { flex: none; }
+.account .primary { height: 38px; padding: 0 16px; border-radius: 11px; }
+.account.on { box-shadow: inset 3px 0 var(--green); }
+.fine { font-size: 12px; line-height: 1.4; color: var(--faint); padding: 9px 2px 4px; }
+
 #review .sheet { width: min(620px, 92vw); }
 #r-files { overflow: hidden auto; padding: 0 3px; min-height: 60px; scrollbar-width: thin; scrollbar-color: var(--hover) transparent; }
 #r-files .waiting { padding: 22px 0; text-align: center; animation: breathe 2s infinite; }

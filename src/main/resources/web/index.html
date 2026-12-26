@@ -16,9 +16,11 @@
 
 <form id="omni" class="glass">
   <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
-  <input id="omni-input" placeholder="Search for something, or paste a magnet link" aria-label="Search or paste a magnet link" spellcheck="false" autocomplete="off">
-  <button>Go</button>
+  <input id="omni-input" placeholder="Search, ask, or paste a magnet link" aria-label="Search, ask, or paste a magnet link" maxlength="8000" spellcheck="false" autocomplete="off">
+  <button id="omni-go">Search</button>
+  <div id="omni-picks" class="glass" hidden></div>
 </form>
+<section id="asks" class="glass" hidden></section>
 <div id="banner" class="glass" hidden><span id="banner-text"></span><button id="banner-act" class="primary"></button></div>
 <section id="discover" class="glass" hidden></section>
 

@@ -1,0 +1,22 @@
+# ByteHole - reports what matters to downloads about this PC, as name=value lines. Changes nothing.
+$ErrorActionPreference = 'SilentlyContinue'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+"windows=$((Get-CimInstance Win32_OperatingSystem).Caption) build $([Environment]::OSVersion.Version.Build)"
+"cpu=$((Get-CimInstance Win32_Processor | Select-Object -First 1).Name)"
+$letter = $env:BYTEHOLE_FOLDER.Substring(0, 1)
+$partition = Get-Partition -DriveLetter $letter
+$disk = Get-PhysicalDisk | Where-Object DeviceId -eq $partition.DiskNumber | Select-Object -First 1
+"download_drive_type=$($disk.MediaType)"
+"download_drive_bus=$($disk.BusType)"
+"download_drive_health=$($disk.HealthStatus)"
+"download_drive_format=$((Get-Volume -DriveLetter $letter).FileSystemType)"
+"power_plan=$([regex]::Match((powercfg /getactivescheme | Out-String), '\(([^)]+)\)').Groups[1].Value)"
+$battery = Get-CimInstance Win32_Battery | Select-Object -First 1
+if ($battery) { "on_battery=$($battery.BatteryStatus -eq 1)"; "battery_percent=$($battery.EstimatedChargeRemaining)" }
+$defender = Get-MpComputerStatus
+"defender_realtime=$($defender.RealTimeProtectionEnabled)"
+"defender_scan_running=$($defender.QuickScanInProgress -or $defender.FullScanInProgress)"
+"network_profile=$((Get-NetConnectionProfile | Select-Object -First 1).NetworkCategory)"
+"firewall_on=$([bool](Get-NetFirewallProfile | Where-Object Enabled -eq 'True'))"
+$driver = Get-NetAdapter -Physical | Where-Object Status -eq 'Up' | Select-Object -First 1
+"network_driver_date=$($driver.DriverDate)"

@@ -1,4 +1,4 @@
-// Finding things to download: search results, feeds, and the places that are searched.
+// What opens under the bar at the top: search results, answers, feeds, and the places that are searched.
 import { $, action, make, size } from './util.js';
 import { demoSearch, demoFeeds } from './demo.js';
 
@@ -20,7 +20,7 @@ const ICONS = {
 const IDEAS = ['Linux Mint', 'Night of the Living Dead', 'Sherlock Holmes', 'Grateful Dead', 'Blender', 'Audacity'];
 const short = new Intl.NumberFormat('en', { notation: 'compact' });
 
-export function createDiscover({ send, toast, demo, providers }) {
+export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
   const box = $('discover');
   let tab = 'results', found = null, timer = 0, sort = 'best', only = 'ALL', added = new Set();
 
@@ -52,7 +52,7 @@ export function createDiscover({ send, toast, demo, providers }) {
 
   function header() {
     const tabs = make('div', 'tabs');
-    for (const [key, label] of [['results', 'Results'], ['feeds', 'Feeds'], ['sources', 'Where to search']]) {
+    for (const [key, label] of [['results', 'Results'], ['answers', 'Answers'], ['feeds', 'Feeds'], ['sources', 'Where to search']]) {
       tabs.append(action(label, () => open(key), key === tab ? 'on' : ''));
     }
     const shut = action('×', close, 'x');
@@ -61,12 +61,16 @@ export function createDiscover({ send, toast, demo, providers }) {
 
   async function draw() {
     const body = make('div', 'scroll');
+    const shown = tab;
     if (tab === 'results') drawResults(body);
+    else if (tab === 'answers') drawAnswers(body);
     else if (tab === 'feeds') await drawFeeds(body);
     else await drawSources(body);
-    const scrolled = box.querySelector('.scroll')?.scrollTop || 0;
+    if (tab !== shown) return;     // another tab was opened while this one was loading
+    const old = box.querySelector('.scroll'), scrolled = old?.scrollTop || 0;
+    body.classList.toggle('answers', tab === 'answers');
     box.replaceChildren(header(), body);
-    body.scrollTop = scrolled;
+    body.scrollTop = tab === 'answers' ? body.scrollHeight : scrolled;
   }
 
   function drawResults(body) {
@@ -161,5 +165,5 @@ export function createDiscover({ send, toast, demo, providers }) {
     await providers.draw(box);
   }
 
-  return { search, open, close, toggle: (which) => (box.hidden || tab !== which ? open(which) : close()), hasResults: () => !!found?.query };
+  return { search, open, close, toggle: (which) => (box.hidden || tab !== which ? open(which) : close()), isOpen: (which) => !box.hidden && tab === which, redraw: (which) => { if (!box.hidden && tab === which) draw(); }, hasResults: () => !!found?.query };
 }

@@ -46,6 +46,29 @@ public final class Json {
     public Json put(String name, double number) { return key(name).value(number); }
     public Json put(String name, boolean flag) { return key(name).value(flag); }
 
+    /** Writes what {@link #parse} returns: maps, lists, text, numbers, booleans and null. */
+    public Json value(Object document) {
+        switch (document) {
+            case null -> value((String) null);
+            case java.util.Map<?, ?> map -> {
+                object();
+                map.forEach((name, item) -> key(String.valueOf(name)).value(item));
+                endObject();
+            }
+            case Iterable<?> list -> {
+                array();
+                list.forEach(this::value);
+                endArray();
+            }
+            case Number number -> value(number.doubleValue());
+            case Boolean flag -> value(flag.booleanValue());
+            default -> value(document.toString());
+        }
+        return this;
+    }
+
+    public static String write(Object document) { return new Json().value(document).toString(); }
+
     @Override
     public String toString() { return out.toString(); }
 

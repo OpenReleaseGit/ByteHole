@@ -25,6 +25,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.BiConsumer;
 
 /** The things ByteHole does by itself: watched folder, copied links, feeds, and what follows a finished download. */
 public final class Autopilot implements AutoCloseable {
@@ -45,6 +46,7 @@ public final class Autopilot implements AutoCloseable {
     private long ticks;
     private int clipboard = Windows.clipboardVersion();
     private boolean somethingFinished;
+    private volatile BiConsumer<String, String> threat = (id, text) -> { };
 
     Autopilot(Home home, Config config, Downloads downloads) {
         this.config = config;
@@ -61,6 +63,9 @@ public final class Autopilot implements AutoCloseable {
     public Feeds feeds() { return feeds; }
 
     public Shutdown shutdown() { return shutdown; }
+
+    /** Called with a torrent's id and Defender's words when a scan finds a threat. */
+    void onThreat(BiConsumer<String, String> listener) { threat = listener; }
 
     /** Shows a message in the window. */
     public void say(String notice) { notices.add(notice); }
@@ -167,7 +172,10 @@ public final class Autopilot implements AutoCloseable {
                 if (t == null) return;
                 String result = Defender.scan(Path.of(t.saveDir(), t.name()), t.name());
                 say(result);
-                if (result.contains("threat")) alerts.add(result);
+                if (result.contains("threat")) {
+                    alerts.add(result);
+                    threat.accept(done.id(), result);
+                }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }

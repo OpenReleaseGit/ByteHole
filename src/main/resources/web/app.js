@@ -8,6 +8,7 @@ import { createReview } from './review.js';
 import { createDownloads, isStopped, percentText as percent, speedOf } from './downloads.js';
 import { createPicker } from './picker.js';
 import { createStrip } from './strip.js';
+import { createAssistant, isQuestion } from './assistant.js';
 import qrcode from './vendor/qrcode.js';
 
 const params = new URLSearchParams(location.search);
@@ -29,7 +30,7 @@ async function send(op, query = {}, body) {
 }
 
 const providers = createProviders({ send, demo });
-const discover = createDiscover({ send, toast, demo, providers });
+const discover = createDiscover({ send, toast, demo, providers, drawAnswers: (body) => assistant.draw(body) });
 const review = createReview({ send, demo });
 const picker = createPicker({ send, demo });
 const chooseFolder = () => picker.open(state.settings.chosenDir, true, (path) => send('folder', { path }));
@@ -37,6 +38,8 @@ const chooseWatched = () => picker.open(state.settings.watchDir || state.setting
 
 const downloads = createDownloads({ send, pick });
 const strip = createStrip({ send, shell, scene, fullView: () => (view === 'list' ? 'bare' : 'full'), set: (key, value) => set(key, value) });
+const assistant = createAssistant({ send, demo, select: (id) => { discover.close(); select(id); }, set: (key, value) => set(key, value),
+  show: () => discover.open('answers'), redraw: () => discover.redraw('answers') });
 Object.assign(window.bytehole, { dock: strip.dock, shape: strip.shape });
 
 /** Asks the Windows shell around the page to do something only it can. Resolves to null outside the app's window. */
@@ -129,6 +132,7 @@ function render() {
   if (!view) showView(state.settings.view);
   downloads.render(state, selectedId);
   strip.render(state);
+  assistant.render(state);
   renderDetail();
   if (!$('settings').hidden) renderSettings(false);
   if (wizardStep < 0 && state.settings.setupDone !== 'true') openWizard();
@@ -417,6 +421,7 @@ const TABS = {
     ['lsd', 'Local peer discovery', 'Finds peers on your own network.'],
     ['extraTrackers', 'Add public trackers to public torrents'],
   ]],
+  assistant: ['Assistant', 'M12 4l1.7 4.8 4.8 1.7-4.8 1.7L12 17l-1.7-4.8-4.8-1.7 4.8-1.7zM18.5 16v4M16.5 18h4', []],     // its rows come from assistant.js
   app: ['App', 'M4 5h16v11H4zM9 20h6M12 16v4', [
     ['#', 'This PC'],
     ['startup'],
@@ -540,11 +545,11 @@ function phoneCode() {
 /** Rebuilds the page when asked to; between polls it only refreshes what can change behind the user's back. */
 function renderSettings(rebuild) {
   const body = $('settings-body');
-  const key = settingsTab + state.settings.downloadDir + state.overdrive.on + shellStatus.default + shellStatus.startup + state.settings.watchDir + state.phone + state.settings.whenDone + JSON.stringify(state.rules);
+  const key = settingsTab + (settingsTab === 'assistant' ? assistant.settingsKey() : '') + state.settings.downloadDir + state.overdrive.on + shellStatus.default + shellStatus.startup + state.settings.watchDir + state.phone + state.settings.whenDone + JSON.stringify(state.rules);
   if (!rebuild && (body.dataset.key === key || body.contains(document.activeElement) && document.activeElement.matches('input'))) return;
   const scrolled = body.scrollTop;
   body.dataset.key = key;
-  body.replaceChildren(...TABS[settingsTab][2].map(settingRow).filter(Boolean));
+  body.replaceChildren(...(settingsTab === 'assistant' ? assistant.settingRows(field, () => renderSettings(true)) : TABS[settingsTab][2].map(settingRow).filter(Boolean)));
   if (settingsTab === 'search') {
     const sites = make('div');
     body.prepend(sites);
@@ -641,14 +646,50 @@ function addMagnets(textValue) {
   if (links.length) send('magnet', {}, links.join('\n'));
   return links.length > 0;
 }
-$('omni').addEventListener('submit', (e) => {
+
+// One bar for everything. It guesses whether the words are a search or a question, says so on its button, and lists the other choice below.
+let omniChoice = 'search', omniPicked = false;
+const OMNI = {
+  search: { button: 'Search', label: (words) => `Search for \u201c${words}\u201d`, icon: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>', run: (words) => discover.search(words) },
+  ask: { button: 'Ask', label: (words) => `Ask \u201c${words}\u201d`, icon: '<path d="M12 4l1.7 4.8 4.8 1.7-4.8 1.7L12 17l-1.7-4.8-4.8-1.7 4.8-1.7z"/><path d="M18.5 16v4M16.5 18h4"/>',
+    run: (words) => { if (assistant.isConnected()) $('omni-input').value = ''; assistant.ask(words); } },
+};
+function drawOmni() {
+  const words = $('omni-input').value.trim(), picks = $('omni-picks'), magnet = /^magnet:/i.test(words);
+  if (!omniPicked) omniChoice = isQuestion(words) || discover.isOpen('answers') && assistant.isConnected() ? 'ask' : 'search';
+  text($('omni-go'), magnet ? 'Add' : OMNI[omniChoice].button);
+  picks.hidden = !words || magnet;
+  if (picks.hidden) return;
+  picks.replaceChildren(...[omniChoice, omniChoice === 'ask' ? 'search' : 'ask'].map((key, i) => {
+    const row = make('button', i ? '' : 'on');
+    row.type = 'button';
+    row.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${OMNI[key].icon}</svg>`;
+    row.append(make('span', '', OMNI[key].label(words)), make('kbd', 'faint', i ? '\u2193' : 'Enter'));
+    row.addEventListener('mousedown', (e) => e.preventDefault());
+    row.addEventListener('click', () => { omniChoice = key; omniPicked = true; runOmni(); });
+    return row;
+  }));
+}
+function runOmni() {
+  const words = $('omni-input').value.trim();
+  if (!words) return discover.open(discover.isOpen('answers') ? 'answers' : 'results');
+  if (addMagnets(words)) { $('omni-input').value = ''; $('omni-input').blur(); }
+  else OMNI[omniChoice].run(words);
+  omniPicked = false;
+  drawOmni();
+  $('omni-picks').hidden = true;
+}
+$('omni').addEventListener('submit', (e) => { e.preventDefault(); runOmni(); });
+$('omni-input').addEventListener('input', () => { omniPicked = false; drawOmni(); });
+$('omni-input').addEventListener('keydown', (e) => {
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' || $('omni-picks').hidden) return;
   e.preventDefault();
-  const value = $('omni-input').value.trim();
-  if (!value) return discover.open('results');
-  if (addMagnets(value)) { $('omni-input').value = ''; $('omni-input').blur(); }
-  else discover.search(value);
+  omniChoice = omniChoice === 'ask' ? 'search' : 'ask';
+  omniPicked = true;
+  drawOmni();
 });
-$('omni-input').addEventListener('focus', () => { if (discover.hasResults()) discover.open('results'); });
+$('omni-input').addEventListener('blur', () => { $('omni-picks').hidden = true; });
+$('omni-input').addEventListener('focus', () => { if (discover.hasResults() && !discover.isOpen('answers')) discover.open('results'); });
 $('file').addEventListener('change', (e) => { addFiles(e.target.files); e.target.value = ''; });
 document.addEventListener('paste', (e) => {
   if (e.target.matches?.('input')) return;
@@ -682,6 +723,7 @@ function openMenu(id, x, y) {
     t.progress < 1 && ['Go first', () => send('move', { id, place: 0 })],
     ['Open folder', () => send('open', { id })],
     t.progress < 1 && ['Find more peers', () => send('hunt', { id })],
+    ['Ask about this', () => assistant.ask('How is this download doing, and can it go faster?', id)],
     ['Details', () => select(id)],
   ];
   items.push(['Remove…', () => { select(id); $('d-confirm').hidden = false; $('d-actions').hidden = true; }, 'danger']);
@@ -725,7 +767,7 @@ document.addEventListener('click', (e) => {
   }
   if (e.target.classList.contains('veil') && e.target.id === 'settings') e.target.hidden = true;
   $('menu').hidden = true;
-  if (!e.target.closest('#discover, #omni, [data-act=feeds]') && e.target.isConnected) discover.close();
+  if (!e.target.closest('#discover, #omni, #menu, [data-act=feeds]') && e.target.isConnected) discover.close();
   if (!e.target.closest('#link-card, #link')) $('link-card').hidden = true;
 });
 addEventListener('keydown', (e) => {

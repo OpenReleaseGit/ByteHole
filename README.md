@@ -36,6 +36,15 @@ Every download is a planet circling a black hole. As it runs it spirals inward, 
 - **Gentle hours.** Set times when ByteHole slows down so everyone else can use the internet.
 - **Overdrive.** One switch tunes Windows for faster downloads. Windows asks for your permission first, and one click puts everything back the way it was.
 
+## An assistant that knows your downloads
+
+- **It steps in when something breaks.** ByteHole watches for about twenty kinds of trouble, from a sudden drop in speed to a weak Wi-Fi signal or a full drive. When one shows up, the assistant finds the cause and fixes what it safely can, all in the background. You get one short alert, spoken if the voice is on.
+- **It tests its own fixes.** New connection settings only stay if your downloads really get faster. Otherwise the old ones come back.
+- **Just ask, in the same bar you search with.** "I need this by 8 tonight." "Keep my games lag-free." "Is this one safe?" "Find me the newest Ubuntu."
+- **You stay in charge.** It asks before it removes anything, starts a new download or changes Windows.
+- **Uses your ChatGPT plan.** Connect it in Settings with one click. There's no key to copy, and ByteHole charges nothing.
+- **It can talk.** Pick from ten natural voices that run on your PC and answer in about a second. It's off until you want it.
+
 ## It looks out for you
 
 - **Suspicious files stand out.** If a program is hiding in with a movie, ByteHole says so before you download it.
@@ -100,6 +109,12 @@ ByteHole uses a part of Windows called WebView2, which Windows 11 and nearly eve
 </details>
 
 <details>
+<summary><b>What does ChatGPT get to see?</b></summary>
+<br>
+Nothing until you connect it. After that, when the assistant is needed, it gets the names, file lists and speeds of your downloads, your ByteHole settings, and basics about your PC and connection, such as the type of drive and the Wi-Fi signal. It doesn't get your files, your folder paths or anyone's internet address. Without ChatGPT, ByteHole still tells you when something is wrong.
+</details>
+
+<details>
 <summary><b>Is there a Mac or Linux version?</b></summary>
 <br>
 Not yet. ByteHole is for Windows.
@@ -115,9 +130,9 @@ Not yet. ByteHole is for Windows.
 
 Builds on Linux, macOS or WSL. The transfer test needs Linux on x64; elsewhere use `SKIP_TESTS=1 ./build.sh`. Copy `dist/ByteHole.exe` to the repo root to publish it, because the download links point there.
 
-To work on the interface without downloading anything, serve `src/main/resources/web` with any static server and open `index.html?demo`. Add `&wifi=1`, `&wizard=1`, `&empty=1` or `&count=3` for other states.
+To work on the interface without downloading anything, serve `src/main/resources/web` with any static server and open `index.html?demo`. Add `&wifi=1`, `&wizard=1`, `&empty=1`, `&signedout=1`, `&asks=1` or `&count=3` for other states.
 
-ByteHole includes libtorrent, libtorrent4j, go-webview2, qrcode-generator, Eclipse Temurin and the Barlow and Michroma fonts. Their licenses are in `licenses/`.
+ByteHole includes libtorrent, libtorrent4j, Apache Commons Compress, go-webview2, qrcode-generator, Eclipse Temurin and the Barlow and Michroma fonts. Their licenses are in `licenses/`.
 
 </details>
 
