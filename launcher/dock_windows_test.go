@@ -81,6 +81,9 @@ func TestDock(t *testing.T) {
 			}
 			return
 		}
+		if style, _, _ := user32.NewProc("GetWindowLongPtrW").Call(window, ^uintptr(19)); style&0x8 == 0 { // GWL_EXSTYLE, WS_EX_TOPMOST
+			t.Fatalf("%s is not above other apps", shape)
+		}
 		size := shapeSizes[shape]
 		if at.right-at.left != s.scaled(size[0]) || at.bottom-at.top != s.scaled(size[1]) {
 			t.Fatalf("%s is at %v", shape, at)
@@ -95,6 +98,12 @@ func TestDock(t *testing.T) {
 		send.Call(window, wmSysCommand, scMinimize, 0)
 		p.run(1100 * time.Millisecond)
 		expect(shapeDock)
+		screen, _ := screenOf(window)
+		other, _, _ := create.Call(0, uintptr(utf16("STATIC")), uintptr(utf16("Full screen")), 0x90000000, 0, 0, uintptr(screen.right), uintptr(screen.bottom), 0, 0, 0, 0)
+		setForeground.Call(other)
+		p.run(1500 * time.Millisecond)
+		expect(shapeDock) // still above an app that fills the screen
+		user32.NewProc("DestroyWindow").Call(other)
 		s.command("shape:tuck")
 		p.run(50 * time.Millisecond)
 		expect(shapeTuck)

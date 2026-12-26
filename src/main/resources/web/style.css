@@ -341,16 +341,17 @@ button:disabled { opacity: .55; cursor: default; }
 .phone button { height: 32px; padding: 0 13px; border-radius: 9px; background: var(--raised); font-weight: 500; font-size: 13px; }
 .phone .qr { width: 150px; height: 150px; flex: none; border-radius: 10px; image-rendering: pixelated; }
 
-#mini-back { display: none; position: fixed; right: 8px; top: 8px; width: 28px; height: 28px; border-radius: 50%; background: var(--raised); z-index: var(--z-hud); opacity: 0; transition: opacity .15s; }
-body.mini > :not(#space, #mini-back, script), body.strip > :not(#space, #strip, script), body.tucked > :not(#space, script) { display: none !important; }
-body.mini #mini-back { display: block; }
-body.mini:hover #mini-back { opacity: 1; }
+#mini-bar { display: none; position: fixed; inset: auto 0 0; height: 40px; align-items: center; gap: 2px; padding: 0 8px 6px; z-index: var(--z-hud); }
+body.mini > :not(#space, #mini-bar, script), body.strip > :not(#space, #strip, script), body.tucked > :not(#space, script) { display: none !important; }
+body.mini { background: var(--space); }
+body.mini #mini-bar { display: flex; }
 body.falling > :not(#space, script) { opacity: 0; transform: scale(.94); transition: opacity .18s, transform .25s; }
 
 /* The bar at the top of the screen. The window itself is this size, so everything is laid out against its edges. */
 #strip { display: none; position: fixed; inset: 0 0 0 78px; align-items: center; gap: 12px; padding: 0 16px 0 4px; z-index: var(--z-hud); }
 body.strip, body.tucked { background: var(--space); cursor: pointer; }
 body.mini #space, body.strip #space, body.tucked #space { left: 0; top: 0; width: 100%; height: 100%; border-radius: 0; cursor: pointer; }
+body.mini #space { height: calc(100% - 40px); cursor: move; }
 body.strip #space { width: 74px; }
 body.strip #strip { display: flex; animation: unfurl .45s cubic-bezier(.2, .8, .2, 1); }
 @keyframes unfurl { from { opacity: 0; clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
@@ -361,9 +362,10 @@ body.strip #strip { display: flex; animation: unfurl .45s cubic-bezier(.2, .8, .
 #strip-text .bar { grid-column: 1 / -1; height: 7px; }
 #strip-buttons { display: none; gap: 2px; }
 #strip:hover #strip-buttons { display: flex; }
-#strip-buttons button { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; }
-#strip-buttons button:hover { background: var(--hover); }
-#strip-buttons svg { width: 18px; height: 18px; fill: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#strip-buttons button, #mini-bar button { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; }
+#strip-buttons button:hover, #mini-bar button:hover { background: var(--hover); }
+#strip-buttons svg, #mini-bar svg { width: 18px; height: 18px; fill: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#mini-bar button:last-child { display: flex; align-items: center; gap: 6px; width: auto; margin-left: auto; padding: 0 12px 0 9px; font-weight: 600; background: var(--raised); }
 #strip-buttons .on svg { stroke: var(--pink); }
 @media (max-width: 1080px) { #brand span { display: none; } #omni { width: min(520px, calc(100vw - 460px)); } }
 

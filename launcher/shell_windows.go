@@ -108,8 +108,6 @@ type shell struct {
 	fullPlace   windowPlacement
 	autoDock    atomic.Bool // minimising docks the window instead
 	flying      bool        // on its way to the dock
-	covered     bool        // the dock is behind a full-screen app
-	watching    bool        // looking out for full-screen apps
 }
 
 // WINDOWPLACEMENT

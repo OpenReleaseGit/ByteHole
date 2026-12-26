@@ -55,6 +55,11 @@ export function createStrip({ send, shell, scene, fullView, set }) {
 
   function render(next) {
     state = next;
+    const stopped = !state.torrents.some((x) => !isStopped(x));
+    for (const pause of document.querySelectorAll('[data-strip=pause]')) {
+      pause.title = stopped ? 'Resume all' : 'Pause all';
+      pause.querySelector('path').setAttribute('d', stopped ? 'M8 5v14l11-7z' : 'M9 6v12M15 6v12');
+    }
     if (shape !== 'dock') return;
     const cycling = state.settings.dockShows === 'cycle' && !state.session.guarded;
     const turns = cycling ? ['', ...state.torrents.filter((t) => t.phase === 'downloading' || t.phase === 'metadata').map((t) => t.id)] : [''];
@@ -72,12 +77,9 @@ export function createStrip({ send, shell, scene, fullView, set }) {
     text(box.querySelector('b'), title);
     text(box.querySelector('span'), stat);
     box.querySelector('.bar i').style.width = progress * 100 + '%';
-    const shows = document.querySelector('[data-strip=shows]'), pause = document.querySelector('[data-strip=pause]');
+    const shows = document.querySelector('[data-strip=shows]');
     shows.classList.toggle('on', state.settings.dockShows === 'cycle');
     shows.title = state.settings.dockShows === 'cycle' ? 'Showing each download in turn. Click for overall status only.' : 'Showing overall status. Click to show each download in turn.';
-    const stopped = !state.torrents.some((x) => !isStopped(x));
-    pause.title = stopped ? 'Resume all' : 'Pause all';
-    pause.querySelector('path').setAttribute('d', stopped ? 'M8 5v14l11-7z' : 'M9 6v12M15 6v12');
   }
 
   const BUTTONS = {
@@ -87,9 +89,11 @@ export function createStrip({ send, shell, scene, fullView, set }) {
       for (const t of state.torrents) if (t.phase !== 'review' && isStopped(t) !== pause) send(pause ? 'pause' : 'resume', { id: t.id });
     },
     tuck: () => become('tuck'),
+    dock: () => become('dock'),
     open: () => become('full'),
     close: () => shell('hide'),
   };
+  $('mini-bar').addEventListener('click', (e) => BUTTONS[e.target.closest('button')?.dataset.strip]?.());
   // Anywhere else on the bar opens the window. The tucked hole opens the bar again.
   document.addEventListener('click', (e) => {
     if (shape !== 'dock' && shape !== 'tuck') return;
