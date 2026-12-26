@@ -1,6 +1,6 @@
 <div align="center">
 
-<a href="https://github.com/zodyking/bytehole/raw/main/ByteHole-Setup.exe"><img src="docs/hero.webp" alt="ByteHole. Nothing escapes its pull. Fast, guarded torrents for Windows." width="100%"></a>
+<a href="https://github.com/zodyking/bytehole/raw/main/ByteHole-Setup.exe"><img src="docs/hero.webp" alt="ByteHole. Nothing escapes its pull. Fast, guarded torrents for Windows. The slide show then moves on to the list view and the orbit view." width="100%"></a>
 
 # ByteHole
 
