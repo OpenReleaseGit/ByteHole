@@ -139,7 +139,7 @@ Download the installer again and open it. Your downloads and settings stay as th
 <details>
 <summary><b>I have the older version that didn't need installing. Do I lose my downloads?</b></summary>
 <br>
-No. The installer looks for it and offers to bring your downloads and settings over, then to delete the old copy. If it doesn't find it, save the installer in the same folder as your old <code>ByteHole.exe</code> or <code>GreedyTorrent.exe</code> and open it from there. If you use Overdrive, turn it off and on once afterwards.
+No. The installer finds the old ByteHole or Greedy Torrent, moves your download list and settings into the new one and deletes the old copy. Files you have downloaded stay where they are. If you use Overdrive, turn it off and on once afterwards.
 </details>
 
 <details>
@@ -151,7 +151,7 @@ Closing the window keeps ByteHole downloading in the background. To quit, click 
 <details>
 <summary><b>How do I remove it?</b></summary>
 <br>
-Open Windows <b>Settings</b>, then <b>Apps</b>, <b>Installed apps</b>, and uninstall ByteHole. It puts back any Windows settings that Overdrive changed, and asks whether to forget your download list and settings too. Files you have downloaded always stay.
+Open Windows <b>Settings</b>, then <b>Apps</b>, <b>Installed apps</b>, and uninstall ByteHole. Before it deletes anything, it takes back everything it changed in Windows: Overdrive, the block on programs in your ByteHole folder, and any other protection you switched on. If you used Overdrive or the extra protection, Windows asks for your permission. You can also have it forget your download list and settings. Files you have downloaded always stay.
 </details>
 
 <details>
