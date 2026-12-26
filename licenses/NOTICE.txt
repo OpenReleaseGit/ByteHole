@@ -1,9 +1,9 @@
-Greedy Torrent includes:
+ByteHole includes:
 
 libtorrent (Arvid Norberg), BSD 3-Clause            https://libtorrent.org
 libtorrent4j (Alden Torres), MIT                    https://github.com/aldenml/libtorrent4j
-LWJGL 3, BSD 3-Clause, with GLFW (zlib),
-  NanoVG (zlib) and tinyfiledialogs (zlib)          https://www.lwjgl.org
+three.js, MIT                                       see three-LICENSE.txt
+go-webview2 (John Chadwick), MIT                    https://github.com/jchv/go-webview2
 Eclipse Temurin OpenJDK 25, GPLv2 with Classpath
   Exception; its notices are in runtime/legal       https://adoptium.net
 Barlow and Michroma fonts, SIL Open Font License    see the OFL files here

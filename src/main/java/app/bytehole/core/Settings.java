@@ -1,0 +1,62 @@
+package app.bytehole.core;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.function.Predicate;
+
+/** Every setting the interface may read or change: its name, its default, and what values are allowed. */
+public final class Settings {
+    public record Spec(String fallback, Predicate<String> allowed) {}
+
+    public static final Map<String, Spec> ALL = new LinkedHashMap<>();
+
+    static {
+        for (String on : new String[] {"seedAfter", "extraTrackers", "keepAwake", "guardUplink", "dht", "lsd", "portMapping", "closeToTray"}) flag(on, true);
+        for (String off : new String[] {"sequential", "preallocate", "antivirusSkip", "setupDone"}) flag(off, false);
+        range("maxConnections", 1500, 50, 5000);
+        range("downLimitKb", 0, 0, 10_000_000);
+        range("upLimitKb", 0, 0, 10_000_000);
+        range("seedRatioPercent", 0, 0, 10_000);
+        range("listenPort", 0, 1024, 65535);
+        choice("encryption", "allow", "require", "off");
+        choice("utp", "auto", "on", "off");
+        choice("quality", "auto", "high", "low");
+    }
+
+    private Settings() {}
+
+    public static String get(Config config, String key) {
+        return config.text(key, ALL.get(key).fallback());
+    }
+
+    public static boolean on(Config config, String key) { return Boolean.parseBoolean(get(config, key)); }
+
+    public static int number(Config config, String key) { return config.number(key, Integer.parseInt(ALL.get(key).fallback())); }
+
+    /** Saves the value if the setting exists and accepts it. */
+    public static boolean set(Config config, String key, String value) {
+        Spec spec = ALL.get(key);
+        if (spec == null || value == null || !spec.allowed().test(value)) return false;
+        config.set(key, value);
+        return true;
+    }
+
+    private static void flag(String key, boolean fallback) {
+        ALL.put(key, new Spec(Boolean.toString(fallback), v -> v.equals("true") || v.equals("false")));
+    }
+
+    private static void range(String key, int fallback, int min, int max) {
+        ALL.put(key, new Spec(Integer.toString(fallback), v -> {
+            try {
+                int n = Integer.parseInt(v);
+                return n >= min && n <= max;
+            } catch (NumberFormatException e) {
+                return false;
+            }
+        }));
+    }
+
+    private static void choice(String key, String... options) {
+        ALL.put(key, new Spec(options[0], v -> java.util.List.of(options).contains(v)));
+    }
+}
