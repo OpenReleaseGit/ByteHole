@@ -1,8 +1,11 @@
 // Everything around the scene: the speed readout, dock, panels, settings and first-run setup.
 import { createScene } from './scene.js';
 import { demoState } from './demo.js';
+import { $, action, duration, make, rate, rateText, size, text, toggle } from './util.js';
+import { createDiscover } from './discover.js';
+import { createReview } from './review.js';
+import qrcode from './vendor/qrcode.js';
 
-const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const demo = params.has('demo') ? Object.fromEntries(params) : null;
 const scene = createScene($('space'));
@@ -14,11 +17,15 @@ let shellStatus = { default: false, startup: false }, trayTip = '', traySynced =
 // ---- Talking to the download service and to the window it runs in ----
 
 async function send(op, query = {}, body) {
-  if (demo) return;
+  if (demo) return true;
   const url = '/api/' + op + '?' + new URLSearchParams(query);
-  await fetch(url, { method: 'POST', headers: { 'X-ByteHole': '1' }, body }).catch(() => {});
+  const reply = await fetch(url, { method: 'POST', headers: { 'X-ByteHole': '1' }, body }).catch(() => null);
   refresh();
+  return !!reply?.ok;
 }
+
+const discover = createDiscover({ send, toast, demo });
+const review = createReview({ send, demo });
 
 /** Asks the Windows shell around the page to do something only it can. Resolves to null outside the app's window. */
 async function shell(command) {
@@ -43,27 +50,6 @@ async function refresh() {
 
 // ---- Words and numbers ----
 
-function rate(bytesPerSecond) {
-  const v = Math.max(0, bytesPerSecond);
-  if (v >= 1e9) return [(v / 1e9).toFixed(2), 'GB/s'];
-  if (v >= 1e6) return [(v / 1e6).toFixed(v >= 1e8 ? 0 : 1), 'MB/s'];
-  if (v >= 1e3) return [(v / 1e3).toFixed(0), 'KB/s'];
-  return ['0', 'KB/s'];
-}
-const rateText = (v) => rate(v).join(' ');
-function size(bytes) {
-  if (bytes >= 1e12) return (bytes / 1e12).toFixed(2) + ' TB';
-  if (bytes >= 1e9) return (bytes / 1e9).toFixed(bytes >= 1e10 ? 1 : 2) + ' GB';
-  if (bytes >= 1e6) return (bytes / 1e6).toFixed(0) + ' MB';
-  return Math.max(0, bytes / 1e3).toFixed(0) + ' KB';
-}
-function duration(seconds) {
-  if (!(seconds >= 0) || seconds > 8640000) return '';
-  if (seconds < 60) return Math.ceil(seconds) + 's';
-  if (seconds < 3600) return Math.round(seconds / 60) + 'm';
-  if (seconds < 86400) return Math.floor(seconds / 3600) + 'h ' + Math.round(seconds % 3600 / 60) + 'm';
-  return Math.floor(seconds / 86400) + 'd ' + Math.round(seconds % 86400 / 3600) + 'h';
-}
 const percent = (t) => (t.progress >= 1 ? '100' : (Math.floor(t.progress * 1000) / 10).toFixed(1)) + '%';
 const speedOf = (t) => (t.true > 0 ? t.true : t.live);
 
@@ -73,10 +59,6 @@ function labelFor(t) {
     : t.phase === 'checking' ? 'Checking  ·  ' + percent(t)
     : t.phaseLabel + (t.phase === 'paused' ? '  ·  ' + percent(t) : '');
   return [t.name, stat];
-}
-
-function text(el, value) {
-  if (el.textContent !== value) el.textContent = value;
 }
 
 function toast(message) {
@@ -93,6 +75,8 @@ function render() {
   const s = state.session, torrents = state.torrents;
   scene.update(state, labelFor);
   state.notices.forEach(toast);
+  // Windows notifications reach the user even while the window is closed.
+  state.alerts.forEach((message) => shell('notify:' + message));
   if (state.arrivals !== lastArrivals) { lastArrivals = state.arrivals; scene.wave(); }
   if (selectedId && !torrents.some((t) => t.id === selectedId)) select(null);
 
@@ -101,7 +85,10 @@ function render() {
   const shown = downloading && s.true > 0 ? s.true : s.live;
   const [value, unit] = rate(shown);
   scene.setReadout(value, unit, !downloading ? (torrents.length ? 'IDLE' : 'READY') : s.true > 0 ? 'TRUE SPEED' : 'LIVE SPEED');
-  $('speed-detail').innerHTML = `live <b>${rateText(s.live)}</b>  ·  up <b>${rateText(s.up)}</b>  ·  <b>${s.connected}</b> peers  ·  <b>${s.dht}</b> DHT nodes`;
+  const gentle = s.gentle ? '  ·  <b>gentle mode</b>' : '';
+  $('speed-detail').innerHTML = `live <b>${rateText(s.live)}</b>  ·  up <b>${rateText(s.up)}</b>  ·  <b>${s.connected}</b> peers  ·  <b>${s.dht}</b> DHT nodes${gentle}`;
+  renderBanner();
+  review.render(state);
 
   const link = state.link;
   $('link').dataset.level = link.level;
@@ -118,7 +105,13 @@ function render() {
   const line = state.line;
   text($('line-result'), line.state === 'running' ? 'Measuring your line…' : line.mbps > 0 ? `Your line: ${Math.round(line.mbps)} Mbps (${(line.mbps / 8).toFixed(0)} MB/s)` : 'Line speed not measured yet');
   $('line-test').disabled = line.state === 'running';
-  text($('port-status'), s.reachable ? `Port ${s.port} is open: peers can connect to you.` : s.portMapped ? `Port ${s.port} is mapped on your router. Waiting for the first incoming peer.` : `Port ${s.port}: no incoming peers yet. Overdrive opens the Windows firewall.`);
+  const check = state.portCheck, open = s.reachable || check === 'open';
+  text($('port-status'), check === 'running' ? 'Asking a server to knock on your port…'
+    : open ? `Port ${s.port} is open. Peers can connect to you.`
+    : check === 'closed' ? `Port ${s.port} is closed. Turn on Overdrive to open the Windows firewall. If that is not enough, forward port ${s.port} (TCP and UDP) to this PC in your router${link.vpn ? ', or turn on port forwarding in your VPN' : ''}.`
+    : check === 'failed' ? 'The port test did not answer. Try again in a minute.'
+    : `Port ${s.port}: nobody has connected in yet. Test it to be sure.`);
+  $('port-test').disabled = check === 'running';
 
   const od = document.querySelector('[data-act=overdrive]');
   od.classList.toggle('on', state.overdrive.on);
@@ -137,6 +130,22 @@ function render() {
   if (wizardStep < 0 && state.settings.setupDone !== 'true') openWizard();
 }
 
+/** The one line that needs attention now, if any. */
+function renderBanner() {
+  const banner = $('banner'), { action: ending, seconds } = state.ending;
+  const kind = ending ? 'ending' : state.session.guarded ? 'guarded' : '';
+  banner.hidden = !kind;
+  if (kind) {
+    text($('banner-text'), ending ? `Downloads are done. The PC will ${ending === 'sleep' ? 'sleep' : 'shut down'} in ${seconds} s.` : 'Your VPN is off, so everything is paused.');
+    text($('banner-act'), ending ? 'Stay on' : 'Settings');
+  }
+  banner.dataset.kind = kind;
+}
+$('banner-act').addEventListener('click', () => {
+  if ($('banner').dataset.kind === 'ending') send('stay-on');
+  else { settingsTab = 'advanced'; openSettings(); }
+});
+
 /** Keeps the hole centred in the space the side panels leave free. */
 function layout() {
   const wide = innerWidth >= 1000, left = wide && !$('list').hidden ? 362 : 0, right = wide && !$('detail').hidden ? 362 : 0;
@@ -146,18 +155,14 @@ function layout() {
 }
 addEventListener('resize', layout);
 
+let dragged = null;
+
 function renderList() {
   const rows = $('list-rows'), key = state.torrents.map((t) => t.id).join();
+  if (dragged) return;
   if (rows.dataset.key !== key) {
     rows.dataset.key = key;
-    rows.replaceChildren(...state.torrents.map((t) => {
-      const row = document.createElement('button');
-      row.className = 'item';
-      row.dataset.id = t.id;
-      row.innerHTML = '<b></b><div class="bar"><i></i></div><small><span></span><span></span></small>';
-      row.addEventListener('click', () => select(t.id));
-      return row;
-    }));
+    rows.replaceChildren(...state.torrents.map(listRow));
   }
   state.torrents.forEach((t, i) => {
     const row = rows.children[i];
@@ -167,7 +172,50 @@ function renderList() {
     const [left, right] = row.querySelectorAll('span');
     text(left, t.phase === 'downloading' ? percent(t) + ' of ' + size(t.size) : t.phaseLabel + '  ·  ' + size(t.size));
     text(right, t.phase === 'downloading' ? rateText(speedOf(t)) : t.phase === 'seeding' ? '↑ ' + rateText(t.up) : '');
+    text(row.querySelector('.quick'), isStopped(t) ? '▶' : '❚❚');
+    row.querySelector('.quick').title = isStopped(t) ? 'Resume' : 'Pause';
   });
+  $('pause-all').hidden = !state.torrents.length;
+  text($('pause-all'), state.torrents.some((t) => !isStopped(t)) ? 'Pause all' : 'Resume all');
+}
+const isStopped = (t) => ['paused', 'done', 'failed'].includes(t.phase);
+
+/** One download in the list. Dragging it changes its place in the queue. */
+function listRow(t) {
+  const row = make('div', 'item');
+  row.draggable = true;
+  row.dataset.id = t.id;
+  row.innerHTML = '<div class="head"><b></b></div><div class="bar"><i></i></div><small><span></span><span></span></small>';
+  row.firstChild.append(action('', (e) => {
+    e.stopPropagation();
+    send(isStopped(state.torrents.find((x) => x.id === t.id)) ? 'resume' : 'pause', { id: t.id });
+  }, 'quick'));
+  row.addEventListener('click', () => pick(t.id));
+  row.addEventListener('dragstart', (e) => { dragged = row; row.classList.add('dragged'); e.dataTransfer.effectAllowed = 'move'; });
+  row.addEventListener('dragover', (e) => {
+    if (!dragged || dragged === row) return;
+    e.preventDefault();
+    const box = row.getBoundingClientRect();
+    row[e.clientY < box.top + box.height / 2 ? 'before' : 'after'](dragged);
+  });
+  row.addEventListener('dragend', () => {
+    row.classList.remove('dragged');
+    const place = [...$('list-rows').children].indexOf(row);
+    dragged = null;
+    $('list-rows').dataset.key = '';
+    send('move', { id: t.id, place });
+  });
+  return row;
+}
+$('pause-all').addEventListener('click', () => {
+  const pause = state.torrents.some((t) => !isStopped(t));
+  for (const t of state.torrents) if (t.phase !== 'review' && isStopped(t) !== pause) send(pause ? 'pause' : 'resume', { id: t.id });
+});
+
+/** A click on a download: the file chooser while it waits for one, the detail panel otherwise. */
+function pick(id) {
+  if (state.torrents.find((t) => t.id === id)?.phase === 'review') review.open(id);
+  else select(id);
 }
 
 function select(id) {
@@ -206,6 +254,14 @@ function renderDetail() {
     text($('d-headline'), verdict.headline);
     text($('d-why'), verdict.detail);
   }
+  $('d-warning').hidden = !t.warning;
+  text($('d-warning'), t.warning || '');
+  const playable = t.plays && t.ready >= PLAY_FROM, watching = t.watch || t.progress >= 1;
+  $('d-play').hidden = !t.plays;
+  $('d-play').disabled = watching && !playable;
+  text($('d-play'), playable ? 'Play' : watching ? `Ready to play soon (${Math.floor(Math.max(0, t.ready) * 100)}%)` : 'Watch while downloading');
+  $('d-first').hidden = state.torrents[0].id === t.id || t.progress >= 1;
+  drawSpeeds(t);
   text($('d-toggle'), t.phase === 'paused' || t.phase === 'done' || t.phase === 'failed' ? 'Resume' : 'Pause');
 
   const files = $('d-files'), key = t.id + ':' + t.files.length;
@@ -214,7 +270,7 @@ function renderDetail() {
     files.dataset.key = key;
     files.replaceChildren(...t.files.map((f) => {
       const row = document.createElement('label');
-      row.className = 'file';
+      row.className = 'file' + (f.suspect ? ' suspect' : '');
       row.innerHTML = '<input type="checkbox"><span></span><em></em>';
       row.querySelector('span').textContent = f.name.split(/[\\/]/).pop();
       row.title = f.name;
@@ -229,12 +285,56 @@ function renderDetail() {
   });
 }
 
+/** Enough of the file, from its start, for a player to open it and stay ahead. */
+const PLAY_FROM = 0.03;
+
+function play(t) {
+  if (t.ready >= PLAY_FROM) return send('play', { id: t.id });
+  toast('Downloading it in order now. Play it as soon as the start is here.');
+  return send('watch', { id: t.id, on: 1 });
+}
+
+/** The download's speed over its whole life, with its true average as a line across. */
+function drawSpeeds(t) {
+  const canvas = $('d-speeds'), points = t.speeds;
+  $('d-speeds-box').hidden = points.length < 3;
+  if (points.length < 3) return;
+  const w = canvas.clientWidth, h = canvas.clientHeight, r = devicePixelRatio || 1, g = canvas.getContext('2d');
+  canvas.width = w * r;
+  canvas.height = h * r;
+  g.scale(r, r);
+  const top = Math.max(...points) * 1.08 || 1, x = (i) => i / (points.length - 1) * w, y = (v) => h - v / top * (h - 2);
+  g.beginPath();
+  g.moveTo(0, h);
+  points.forEach((v, i) => g.lineTo(x(i), y(v)));
+  g.lineTo(w, h);
+  g.fillStyle = '#3b2a8c';
+  g.fill();
+  g.beginPath();
+  points.forEach((v, i) => g[i ? 'lineTo' : 'moveTo'](x(i), y(v)));
+  g.strokeStyle = '#ffb4ec';
+  g.lineWidth = 2;
+  g.lineJoin = 'round';
+  g.stroke();
+  const mean = points.reduce((sum, v) => sum + v, 0) / points.length;
+  g.setLineDash([3, 4]);
+  g.strokeStyle = '#7fe3ff';
+  g.lineWidth = 1;
+  g.beginPath();
+  g.moveTo(0, y(mean));
+  g.lineTo(w, y(mean));
+  g.stroke();
+  text($('d-speeds-text'), `Average ${rateText(mean)}  ·  best ${rateText(Math.max(...points))}  ·  over ${duration(points.length * t.speedStep)}`);
+}
+
 $('detail').addEventListener('click', (e) => {
   const op = e.target.dataset.op, t = state && state.torrents.find((x) => x.id === selectedId);
   if (!op || !t) return;
   const confirming = op === 'remove';
   if (op === 'toggle') send(e.target.textContent === 'Resume' ? 'resume' : 'pause', { id: t.id });
   else if (op === 'remove-keep' || op === 'remove-all') { send('remove', { id: t.id, files: op === 'remove-all' ? 1 : 0 }); select(null); return; }
+  else if (op === 'play') play(t);
+  else if (op === 'first') send('move', { id: t.id, place: 0 });
   else if (!op.startsWith('remove')) send(op, { id: t.id });
   $('d-confirm').hidden = !confirming;
   $('d-actions').hidden = confirming;
@@ -243,29 +343,54 @@ $('detail').addEventListener('click', (e) => {
 // ---- Settings ----
 
 const EASY = [
+  ['#', 'Downloads'],
   ['folder'],
+  ['reviewAdds', 'Let me choose files first', 'Shows what is inside before anything downloads, and warns about fakes.'],
+  ['autoSort', 'Sort finished downloads into folders', 'Videos, Music, Documents and so on, by what is inside.'],
   ['seedAfter', 'Keep sharing when a download finishes', 'Uploading is what makes other peers send to you faster.'],
+  ['notifyDone', 'Tell me when a download finishes'],
+  ['whenDone', 'When everything is done', 'Applies once, with a minute to change your mind.', { nothing: 'Do nothing', sleep: 'Sleep', shutdown: 'Shut down' }],
+  ['#', 'Speed'],
+  ['overdrive'],
+  ['gentle', 'Slow down so the PC stays usable', '', { off: 'Never', using: "While I'm using it", hours: 'At set hours' }],
+  ['gentleFrom', 'Slow down from', '', 'time', (s) => s.gentle === 'hours'],
+  ['gentleTo', 'Full speed again at', '', 'time', (s) => s.gentle === 'hours'],
+  ['gentleDownKb', 'Download speed while slowed, KB/s', '0 means no limit.', 'number', (s) => s.gentle !== 'off'],
+  ['gentleUpKb', 'Upload speed while slowed, KB/s', '0 means no limit.', 'number', (s) => s.gentle !== 'off'],
+  ['#', 'This PC'],
   ['keepAwake', 'Keep the PC awake while downloading'],
   ['closeToTray', 'Keep running when I close the window', 'ByteHole stays in the hidden icons by the clock. Right-click it there to quit.'],
   ['startup'],
   ['default'],
-  ['overdrive'],
+  ['#', 'Phone'],
+  ['phoneRemote'],
   ['wizard'],
 ];
 const ADVANCED = [
+  ['#', 'Queue and limits'],
+  ['activeDownloads', 'Downloads at once', 'The rest wait their turn. Drag them in the list to change the order. 0 runs everything.', 'number'],
   ['maxConnections', 'Connections at once', 'More peers means more sources. Weak routers may want 300 to 500.', 'number'],
   ['downLimitKb', 'Download limit, KB/s', '0 means no limit.', 'number'],
   ['upLimitKb', 'Upload limit, KB/s', '0 lets ByteHole manage it.', 'number'],
   ['guardUplink', 'Protect downloads from my own uploads', 'Trims uploads when they start to delay incoming data.'],
   ['seedRatioPercent', 'Stop sharing at this ratio, percent', '100 means you gave back as much as you took. 0 never stops.', 'number'],
+  ['#', 'Privacy and safety'],
+  ['vpnGuard', 'Only download through my VPN', 'Ties torrents to the VPN. If it drops, everything stops until it is back.'],
+  ['vpnName', 'VPN adapter name', 'Leave empty to find it automatically.', 'text', (s) => s.vpnGuard === 'true'],
+  ['defenderScan', 'Scan finished downloads with Defender', 'Off by default. Large downloads can take a while.'],
+  ['encryption', 'Encryption', 'Requiring it hides torrents from your provider but loses peers that cannot encrypt.', { allow: 'Allow both', require: 'Require', off: 'Off' }],
+  ['#', 'Add torrents by themselves'],
+  ['watchDir'],
+  ['clipboard', 'Catch magnet links I copy', 'Copy one anywhere and ByteHole picks it up.'],
+  ['#', 'Connection'],
   ['listenPort', 'Port for incoming peers', 'Forward this port in your router if automatic mapping fails.', 'number'],
   ['portMapping', 'Ask the router to open the port', 'UPnP and NAT-PMP.'],
-  ['encryption', 'Encryption', 'Requiring it hides torrents from your provider but loses peers that cannot encrypt.', { allow: 'Allow both', require: 'Require', off: 'Off' }],
   ['utp', 'uTP connections', 'TCP is faster. Automatic adds uTP only when peers are scarce.', { auto: 'Automatic', on: 'Always', off: 'Never' }],
   ['dht', 'DHT', 'Finds peers without a tracker.'],
   ['lsd', 'Local peer discovery', 'Finds peers on your own network.'],
   ['extraTrackers', 'Add public trackers to public torrents'],
-  ['sequential', 'Download in order', 'Lets you start watching early. Slightly slower overall.'],
+  ['#', 'Disk'],
+  ['sequential', 'Download everything in order', 'Slightly slower overall. You can also turn this on for one download with its Watch button.'],
   ['preallocate', 'Reserve disk space up front', 'Keeps files in one piece on hard drives. New downloads only.'],
   ['antivirusSkip', 'Overdrive: no antivirus scan while writing', 'Faster on quick lines. Windows still scans a file when you open it. Applies the next time Overdrive is turned on.'],
 ];
@@ -278,31 +403,31 @@ function field(title, hint) {
   row.querySelector('p').textContent = hint || '';
   return row;
 }
-function toggle(on, change) {
-  const button = document.createElement('button');
-  button.className = 'switch' + (on ? ' on' : '');
-  button.addEventListener('click', () => change(!button.classList.contains('on'), button));
-  return button;
-}
-function action(label, run) {
-  const button = document.createElement('button');
-  button.textContent = label;
-  button.addEventListener('click', run);
-  return button;
-}
 function set(key, value) {
   state.settings[key] = String(value);
   send('set', { key, value });
+  if (['gentle', 'vpnGuard', 'phoneRemote'].includes(key)) renderSettings(true);
   if (key === 'closeToTray') shell(value === true || value === 'true' ? 'tray-on' : 'tray-off');
 }
 
-function settingRow([key, title, hint, kind]) {
+function settingRow([key, title, hint, kind, when]) {
   const s = state.settings;
+  if (key === '#') return make('h3', '', title);
+  if (when && !when(s)) return null;
   let row;
   if (key === 'folder') {
     row = field('Save downloads to', s.downloadDir);
     row.querySelector('p').className = 'path';
     row.append(action('Change', () => send('folder')));
+  } else if (key === 'watchDir') {
+    row = field('Watch a folder', s.watchDir || 'Torrent files saved there start by themselves.');
+    if (s.watchDir) row.querySelector('p').className = 'path';
+    row.append(make('span', 'pair', '', action(s.watchDir ? 'Change' : 'Choose', () => send('folder', { for: 'watch' })),
+      ...(s.watchDir ? [toggle(s.watchFolder === 'true', (on, button) => { button.classList.toggle('on', on); set('watchFolder', on); })] : [])));
+  } else if (key === 'phoneRemote') {
+    row = field('Phone remote', 'Check progress and add torrents from your phone, on the same Wi-Fi.');
+    row.append(toggle(s.phoneRemote === 'true', (on) => set('phoneRemote', on)));
+    if (s.phoneRemote === 'true') return make('div', '', '', row, phoneCode());
   } else if (key === 'startup') {
     if (!window.bhShell) return null;
     row = field('Start with Windows', 'Opens quietly in the hidden icons and picks up where it left off.');
@@ -317,6 +442,11 @@ function settingRow([key, title, hint, kind]) {
   } else if (key === 'wizard') {
     row = field('Setup', 'Walk through the first-run choices again.');
     row.append(action('Run setup', () => { $('settings').hidden = true; openWizard(); }));
+  } else if (kind === 'time' || kind === 'text') {
+    row = field(title, hint);
+    const input = Object.assign(document.createElement('input'), { type: kind, value: s[key] });
+    input.addEventListener('change', () => { if (input.value || kind === 'text') set(key, input.value); });
+    row.append(input);
   } else if (kind === 'number') {
     row = field(title, hint);
     const input = Object.assign(document.createElement('input'), { type: 'number', value: s[key] });
@@ -335,13 +465,29 @@ function settingRow([key, title, hint, kind]) {
   return row;
 }
 
+function phoneCode() {
+  if (!state.phone) return make('p', 'phone faint', 'Getting the address ready. This PC needs to be on your home network.');
+  const code = qrcode(0, 'M');
+  code.addData(state.phone);
+  code.make();
+  const picture = make('img', 'qr');
+  picture.alt = 'Code to scan with your phone';
+  picture.src = code.createDataURL(5, 3);
+  return make('div', 'phone', '', picture, make('div', '', '',
+    make('p', '', 'Scan this with your phone camera.'),
+    make('p', 'faint', 'If the page does not open, turn on Overdrive so Windows lets your phone in. Anyone with this code can add and pause downloads.'),
+    action('Make a new code', async () => { await send('phone-new'); setTimeout(() => renderSettings(true), 700); })));
+}
+
 /** Rebuilds the page when asked to; between polls it only refreshes what can change behind the user's back. */
 function renderSettings(rebuild) {
   const body = $('settings-body');
-  const key = settingsTab + state.settings.downloadDir + state.overdrive.on + shellStatus.default + shellStatus.startup;
-  if (!rebuild && body.dataset.key === key) return;
+  const key = settingsTab + state.settings.downloadDir + state.overdrive.on + shellStatus.default + shellStatus.startup + state.settings.watchDir + state.phone + state.settings.whenDone;
+  if (!rebuild && (body.dataset.key === key || body.contains(document.activeElement) && document.activeElement.matches('input'))) return;
+  const scrolled = body.scrollTop;
   body.dataset.key = key;
   body.replaceChildren(...(settingsTab === 'easy' ? EASY : ADVANCED).map(settingRow).filter(Boolean));
+  body.scrollTop = scrolled;
   document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === settingsTab));
 }
 
@@ -359,7 +505,7 @@ document.querySelector('.tabs').addEventListener('click', (e) => {
 
 const wizard = { default: true, startup: true, tray: true, overdrive: false };
 const STEPS = [
-  () => ['<div class="orb"></div>', '<h1>Welcome to ByteHole</h1>', '<p class="lead">Every download is a star or a planet. The hole eats it at the fastest speed your line and the swarm allow. Four quick choices and you are in.</p>'],
+  () => ['<div class="orb"></div>', '<h1>Welcome to ByteHole</h1>', '<p class="lead">Every download is a planet. The hole eats it at the fastest speed your line and the swarm allow. Four quick choices and you are in.</p>'],
   () => ['<h1>Where should downloads land?</h1>', '<p class="lead">Pick a drive with room to spare. An SSD keeps up with fast lines.</p>',
     choice('Download folder', state.settings.downloadDir, action('Change', () => send('folder')), 'path')],
   () => ['<h1>Make ByteHole your torrent app</h1>', '<p class="lead">Double-click a torrent file or click a magnet link anywhere, and it lands here.</p>',
@@ -423,29 +569,27 @@ function addMagnets(textValue) {
   if (links.length) send('magnet', {}, links.join('\n'));
   return links.length > 0;
 }
-function openMagnet() {
-  $('magnet').hidden = false;
-  const input = $('magnet-input');
-  input.value = '';
-  input.focus();
-}
-$('magnet').addEventListener('submit', (e) => {
+$('omni').addEventListener('submit', (e) => {
   e.preventDefault();
-  if (addMagnets($('magnet-input').value)) $('magnet').hidden = true;
-  else toast('That is not a magnet link.');
+  const value = $('omni-input').value.trim();
+  if (!value) return discover.open('results');
+  if (addMagnets(value)) { $('omni-input').value = ''; $('omni-input').blur(); }
+  else discover.search(value);
 });
+$('omni-input').addEventListener('focus', () => { if (discover.hasResults()) discover.open('results'); });
 $('file').addEventListener('change', (e) => { addFiles(e.target.files); e.target.value = ''; });
 document.addEventListener('paste', (e) => {
   if (e.target.matches?.('input')) return;
-  if (!addMagnets(e.clipboardData.getData('text'))) toast('Copy a magnet link first, then paste it here.');
+  if (!addMagnets(e.clipboardData.getData('text'))) toast('Copy a magnet link first, then paste it here. To search, use the box at the top.');
 });
 let dragDepth = 0;
-addEventListener('dragenter', (e) => { e.preventDefault(); if (++dragDepth === 1) document.body.classList.add('dropping'); });
+addEventListener('dragenter', (e) => { e.preventDefault(); if (++dragDepth === 1 && !dragged) document.body.classList.add('dropping'); });
 addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dropping'); } });
 addEventListener('dragover', (e) => e.preventDefault());
 addEventListener('drop', (e) => {
   e.preventDefault();
   dragDepth = 0;
+  if (dragged) return;
   document.body.classList.remove('dropping');
   if (e.dataTransfer.files.length) addFiles(e.dataTransfer.files);
   else addMagnets(e.dataTransfer.getData('text'));
@@ -453,9 +597,38 @@ addEventListener('drop', (e) => {
 
 // ---- Dock, panels and keys ----
 
+/** The small floating window: just the hole and the speed. */
+function setMini(on) {
+  document.body.classList.toggle('mini', on);
+  scene.setMini(on);
+  shell(on ? 'mini-on' : 'mini-off');
+}
+$('mini-back').addEventListener('click', () => setMini(false));
+$('space').addEventListener('pointerdown', (e) => { if (document.body.classList.contains('mini') && e.button === 0) shell('drag'); });
+
+/** The menu on a right-click, for a planet or a row in the list. */
+function openMenu(id, x, y) {
+  const t = state.torrents.find((item) => item.id === id), menu = $('menu');
+  if (!t) return;
+  const items = t.phase === 'review' ? [['Choose files', () => review.open(id)]] : [
+    [isStopped(t) ? 'Resume' : 'Pause', () => send(isStopped(t) ? 'resume' : 'pause', { id })],
+    t.plays && [t.ready >= PLAY_FROM ? 'Play' : 'Watch while downloading', () => play(t)],
+    t.progress < 1 && ['Go first', () => send('move', { id, place: 0 })],
+    ['Open folder', () => send('open', { id })],
+    t.progress < 1 && ['Find more peers', () => send('hunt', { id })],
+    ['Details', () => select(id)],
+  ];
+  items.push(['Remove…', () => { select(id); $('d-confirm').hidden = false; $('d-actions').hidden = true; }, 'danger']);
+  menu.replaceChildren(...items.filter(Boolean).map(([label, run, style]) => action(label, run, style)));
+  menu.hidden = false;
+  menu.style.left = Math.min(x, innerWidth - menu.offsetWidth - 8) + 'px';
+  menu.style.top = Math.min(y, innerHeight - menu.offsetHeight - 8) + 'px';
+}
+
 const ACTIONS = {
   add: () => $('file').click(),
-  magnet: openMagnet,
+  feeds: () => discover.toggle('feeds'),
+  mini: () => setMini(true),
   list: () => { $('list').hidden = !$('list').hidden; layout(); },
   overdrive: () => send('overdrive'),
   settings: openSettings,
@@ -472,31 +645,38 @@ $('dock').addEventListener('pointerover', (e) => {
 });
 $('dock').addEventListener('pointerout', () => { $('tip').style.opacity = 0; });
 $('link').addEventListener('click', () => { $('link-card').hidden = !$('link-card').hidden; });
+$('port-test').addEventListener('click', () => send('portcheck'));
 $('line-test').addEventListener('click', () => send('linetest'));
-scene.onPick((id) => select(id === selectedId ? null : id));
+scene.onPick((id) => { if (!document.body.classList.contains('mini')) id === selectedId ? select(null) : id ? pick(id) : select(null); });
 document.addEventListener('click', (e) => {
   const close = e.target.closest('[data-close]');
   if (close) {
     const panel = close.closest('aside, section');
+    if (panel.id === 'review') review.later();
     if (panel.id === 'detail') select(null);
     else panel.hidden = true;
     layout();
   }
   if (e.target.classList.contains('veil') && e.target.id === 'settings') e.target.hidden = true;
-  if (!e.target.closest('#magnet, [data-act=magnet]')) $('magnet').hidden = true;
+  $('menu').hidden = true;
+  if (!e.target.closest('#discover, #omni, [data-act=feeds]') && e.target.isConnected) discover.close();
   if (!e.target.closest('#link-card, #link')) $('link-card').hidden = true;
 });
 addEventListener('keydown', (e) => {
   const typing = e.target.matches?.('input, select') && e.target.offsetParent !== null;   // a field in a closed panel does not count
   const current = state && state.torrents.find((t) => t.id === selectedId);
   if (e.key === 'Escape') {
-    if (!$('magnet').hidden) $('magnet').hidden = true;
+    if (document.body.classList.contains('mini')) setMini(false);
+    else if (!$('menu').hidden) $('menu').hidden = true;
+    else if (!$('review').hidden) review.later();
+    else if (!$('discover').hidden) { discover.close(); $('omni-input').blur(); }
     else if (!$('settings').hidden) $('settings').hidden = true;
     else if (!$('link-card').hidden) $('link-card').hidden = true;
     else if (selectedId) select(null);
     else { $('list').hidden = true; layout(); }
   } else if (e.ctrlKey && e.key.toLowerCase() === 'o') { e.preventDefault(); ACTIONS.add(); }
-  else if (typing || !$('wizard').hidden) return;
+  else if (typing || !$('wizard').hidden || !$('review').hidden) return;
+  else if (e.key === '/' || e.ctrlKey && e.key.toLowerCase() === 'f') { e.preventDefault(); $('omni-input').focus(); }
   else if (e.key === ' ' && current) { e.preventDefault(); send(current.phase === 'paused' || current.phase === 'done' ? 'resume' : 'pause', { id: current.id }); }
   else if (e.key === 'Delete' && current) { $('d-confirm').hidden = false; $('d-actions').hidden = true; }
   else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && state?.torrents.length) {
@@ -504,7 +684,14 @@ addEventListener('keydown', (e) => {
     select(state.torrents[(i + (e.key === 'ArrowDown' ? 1 : n - 1) + (i < 0 && e.key === 'ArrowUp' ? 1 : 0)) % n].id);
   }
 });
-addEventListener('contextmenu', (e) => { if (!e.target.matches?.('input')) e.preventDefault(); });
+addEventListener('contextmenu', (e) => {
+  if (e.target.matches?.('input')) return;
+  e.preventDefault();
+  $('menu').hidden = true;
+  if (document.body.classList.contains('mini')) return;
+  const id = e.target.id === 'space' ? scene.at(e.offsetX, e.offsetY) : e.target.closest?.('.item')?.dataset.id;
+  if (id) openMenu(id, e.clientX, e.clientY);
+});
 
 refresh();
 setInterval(refresh, demo ? 1000 : 500);

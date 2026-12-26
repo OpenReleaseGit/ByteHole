@@ -45,9 +45,10 @@ public final class Main {
         Windows.raisePriority();
         Config config = new Config(home.config());
         try (TorrentEngine engine = new TorrentEngine(home, config);
-             Server server = new Server(engine, config, home)) {
-            for (String arg : args) add(arg, engine, server);
-            Thread housekeeping = new Thread(() -> keepHouse(home, config, engine, server), "housekeeping");
+             Autopilot autopilot = new Autopilot(home, config, engine);
+             Server server = new Server(engine, config, home, autopilot)) {
+            for (String arg : args) add(arg, engine, autopilot);
+            Thread housekeeping = new Thread(() -> keepHouse(home, config, engine, autopilot, server), "housekeeping");
             housekeeping.setDaemon(true);
             housekeeping.start();
             System.out.println("BYTEHOLE_URL " + server.url());
@@ -57,16 +58,16 @@ public final class Main {
     }
 
     /** Adds a magnet link or the path of a torrent file. */
-    private static void add(String item, Downloads downloads, Server server) {
+    private static void add(String item, Downloads downloads, Autopilot autopilot) {
         String text = item.strip();
         if (text.startsWith("--") || text.isEmpty()) return;
-        if (text.regionMatches(true, 0, "magnet:", 0, 7)) downloads.addMagnet(text);
-        else if (text.toLowerCase(Locale.ROOT).endsWith(".torrent")) downloads.addFile(Path.of(text));
-        else server.say("That is not a torrent file or a magnet link.");
+        if (text.regionMatches(true, 0, "magnet:", 0, 7)) downloads.addMagnet(text, true);
+        else if (text.toLowerCase(Locale.ROOT).endsWith(".torrent")) downloads.addFile(Path.of(text), true);
+        else autopilot.say("That is not a torrent file or a magnet link.");
     }
 
     /** Picks up torrents from later launches, and holds the PC awake while something downloads. */
-    private static void keepHouse(Home home, Config config, Downloads downloads, Server server) {
+    private static void keepHouse(Home home, Config config, Downloads downloads, Autopilot autopilot, Server server) {
         boolean awake = false;
         try {
             while (true) {
@@ -77,12 +78,13 @@ public final class Main {
                     for (Path note : notes) {
                         List<String> items = Files.readAllLines(note);
                         Files.delete(note);
-                        items.forEach(item -> add(item, downloads, server));
+                        items.forEach(item -> add(item, downloads, autopilot));
                         server.arrived();
                     }
                 } catch (IOException e) {
                     Log.error("Could not read inbox", e);
                 }
+                autopilot.tick();
                 Thread.sleep(500);
             }
         } catch (InterruptedException e) {

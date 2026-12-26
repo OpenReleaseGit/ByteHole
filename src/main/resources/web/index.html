@@ -14,31 +14,42 @@
   <span>BYTEHOLE</span>
 </header>
 
+<form id="omni" class="glass">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+  <input id="omni-input" placeholder="Search for something, or paste a magnet link" aria-label="Search or paste a magnet link" spellcheck="false" autocomplete="off">
+  <button>Go</button>
+</form>
+<div id="banner" class="glass" hidden><span id="banner-text"></span><button id="banner-act" class="primary"></button></div>
+<section id="discover" class="glass" hidden></section>
+
 <button id="link" class="chip" aria-expanded="false"><i class="dot"></i><span id="link-label">Connection</span></button>
 <section id="link-card" class="glass card" hidden>
   <h3 id="link-title"></h3>
   <p id="link-adapter" class="faint"></p>
   <ul id="link-tips"></ul>
   <div class="row"><span id="line-result" class="faint"></span><button id="line-test" class="ghost">Test my line</button></div>
-  <p id="port-status" class="faint"></p>
+  <div class="row"><span id="port-status" class="faint"></span><button id="port-test" class="ghost">Test my port</button></div>
 </section>
 
 <section id="readout">
-  <p id="hint">Drop a torrent here, or paste a magnet link</p>
+  <p id="hint">Drop a torrent here, or search for something above</p>
   <p id="speed-detail"></p>
 </section>
 
 <nav id="dock" class="glass">
-  <button data-act="add" data-tip="Add torrent file  ·  Ctrl+O"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
-  <button data-act="magnet" data-tip="Paste magnet link  ·  Ctrl+V"><svg viewBox="0 0 24 24"><path d="M6 4v8a6 6 0 0 0 12 0V4M6 8h4M14 8h4M10 4v8a2 2 0 0 0 4 0V4"/></svg></button>
-  <button data-act="list" data-tip="Everything in orbit"><svg viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg></button>
+  <button data-act="add" data-tip="Open a torrent file  ·  Ctrl+O"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>Add file</span></button>
+  <button data-act="list" data-tip="Everything in orbit, in queue order"><svg viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg><span>Downloads</span></button>
+  <button data-act="feeds" data-tip="Follow a feed and grab new releases by themselves"><svg viewBox="0 0 24 24"><path d="M5 11a8 8 0 0 1 8 8M5 5a14 14 0 0 1 14 14"/><circle cx="6" cy="18" r="1.2"/></svg><span>Feeds</span></button>
+  <button data-act="mini" data-tip="Shrink to a small floating window"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4z"/><path d="M13 12h5v5h-5z"/></svg><span>Mini</span></button>
   <i></i>
-  <button data-act="overdrive" data-tip="Overdrive: tune Windows for speed"><svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></button>
-  <button data-act="settings" data-tip="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></button>
+  <button data-act="overdrive" data-tip="Overdrive: tune Windows for speed"><svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg><span>Overdrive</span></button>
+  <button data-act="settings" data-tip="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg><span>Settings</span></button>
 </nav>
+<button id="mini-back" title="Back to the full window">⤢</button>
+<div id="menu" class="glass" hidden></div>
 
 <aside id="list" class="glass drawer left" hidden>
-  <header><h2>In orbit</h2><button class="x" data-close>×</button></header>
+  <header><h2>In orbit</h2><button id="pause-all" class="ghost"></button><button class="x" data-close>×</button></header>
   <div id="list-rows"></div>
 </aside>
 
@@ -49,9 +60,13 @@
   <p class="row"><b id="d-percent"></b><span id="d-size" class="faint"></span></p>
   <dl id="d-stats"></dl>
   <div id="d-verdict"><i class="dot"></i><div><b id="d-headline"></b><p id="d-why" class="faint"></p></div></div>
+  <p id="d-warning" class="warning" hidden></p>
+  <div id="d-speeds-box" hidden><canvas id="d-speeds"></canvas><p id="d-speeds-text" class="faint"></p></div>
   <div id="d-actions">
+    <button data-op="play" id="d-play" class="primary"></button>
     <button data-op="toggle" id="d-toggle"></button>
     <button data-op="open">Open folder</button>
+    <button data-op="first" id="d-first">Go first</button>
     <button data-op="hunt">Find peers</button>
     <button data-op="recheck">Recheck</button>
     <button data-op="remove" class="danger">Remove</button>
@@ -66,10 +81,16 @@
   <div id="d-files"></div>
 </aside>
 
-<form id="magnet" class="glass pop" hidden>
-  <input id="magnet-input" placeholder="magnet:?xt=urn:btih:…" spellcheck="false" autocomplete="off">
-  <button>Feed it</button>
-</form>
+<section id="review" class="veil" hidden>
+  <div class="glass sheet">
+    <header><h2 id="r-name"></h2><button class="x" data-close title="Decide later">×</button></header>
+    <p id="r-warning" class="warning" hidden></p>
+    <div id="r-tools" class="row"><label class="file-all"><input type="checkbox" id="r-all"> <span id="r-count"></span></label><span id="r-space" class="faint"></span></div>
+    <div id="r-files"></div>
+    <label id="r-watch-row" class="row"><span>Watch while it downloads</span><input type="checkbox" id="r-watch"></label>
+    <footer><button id="r-cancel" class="ghost">Cancel</button><button id="r-go" class="primary"></button></footer>
+  </div>
+</section>
 
 <section id="settings" class="veil" hidden>
   <div class="glass sheet">

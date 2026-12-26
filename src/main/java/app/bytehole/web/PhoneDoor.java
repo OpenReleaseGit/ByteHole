@@ -1,0 +1,80 @@
+package app.bytehole.web;
+
+import app.bytehole.core.Config;
+import app.bytehole.core.Log;
+import app.bytehole.net.Vpn;
+import com.sun.net.httpserver.HttpHandler;
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.security.SecureRandom;
+import java.util.HexFormat;
+import java.util.concurrent.Executors;
+
+/**
+ * The second way in, for a phone on the same network. It is closed unless the user opens it, has its own key, and
+ * offers only a small page. Making a new key locks out every phone paired before.
+ */
+final class PhoneDoor {
+    private static final int DEFAULT_PORT = 41088;
+
+    private final Config config;
+    private final HttpHandler handler;
+    private HttpServer http;
+
+    PhoneDoor(Config config, HttpHandler handler) {
+        this.config = config;
+        this.handler = handler;
+    }
+
+    /** Opens or closes the door. Returns what went wrong, or null. */
+    synchronized String open(boolean on) {
+        if (on == (http != null)) return null;
+        if (!on) {
+            http.stop(0);
+            http = null;
+            return null;
+        }
+        try {
+            http = listen(config.number("phonePort", DEFAULT_PORT));
+        } catch (IOException e) {
+            try {
+                http = listen(0);           // that port is taken, any other will do
+            } catch (IOException again) {
+                Log.error("Phone remote could not start", again);
+                return "The phone remote could not start: " + again.getMessage();
+            }
+        }
+        config.set("phonePort", Integer.toString(http.getAddress().getPort()));
+        return null;
+    }
+
+    private HttpServer listen(int port) throws IOException {
+        HttpServer server = HttpServer.create(new InetSocketAddress(port), 16);
+        server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
+        server.createContext("/", handler);
+        server.start();
+        return server;
+    }
+
+    synchronized boolean isOpen() { return http != null; }
+
+    synchronized String key() {
+        String saved = config.text("phoneKey", "");
+        return saved.isEmpty() ? newKey() : saved;
+    }
+
+    synchronized String newKey() {
+        byte[] random = new byte[16];
+        new SecureRandom().nextBytes(random);
+        String key = HexFormat.of().formatHex(random);
+        config.set("phoneKey", key);
+        return key;
+    }
+
+    /** What the phone opens, or null while the door is closed or this PC is on no network. */
+    synchronized String address(String adapter) {
+        String host = http == null ? null : Vpn.homeAddress(adapter);
+        return host == null ? null : "http://" + host + ":" + http.getAddress().getPort() + "/?k=" + key();
+    }
+}

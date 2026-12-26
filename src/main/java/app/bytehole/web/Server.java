@@ -1,5 +1,6 @@
 package app.bytehole.web;
 
+import app.bytehole.Autopilot;
 import app.bytehole.core.Config;
 import app.bytehole.core.Home;
 import app.bytehole.core.Json;
@@ -9,9 +10,12 @@ import app.bytehole.engine.Downloads;
 import app.bytehole.engine.SessionView;
 import app.bytehole.engine.TorrentView;
 import app.bytehole.net.Advice;
+import app.bytehole.net.Feeds;
 import app.bytehole.net.LineTest;
 import app.bytehole.net.Link;
 import app.bytehole.net.LinkWatch;
+import app.bytehole.net.PortCheck;
+import app.bytehole.net.Search;
 import app.bytehole.win.Overdrive;
 import app.bytehole.win.Windows;
 import com.sun.net.httpserver.HttpExchange;
@@ -28,8 +32,7 @@ import java.security.SecureRandom;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.Map;
-import java.util.Queue;
-import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.Set;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -40,6 +43,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public final class Server implements AutoCloseable {
     private static final int MAX_UPLOAD = 32 << 20, PEERS_SHOWN = 14;
+    private static final Set<String> PHONE_COMMANDS = Set.of("magnet", "torrent", "pause", "resume", "move");
     private static final Map<String, String> TYPES = Map.of("html", "text/html; charset=utf-8", "js", "text/javascript; charset=utf-8",
             "css", "text/css; charset=utf-8", "ttf", "font/ttf", "svg", "image/svg+xml", "png", "image/png", "glsl", "text/plain; charset=utf-8");
 
@@ -50,12 +54,18 @@ public final class Server implements AutoCloseable {
     private final LineTest lineTest = new LineTest();
     private final HttpServer http;
     private final String key;
-    private final Queue<String> notices = new ConcurrentLinkedQueue<>();
+    private final Autopilot autopilot;
+    private final Search search;
+    private final PortCheck portCheck = new PortCheck();
+    private final PhoneDoor phone;
     private final AtomicInteger arrivals = new AtomicInteger();
 
-    public Server(Downloads downloads, Config config, Home home) throws IOException {
+    public Server(Downloads downloads, Config config, Home home, Autopilot autopilot) throws IOException {
         this.downloads = downloads;
         this.config = config;
+        this.autopilot = autopilot;
+        this.search = new Search(config);
+        this.phone = new PhoneDoor(config, this::handlePhone);
         this.overdrive = new Overdrive(home.data());
         this.linkWatch = new LinkWatch(home.data());
         lineTest.restore(config.number("lineMbps", 0));
@@ -66,18 +76,25 @@ public final class Server implements AutoCloseable {
         http.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
         http.createContext("/", this::handle);
         http.start();
+        if (Settings.on(config, "phoneRemote")) openPhone();
     }
 
     /** The address the app's window opens. */
     public String url() { return "http://127.0.0.1:" + http.getAddress().getPort() + "/?k=" + key; }
 
-    public void say(String notice) { notices.add(notice); }
-
     /** Tells the window that torrents arrived from outside it, such as a double-clicked file. */
     public void arrived() { arrivals.incrementAndGet(); }
 
     @Override
-    public void close() { http.stop(0); }
+    public void close() {
+        phone.open(false);
+        http.stop(0);
+    }
+
+    private void openPhone() {
+        String problem = phone.open(Settings.on(config, "phoneRemote"));
+        if (problem != null) autopilot.say(problem);
+    }
 
     private void handle(HttpExchange exchange) throws IOException {
         try (exchange) {
@@ -91,7 +108,7 @@ public final class Server implements AutoCloseable {
             }
             if (path.equals("/") && key.equals(query.get("k"))) {
                 exchange.getResponseHeaders().add("Set-Cookie", "bytehole=" + key + "; Path=/; HttpOnly; SameSite=Strict");
-            } else if (!hasKey(exchange)) {
+            } else if (!hasKey(exchange, key)) {
                 send(exchange, 403, "text/plain", "Open ByteHole from its own window.");
                 return;
             }
@@ -99,6 +116,10 @@ public final class Server implements AutoCloseable {
                 serveFile(exchange, path.equals("/") ? "/index.html" : path);
             } else if (path.equals("/api/state") && exchange.getRequestMethod().equals("GET")) {
                 send(exchange, 200, "application/json", state());
+            } else if (path.equals("/api/search") && exchange.getRequestMethod().equals("GET")) {
+                send(exchange, 200, "application/json", searchState());
+            } else if (path.equals("/api/feeds") && exchange.getRequestMethod().equals("GET")) {
+                send(exchange, 200, "application/json", feedState());
             } else if (exchange.getRequestMethod().equals("POST") && "1".equals(exchange.getRequestHeaders().getFirst("X-ByteHole"))) {
                 byte[] body = exchange.getRequestBody().readNBytes(MAX_UPLOAD + 1);
                 if (body.length > MAX_UPLOAD) send(exchange, 413, "text/plain", "Too large");
@@ -111,7 +132,32 @@ public final class Server implements AutoCloseable {
         }
     }
 
-    private boolean hasKey(HttpExchange exchange) {
+    /** Requests from a paired phone: one page, a short state, and the few commands a remote needs. */
+    private void handlePhone(HttpExchange exchange) throws IOException {
+        try (exchange) {
+            String path = exchange.getRequestURI().getPath(), phoneKey = phone.key();
+            Map<String, String> query = parse(exchange.getRequestURI().getRawQuery());
+            if (path.equals("/") && phoneKey.equals(query.get("k"))) {
+                exchange.getResponseHeaders().add("Set-Cookie", "bytehole=" + phoneKey + "; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000");
+            } else if (!hasKey(exchange, phoneKey)) {
+                send(exchange, 403, "text/plain", "Scan the code in ByteHole on your PC to use this page.");
+                return;
+            }
+            boolean post = exchange.getRequestMethod().equals("POST") && "1".equals(exchange.getRequestHeaders().getFirst("X-ByteHole"));
+            if (path.equals("/")) serveFile(exchange, "/phone.html");
+            else if (path.startsWith("/fonts/")) serveFile(exchange, path);
+            else if (path.equals("/api/state")) send(exchange, 200, "application/json", phoneState());
+            else if (post && path.startsWith("/api/") && PHONE_COMMANDS.contains(path.substring(5))) {
+                byte[] body = exchange.getRequestBody().readNBytes(MAX_UPLOAD + 1);
+                query.put("ask", "0");
+                send(exchange, body.length <= MAX_UPLOAD && command(path.substring(5), query, body) ? 200 : 400, "text/plain", "");
+            } else send(exchange, 404, "text/plain", "Not found");
+        } catch (RuntimeException e) {
+            Log.error("Phone request failed", e);
+        }
+    }
+
+    private static boolean hasKey(HttpExchange exchange, String key) {
         for (String header : exchange.getRequestHeaders().getOrDefault("Cookie", java.util.List.of())) {
             for (String cookie : header.split(";")) if (cookie.strip().equals("bytehole=" + key)) return true;
         }
@@ -154,10 +200,11 @@ public final class Server implements AutoCloseable {
 
     private boolean command(String name, Map<String, String> q, byte[] body) {
         String id = q.get("id");
+        boolean ask = !"0".equals(q.get("ask"));
         switch (name) {
             case "magnet" -> new String(body, StandardCharsets.UTF_8).lines().map(String::strip)
-                    .filter(line -> line.regionMatches(true, 0, "magnet:", 0, 7)).limit(50).forEach(downloads::addMagnet);
-            case "torrent" -> downloads.addBytes(body, q.getOrDefault("name", "That file"));
+                    .filter(line -> line.regionMatches(true, 0, "magnet:", 0, 7)).limit(50).forEach(link -> downloads.addMagnet(link, ask));
+            case "torrent" -> downloads.addBytes(body, q.getOrDefault("name", "That file"), ask);
             case "pause" -> downloads.pause(id);
             case "resume" -> downloads.resume(id);
             case "recheck" -> downloads.recheck(id);
@@ -166,23 +213,52 @@ public final class Server implements AutoCloseable {
             case "remove" -> downloads.remove(id, "1".equals(q.get("files")));
             case "want" -> downloads.setFileWanted(id, Integer.parseInt(q.get("index")), "1".equals(q.get("on")));
             case "open" -> downloads.view().torrents().stream().filter(t -> t.id().equals(id)).findFirst().ifPresent(t -> open(t.saveDir()));
+            case "accept" -> downloads.accept(id, new String(body, StandardCharsets.UTF_8).strip().equals("all") ? null
+                    : new String(body, StandardCharsets.UTF_8).lines().map(Integer::valueOf).collect(java.util.stream.Collectors.toSet()), "1".equals(q.get("watch")));
+            case "watch" -> downloads.watch(id, "1".equals(q.get("on")));
+            case "move" -> downloads.move(id, Integer.parseInt(q.get("place")));
+            case "play" -> downloads.view().torrents().stream().filter(t -> t.id().equals(id) && t.extra().playable() != null).findFirst()
+                    .ifPresent(t -> open(t.extra().playable()));
+            case "search" -> {
+                if (q.getOrDefault("q", "").isBlank()) return false;
+                search.start(q.get("q"));
+            }
+            case "grab" -> {
+                Search.Status s = search.status();
+                int index = Integer.parseInt(q.get("n"));
+                if (s.id() != Integer.parseInt(q.get("search")) || index < 0 || index >= s.results().size()) return false;
+                Search.Result picked = s.results().get(index);
+                autopilot.bring(picked.link(), picked.title(), true);
+            }
+            case "source-add" -> tell(search.add(q.getOrDefault("kind", ""), q.getOrDefault("url", ""), new String(body, StandardCharsets.UTF_8)), "Search source added.");
+            case "source-remove" -> search.remove(Integer.parseInt(q.get("n")));
+            case "feed-add" -> tell(autopilot.feeds().add(q.getOrDefault("url", ""), q.getOrDefault("words", "")), "Feed added.");
+            case "feed-remove" -> autopilot.feeds().remove(Integer.parseInt(q.get("n")));
+            case "feed-grab" -> autopilot.feeds().latest(q.getOrDefault("url", "")).stream().filter(i -> i.id().equals(q.get("item"))).findFirst()
+                    .ifPresent(i -> autopilot.bring(i.link(), i.title(), true));
+            case "portcheck" -> portCheck.start(downloads.view().port());
+            case "stay-on" -> autopilot.shutdown().cancel();
+            case "phone-new" -> phone.newKey();
             case "set" -> {
                 if (!Settings.set(config, q.get("key"), q.get("value"))) return false;
                 downloads.settingsChanged();
+                if (q.get("key").equals("phoneRemote")) openPhone();
             }
             case "folder" -> {
                 if (q.containsKey("path")) setFolder(q.get("path"));
-                else Thread.ofVirtual().start(this::browse);
+                else Thread.ofVirtual().start(() -> browse("watch".equals(q.get("for"))));
             }
-            case "overdrive" -> overdrive.run(!overdrive.isApplied(), Settings.on(config, "antivirusSkip"), notices::add);
+            case "overdrive" -> overdrive.run(!overdrive.isApplied(), Settings.on(config, "antivirusSkip"), autopilot::say);
             case "linetest" -> lineTest.start(mbps -> {
                 if (mbps > 0) config.set("lineMbps", Long.toString(Math.round(mbps)));
-                else notices.add("The speed test server did not answer. Try again in a minute.");
+                else autopilot.say("The speed test server did not answer. Try again in a minute.");
             });
             default -> { return false; }
         }
         return true;
     }
+
+    private void tell(String problem, String success) { autopilot.say(problem == null ? success : problem); }
 
     private void setFolder(String path) {
         try {
@@ -191,31 +267,35 @@ public final class Server implements AutoCloseable {
             Files.createDirectories(dir);
             config.downloadDir(dir);
         } catch (IOException | RuntimeException e) {
-            notices.add("That folder cannot be used: " + e.getMessage());
+            autopilot.say("That folder cannot be used: " + e.getMessage());
         }
     }
 
     /** Shows the Windows folder picker. */
-    private void browse() {
+    private void browse(boolean watched) {
         if (!Windows.PRESENT) {
-            notices.add("The folder picker needs Windows.");
+            autopilot.say("The folder picker needs Windows.");
             return;
         }
         String script = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms;"
-                + "$d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = 'Save downloads to';"
+                + "$d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = $env:BYTEHOLE_TITLE;"
                 + "$d.SelectedPath = $env:BYTEHOLE_FOLDER; $top = New-Object System.Windows.Forms.Form -Property @{TopMost = $true};"
                 + "if ($d.ShowDialog($top) -eq 'OK') { $d.SelectedPath }";
         try {
             ProcessBuilder builder = new ProcessBuilder("powershell.exe", "-NoProfile", "-STA", "-Command", script).redirectErrorStream(true);
-            builder.environment().put("BYTEHOLE_FOLDER", config.downloadDir().toString());
+            builder.environment().put("BYTEHOLE_FOLDER", watched ? Settings.get(config, "watchDir") : config.downloadDir().toString());
+            builder.environment().put("BYTEHOLE_TITLE", watched ? "Watch this folder for torrent files" : "Save downloads to");
             Process process = builder.start();
             process.getOutputStream().close();
             String picked = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).strip();
             process.waitFor(1, TimeUnit.SECONDS);
-            if (!picked.isEmpty() && Files.isDirectory(Path.of(picked))) config.downloadDir(Path.of(picked));
+            if (!picked.isEmpty() && Files.isDirectory(Path.of(picked))) {
+                if (!watched) config.downloadDir(Path.of(picked));
+                else if (Settings.set(config, "watchDir", picked)) Settings.set(config, "watchFolder", "true");
+            }
         } catch (IOException | RuntimeException e) {
             Log.error("Folder picker failed", e);
-            notices.add("The folder picker could not open.");
+            autopilot.say("The folder picker could not open.");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
@@ -226,7 +306,7 @@ public final class Server implements AutoCloseable {
             new ProcessBuilder(Windows.PRESENT ? "explorer.exe" : "xdg-open", folder).start();
         } catch (IOException e) {
             Log.error("Could not open " + folder, e);
-            notices.add("Could not open " + folder);
+            autopilot.say("Could not open " + folder);
         }
     }
 
@@ -241,7 +321,8 @@ public final class Server implements AutoCloseable {
                 .put("live", s.liveRate()).put("true", s.trueRate()).put("up", s.uploadRate())
                 .put("connected", s.connected()).put("dht", s.dhtNodes())
                 .put("reachable", s.reachable()).put("portMapped", s.portMapped()).put("port", s.port())
-                .put("uploadCap", s.uploadCap()).put("peak", s.linePeak());
+                .put("uploadCap", s.uploadCap()).put("peak", s.linePeak())
+                .put("free", s.freeBytes()).put("gentle", s.gentle()).put("guarded", s.guarded());
         j.key("history").array();
         for (float sample : s.history()) j.value(Math.round(sample));
         j.endArray().endObject();
@@ -252,10 +333,17 @@ public final class Server implements AutoCloseable {
 
         j.key("notices").array();
         for (String n; (n = downloads.pollNotice()) != null; ) j.value(n);
-        for (String n; (n = notices.poll()) != null; ) j.value(n);
+        for (String n; (n = autopilot.pollNotice()) != null; ) j.value(n);
         j.endArray();
+        j.key("alerts").array();
+        for (String a; (a = autopilot.pollAlert()) != null; ) j.value(a);
+        j.endArray();
+        j.key("ending").object().put("action", autopilot.shutdown().action())
+                .put("seconds", autopilot.shutdown().secondsLeft(System.currentTimeMillis())).endObject();
 
         Link link = linkWatch.link();
+        downloads.network(link, lineTest.mbps());
+        j.put("portCheck", portCheck.state().name().toLowerCase()).put("phone", phone.address(link.adapter()));
         Advice advice = Advice.of(link, lineTest.mbps(), s.liveRate());
         j.key("link").object().put("kind", link.kind().name().toLowerCase()).put("level", advice.level().name().toLowerCase())
                 .put("label", advice.label()).put("adapter", link.adapter()).put("mbps", link.mbps())
@@ -291,7 +379,48 @@ public final class Server implements AutoCloseable {
         j.endArray();
         j.key("files").array();
         t.files().forEach(f -> j.object().put("index", f.index()).put("name", f.name()).put("size", f.size())
-                .put("done", f.done()).put("wanted", f.wanted()).endObject());
+                .put("done", f.done()).put("wanted", f.wanted()).put("suspect", f.suspect()).endObject());
+        j.endArray();
+        TorrentView.Extra x = t.extra();
+        j.put("watch", x.watch()).put("ready", x.ready()).put("plays", x.playable() != null).put("warning", x.warning()).put("speedStep", x.speedStep());
+        j.key("speeds").array();
+        for (float point : x.speeds()) j.value(Math.round(point));
         j.endArray().endObject();
+    }
+
+    private String searchState() {
+        Search.Status s = search.status();
+        Json j = new Json().object().put("id", s.id()).put("query", s.query()).put("running", s.running());
+        j.key("results").array();
+        // Links stay here: some carry the key of the user's own search server.
+        for (Search.Result r : s.results()) j.object().put("title", r.title()).put("size", r.size()).put("seeds", r.seeds()).put("peers", r.peers()).put("source", r.source()).endObject();
+        j.endArray().key("problems").array();
+        s.problems().forEach(j::value);
+        j.endArray().key("sources").array();
+        for (Search.Source source : search.sources()) j.object().put("name", source.name()).put("url", source.url()).endObject();
+        return j.endArray().endObject().toString();
+    }
+
+    private String feedState() {
+        Json j = new Json().array();
+        for (Feeds.Feed feed : autopilot.feeds().feeds()) {
+            j.object().put("url", feed.url()).put("words", feed.words()).put("problem", autopilot.feeds().problem(feed.url())).key("items").array();
+            autopilot.feeds().latest(feed.url()).stream().limit(30)
+                    .forEach(i -> j.object().put("id", i.id()).put("title", i.title()).put("size", i.size()).put("seeds", i.seeds()).endObject());
+            j.endArray().endObject();
+        }
+        return j.endArray().toString();
+    }
+
+    private String phoneState() {
+        SessionView s = downloads.view();
+        Json j = new Json().object().put("live", s.liveRate()).put("up", s.uploadRate()).put("guarded", s.guarded()).put("free", s.freeBytes());
+        j.key("torrents").array();
+        for (TorrentView t : s.torrents()) {
+            j.object().put("id", t.id()).put("name", t.name()).put("phase", t.phase().name().toLowerCase()).put("phaseLabel", t.phase().label)
+                    .put("progress", t.progress()).put("size", t.wanted()).put("live", t.liveRate())
+                    .put("eta", t.secondsLeft() > 0 ? t.secondsLeft() : t.liveSecondsLeft()).endObject();
+        }
+        return j.endArray().endObject().toString();
     }
 }

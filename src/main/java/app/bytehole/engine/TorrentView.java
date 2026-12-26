@@ -10,18 +10,27 @@ public record TorrentView(
         long secondsLeft, long liveSecondsLeft, long activeSeconds, long wasted,
         int connected, int seeds, int offering, int swarmSeeds,
         Verdict verdict, String error, String saveDir,
-        List<FileView> files, List<PeerView> peers) {
+        List<FileView> files, List<PeerView> peers, Extra extra) {
+
+    /**
+     * @param watch downloading in order, to be played early
+     * @param ready how much of the playable file can be played from its start, or -1 when nothing in it plays
+     * @param playable full path of that file, or null
+     * @param warning why this torrent looks suspicious, or null
+     * @param speeds the speed over its whole life, one point every {@code speedStep} seconds; only for the open torrent
+     */
+    public record Extra(boolean watch, float ready, String playable, String warning, int speedStep, float[] speeds) {}
 
     public enum Phase {
         CHECKING("Checking files"), METADATA("Fetching file list"), DOWNLOADING("Downloading"),
-        SEEDING("Seeding"), DONE("Finished"), PAUSED("Paused"), FAILED("Stopped by an error");
+        REVIEW("Choose files"), QUEUED("Waiting its turn"), SEEDING("Seeding"), DONE("Finished"), PAUSED("Paused"), FAILED("Stopped by an error");
 
         public final String label;
 
         Phase(String label) { this.label = label; }
     }
 
-    public record FileView(int index, String name, long size, long done, boolean wanted) {}
+    public record FileView(int index, String name, long size, long done, boolean wanted, boolean suspect) {}
 
     public record PeerView(String address, String client, double down, double up, float progress, boolean offering) {}
 
