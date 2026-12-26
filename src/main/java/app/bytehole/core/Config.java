@@ -25,6 +25,9 @@ public final class Config {
         }
     }
 
+    /** A file in the same folder as the settings. */
+    public Path beside(String name) { return file.resolveSibling(name); }
+
     public synchronized Path downloadDir() {
         String saved = values.getProperty("downloadDir");
         return saved != null ? Path.of(saved) : Path.of(System.getProperty("user.home"), "Downloads", "ByteHole");

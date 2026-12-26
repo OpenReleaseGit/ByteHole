@@ -20,7 +20,7 @@ Free · Windows 10 and 11 · One file, nothing to install
 
 Every download is a planet circling a black hole. As it runs it spirals inward, and the faster it goes the more of it streams into the hole. The number in the middle is your speed.
 
-- **Search from the app.** Type what you want in the bar at the top. The Internet Archive's free library is built in, and you can connect your own Prowlarr, Jackett or Torznab search.
+- **Search from the app.** Type what you want in the bar at the top. It looks through free films, music, books, Linux systems, open-source apps and research data all at once and puts the best match first. You can also connect your own Prowlarr, Jackett or Torznab search.
 - **Or bring your own.** Drop a torrent file on the window, or copy a magnet link and press **Ctrl+V**.
 - **Pick your files first.** See what's inside before anything downloads, and take only what you want.
 - **Watch while it downloads.** Start the video before the rest has arrived.

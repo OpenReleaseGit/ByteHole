@@ -49,10 +49,15 @@ export function demoState(seconds, options = {}) {
 }
 
 export function demoSearch() {
-  const result = (title, bytes, seeds, source = 'Internet Archive') => ({ title, size: bytes, seeds, peers: 3, source });
-  return { id: 1, query: 'open movies', running: false, problems: [], sources: [{ name: 'Prowlarr', url: 'http://localhost:9696' }], results: [
-    result('Blender Open Movies Collection 4K', 48e9, 214, 'Prowlarr'), result('Sintel 2010 1080p', 1.2e9, 96, 'Prowlarr'), result('Tears of Steel 2160p', 6.7e9, 3, 'Prowlarr'),
-    result('Night of the Living Dead (1968)', 4.1e9, -1), result('Big Buck Bunny', 9.2e8, -1), result('Elephants Dream', 8.5e8, -1), result('Charge (2022) making-of', 2.2e9, 0, 'Prowlarr')] };
+  const result = (title, type, year, bytes, seeds, popularity, source, license = '') => ({ title, type, year, size: bytes, seeds, peers: 3, popularity, source, license });
+  const archive = 'Internet Archive', foss = 'FOSS Torrents';
+  const results = [
+    result('Blender Open Movies Collection 4K', 'VIDEO', 0, 48e9, 214, -1, 'Prowlarr'), result('Blender 5.1.0 - Windows (x86_64)', 'SOFTWARE', 2026, -1, -1, -1, foss),
+    result('Sintel', 'VIDEO', 2010, -1, -1, -1, 'Blender open films', 'Creative Commons'), result('Big Buck Bunny', 'VIDEO', 2008, 9.2e8, -1, 1482000, archive, 'Creative Commons'),
+    result('Tears of Steel 2160p', 'VIDEO', 0, 6.7e9, 3, -1, 'Prowlarr'), result('Learning Blender: a complete illustrated guide to modelling, lighting, animation and rendering for beginners', 'BOOK', 2019, 8.5e7, -1, 21400, archive, 'Creative Commons'),
+    result('Blender Institute soundtrack', 'AUDIO', 2012, 3.1e8, -1, 8300, archive), result('Blender render benchmark results', 'DATA', 0, 2.2e9, -1, -1, 'Academic Torrents'), result('Charge (2022) making-of', 'OTHER', 0, 2.2e9, 0, -1, 'Prowlarr')];
+  return { id: 1, query: 'blender', running: false, problems: [], waiting: [], results: results.map((r, n) => ({ ...r, n })), sources: [{ name: 'Prowlarr', url: 'http://localhost:9696' }],
+    builtIn: [['ARCHIVE', archive], ['FOSS', foss], ['ACADEMIC', 'Academic Torrents'], ['FILMS', 'Blender open films']].map(([kind, name]) => ({ kind, name, on: true })) };
 }
 
 export function demoFeeds() {
