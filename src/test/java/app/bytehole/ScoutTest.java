@@ -81,5 +81,5 @@ class ScoutTest {
 
     private static String take(BlockingQueue<String> events) throws InterruptedException { return String.valueOf(events.poll(5, TimeUnit.SECONDS)); }
 
-    private static Result result(String title, long size, int seeds) { return new Result(title, size, seeds, 0, "x", "magnet:?" + title, Type.VIDEO, 0, -1, ""); }
+    private static Result result(String title, long size, int seeds) { return new Result(title, size, seeds, 0, "x", "magnet:?" + title, Type.VIDEO, "Movie", "Movie", 0, -1, "", ""); }
 }

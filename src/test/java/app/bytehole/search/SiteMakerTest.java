@@ -206,6 +206,25 @@ class SiteMakerTest {
     }
 
     @Test
+    void detectsPerRowPostersAndSkipsIcons() throws Exception {
+        site = (path, query) -> switch (path) {
+            case "/" -> "<title>PosterShelf</title><form action='/search'><input name=q></form>";
+            case "/search" -> "<table id=list><tr><th>Cover</th><th>Name</th><th>Size</th><th>S</th></tr>"
+                    + wanted(query, "q").stream().map(i -> "<tr><td><img class='cat-icon' src='/icons/cat.png' width='16' height='16'>"
+                            + "<img class='cover' data-src='/posters/item-" + i + ".jpg' width='80' height='120'></td>"
+                            + "<td><a href='/t/" + i + "'>" + THINGS.get(i) + "</a> <a href='" + magnet(i) + "'>Magnet</a></td>"
+                            + "<td>" + (i + 1) + ".2 GB</td><td>" + (10 + i) + "</td></tr>").collect(Collectors.joining())
+                    + "</table>";
+            default -> null;
+        };
+        Providers.Made made = make(base);
+        assertTrue(made.added(), made.said());
+        List<Result> found = search("fedora");
+        assertEquals(1, found.size());
+        assertEquals(base + "posters/item-1.jpg", found.getFirst().image());
+    }
+
+    @Test
     void saysPlainlyWhenItCannot() {
         site = (path, query) -> "<p>Hello</p>";
         assertTrue(make(base).said().contains("no search box"));

@@ -268,12 +268,16 @@ class ProvidersTest {
     @Test
     void archiveAsksForPlainWordsAndReadsTheAnswer() throws Exception {
         Files.createDirectories(dir.resolve("site"));
-        Files.writeString(dir.resolve("site/advancedsearch.php"), "{\"response\":{\"docs\":[{\"identifier\":\"notld\",\"title\":\"Night of the Living Dead\",\"item_size\":42,\"mediatype\":\"movies\",\"year\":1968,"
-                + "\"downloads\":900,\"licenseurl\":\"http://creativecommons.org/publicdomain/mark/1.0/\"},{\"identifier\":\"b\",\"year\":\"2001\"}]}}");
+        Files.writeString(dir.resolve("site/advancedsearch.php"), "{\"response\":{\"docs\":[{\"identifier\":\"notld\",\"title\":\"Night of the Living Dead\",\"item_size\":42,\"mediatype\":\"movies\",\"collection\":[\"feature_films\"],\"year\":1968,"
+                + "\"downloads\":900,\"licenseurl\":\"http://creativecommons.org/publicdomain/mark/1.0/\"},{\"identifier\":\"b\",\"mediatype\":\"audio\",\"collection\":[\"librivoxaudio\"],\"year\":\"2001\"}]}}");
         String yaml = Files.readString(Path.of("src/main/resources/providers/internet-archive.yml")).replace("https://archive.org/", base);
         List<Result> found = new SiteProvider(Definition.read(yaml), new Vault(dir.resolve("v")), new Limits(config)).search("Night\" OR *:* (Dead");
-        assertEquals(new Result("Night of the Living Dead", 42, -1, -1, "Internet Archive", base + "download/notld/notld_archive.torrent", Type.VIDEO, 1968, 900, "Public domain"), found.getFirst());
+        assertEquals(new Result("Night of the Living Dead", 42, -1, -1, "Internet Archive", base + "download/notld/notld_archive.torrent",
+                Type.VIDEO, "Movie", "Movie", 1968, 900, "Public domain", base + "services/img/notld"), found.getFirst());
         assertEquals("b", found.get(1).title());
+        assertEquals(Type.AUDIO, found.get(1).type());
+        assertEquals("Audiobook", found.get(1).label());
+        assertEquals(base + "services/img/b", found.get(1).image());
         assertEquals(2, asked.size());
         String query = URI.create(asked.getFirst().substring(4)).getQuery();
         assertTrue(query.startsWith("q=title:(night AND or AND dead) AND format:\"Archive+BitTorrent\"") || query.contains("night+AND+or+AND+dead"), query);

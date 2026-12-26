@@ -89,6 +89,7 @@ final class Catalog {
         return switch (type) {
             case SYSTEM -> "linux iso distro operating system";
             case SOFTWARE -> "software app program";
+            case GAME -> "game games";
             case DATA -> "dataset data";
             default -> "";
         };
@@ -137,17 +138,34 @@ final class Catalog {
 
     private static Result result(String source, Map<String, String> item) {
         String title = text(item, "title"), link = text(item, "link"), hash = text(item, "infohash").toLowerCase();
-        Type type;
-        if (hash.matches("[0-9a-f]{40}")) {
+        String category = text(item, "category");
+        boolean academic = hash.matches("[0-9a-f]{40}");
+        if (academic) {
             link = "magnet:?xt=urn:btih:" + hash + "&dn=" + Web.encode(title).replace("+", "%20") + "&tr=" + Web.encode("https://academictorrents.com/announce.php");
-            type = text(item, "category").equalsIgnoreCase("Paper") ? Type.BOOK : text(item, "category").equalsIgnoreCase("Course") ? Type.VIDEO : Type.DATA;
         } else {
             if (!link.startsWith("https://") || !link.endsWith(".torrent")) return null;
-            type = link.matches("(?i).*\\.(iso|img|raw|qcow2)(\\.(xz|gz|zst|bz2))?\\.torrent") ? Type.SYSTEM : Type.SOFTWARE;
         }
         if (title.isEmpty()) return null;
         Matcher year = YEAR.matcher(text(item, "pubDate"));
-        return new Result(title, Search.number(text(item, "size")), -1, -1, source, link, type, year.find() ? Integer.parseInt(year.group()) : 0, -1, "");
+        int parsedYear = year.find() ? Integer.parseInt(year.group()) : 0;
+        List<String> cats = new ArrayList<>();
+        if (!category.isEmpty()) cats.add(category);
+        if (academic && cats.isEmpty()) cats.add("Dataset");
+        Classifier.Classification c = Classifier.classify(new Classifier.Hints(
+                title, List.of(), cats, link, academic ? "academictorrents" : "fosstorrents", parsedYear));
+        Type type = c.type();
+        String label = c.label(), sub = c.sub();
+        if (!academic && type == Type.OTHER) {
+            type = Type.SOFTWARE;
+            if (label.isEmpty()) label = "App";
+            if (sub.isEmpty()) sub = "App";
+        } else if (academic && type == Type.OTHER) {
+            type = Type.DATA;
+            if (label.isEmpty()) label = "Dataset";
+            if (sub.isEmpty()) sub = "Dataset";
+        }
+        return new Result(title, Search.number(text(item, "size")), -1, -1, source, link,
+                type, label, sub, c.year(), -1, "", "");
     }
 
     private static String text(Map<String, String> item, String name) { return item.getOrDefault(name, "").strip(); }

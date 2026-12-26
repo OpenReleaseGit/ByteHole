@@ -29,7 +29,7 @@ search:
       inputs: {q: "({{ .Keywords }}) AND format:\"Archive BitTorrent\" AND NOT access-restricted-item:true"}
       response: {type: json}
   inputs:
-    $raw: "fl[]=identifier&fl[]=title&fl[]=item_size&fl[]=mediatype&fl[]=year&fl[]=downloads&fl[]=licenseurl&sort[]=downloads+desc"
+    $raw: "fl[]=identifier&fl[]=title&fl[]=item_size&fl[]=mediatype&fl[]=collection&fl[]=year&fl[]=downloads&fl[]=licenseurl&sort[]=downloads+desc"
     rows: 80
     output: json
   rows:
@@ -38,10 +38,12 @@ search:
     _id: {selector: identifier}
     title: {selector: title, default: "{{ .Result._id }}"}
     category: {selector: mediatype, optional: true}
+    collection: {selector: collection, optional: true}
     size: {selector: item_size, optional: true}
     year: {selector: year, optional: true}
     grabs: {selector: downloads, optional: true}
     _public: {selector: licenseurl, optional: true, filters: [{name: regexp, args: "publicdomain"}]}
     _commons: {selector: licenseurl, optional: true, filters: [{name: regexp, args: "creativecommons\\.org/licenses"}]}
     license: {text: "{{ if .Result._public }}Public domain{{ else }}{{ if .Result._commons }}Creative Commons{{ end }}{{ end }}"}
+    poster: {text: "/services/img/{{ .Result._id }}"}
     download: {text: "/download/{{ .Result._id }}/{{ .Result._id }}_archive.torrent"}

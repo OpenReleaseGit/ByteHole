@@ -1,8 +1,10 @@
 package app.bytehole.search;
 
 import app.bytehole.net.Search.Result;
+import app.bytehole.net.Thumbs;
 import app.bytehole.net.Web;
 import java.io.IOException;
+import java.net.URI;
 import java.util.List;
 
 /**
@@ -28,6 +30,9 @@ public interface Provider {
     default Web.Reply fetch(Result result) throws IOException, InterruptedException {
         return result.link().startsWith("magnet:") ? new Web.Reply(null, result.link()) : Web.get(result.link());
     }
+
+    /** Fetches a same-site thumbnail image using this provider's session, or returns null when the host is external. */
+    default Thumbs.Raw fetchImage(URI imageUri) throws IOException, InterruptedException { return null; }
 
     /** Checks the user's sign-in details against the site. */
     default void signIn() throws IOException, InterruptedException {}

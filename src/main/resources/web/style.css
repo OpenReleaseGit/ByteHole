@@ -239,6 +239,8 @@ body.dropping #drop { opacity: 1; }
 .signin input:not([type=checkbox]), .signin select { flex: none; width: 260px; }
 .signin .primary { height: 34px; padding: 0 16px; border-radius: 10px; }
 .filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.filters.sub { margin-top: -2px; }
+.filters.sub .pill { height: 26px; padding: 0 10px; font-size: 12px; }
 .pill { height: 30px; padding: 0 12px; border-radius: 99px; background: var(--raised); font-weight: 500; font-size: 13px; }
 .pill:hover { background: var(--hover); }
 .pill span { margin-left: 6px; color: var(--faint); font-variant-numeric: tabular-nums; }
@@ -252,6 +254,20 @@ body.dropping #drop { opacity: 1; }
 .results .found small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kind { width: 36px; height: 36px; border-radius: 10px; background: var(--raised); display: grid; place-items: center; }
 .kind svg { width: 19px; height: 19px; fill: none; stroke: var(--pink); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.found button.kind { min-width: 0; padding: 0; }
+.kind.thumb { position: relative; overflow: hidden; cursor: default; }
+.kind.thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .18s; pointer-events: none; }
+.kind.thumb.loaded { cursor: zoom-in; }
+.kind.thumb.loaded img { opacity: 1; }
+.kind.thumb.loaded::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .1); transition: box-shadow .15s; pointer-events: none; }
+.kind.thumb.loaded:hover::after, .kind.thumb.loaded:focus-visible::after { box-shadow: inset 0 0 0 1.5px var(--pink); }
+#lightbox .lightbox-card { max-width: min(640px, 90vw); max-height: 86vh; padding: 14px; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 10px; animation: rise .18s; }
+#lightbox header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+#lightbox header h2 { font-size: 15px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+#lightbox .lightbox-img { display: block; max-width: 100%; max-height: 66vh; width: auto; height: auto; justify-self: center; align-self: center; object-fit: contain; border-radius: 10px; background: var(--space); }
+#lightbox footer { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+#lightbox footer small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#lightbox footer button { flex: none; min-width: 74px; height: 34px; padding: 0 16px; border-radius: 10px; }
 mark { background: none; color: var(--pink); }
 .seeds[data-level=none] .dot { background: var(--hover); }
 .found { display: grid; grid-template-columns: 1fr auto auto; gap: 14px; align-items: center; padding: 9px 0; border-top: 1px solid var(--line); }

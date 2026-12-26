@@ -2,8 +2,9 @@ package app.bytehole.search;
 
 import app.bytehole.core.Json;
 import app.bytehole.core.Log;
+import app.bytehole.net.Classifier;
 import app.bytehole.net.Search.Result;
-import app.bytehole.net.Search.Type;
+import app.bytehole.net.Thumbs;
 import app.bytehole.net.Web;
 import java.io.IOException;
 import java.net.URI;
@@ -444,22 +445,36 @@ final class SiteProvider implements Provider {
             }
         }
         if (title.isEmpty() || link.isEmpty()) return null;
-        String category = site.categories().getOrDefault(fields.getOrDefault("category", ""), "");
+        String rawCat = fields.getOrDefault("category", "").strip();
+        String mappedCat = site.categories().getOrDefault(rawCat, "");
+        List<String> categories = new ArrayList<>();
+        if (!mappedCat.isEmpty()) categories.add(mappedCat);
+        if (!rawCat.isEmpty() && !rawCat.equals(mappedCat)) categories.add(rawCat);
+        String catDesc = fields.getOrDefault("categorydesc", "").strip();
+        if (!catDesc.isEmpty()) categories.add(catDesc);
+        String collection = fields.getOrDefault("collection", "").strip();
+        if (!collection.isEmpty()) {
+            for (String part : collection.split(",")) {
+                String clean = part.strip();
+                if (!clean.isEmpty()) categories.add(clean);
+            }
+        }
+        String image = "";
+        for (String imgField : new String[] {"poster", "image", "thumbnail"}) {
+            String rawImg = fields.getOrDefault(imgField, "").strip();
+            if (rawImg.isEmpty() || rawImg.startsWith("data:")) continue;
+            URI resolved = resolveOrNull(at, rawImg);
+            if (resolved != null) {
+                image = resolved.toString();
+                break;
+            }
+        }
         Matcher year = YEAR.matcher(fields.getOrDefault("year", "") + " " + fields.getOrDefault("date", ""));
-        return new Result(title, size(fields.getOrDefault("size", "")), (int) number(fields.getOrDefault("seeders", "")), (int) number(fields.getOrDefault("leechers", "")), site.name(), link,
-                type(category, title), year.find() ? Integer.parseInt(year.group()) : 0, number(fields.getOrDefault("grabs", "")), fields.getOrDefault("license", ""));
-    }
-
-    private static Type type(String category, String title) {
-        String top = category.split("/")[0];
-        return switch (top) {
-            case "Movies", "TV", "XXX" -> Type.VIDEO;
-            case "Audio" -> Type.AUDIO;
-            case "Books" -> Type.BOOK;
-            case "PC", "Console" -> category.equals("PC/ISO") ? Type.SYSTEM : Type.SOFTWARE;
-            case "Data" -> Type.DATA;
-            default -> app.bytehole.net.Search.guess(title);
-        };
+        int parsedYear = year.find() ? Integer.parseInt(year.group()) : 0;
+        Classifier.Classification c = Classifier.classify(new Classifier.Hints(title, List.of(), categories, link, site.id(), parsedYear));
+        return new Result(title, size(fields.getOrDefault("size", "")), (int) number(fields.getOrDefault("seeders", "")),
+                (int) number(fields.getOrDefault("leechers", "")), site.name(), link,
+                c.type(), c.label(), c.sub(), c.year(), number(fields.getOrDefault("grabs", "")), fields.getOrDefault("license", ""), image);
     }
 
     // ---- Reading fields ----
@@ -627,6 +642,25 @@ final class SiteProvider implements Provider {
         if (page.status() != 200) throw new IOException("it answered with error " + page.status());
         if (!isTorrent(page.body())) throw new IOException("it sent something other than a torrent");
         return new Web.Reply(page.body(), null);
+    }
+
+    @Override
+    public Thumbs.Raw fetchImage(URI imageUri) throws IOException, InterruptedException {
+        if (imageUri == null || imageUri.getHost() == null || !isSameSite(imageUri.getHost())) return null;
+        if (!site.login().isEmpty() && !signedIn) return null;
+        Map<String, String> headers = new HashMap<>(headers(site.search(), values()));
+        headers.put("Referer", activeLink.toString());
+        headers.put("Accept", "image/avif,image/webp,image/png,image/jpeg,image/gif;q=0.9,*/*;q=0.1");
+        Browser.Page page = browser.send(imageUri, null, headers);
+        if (page.status() != 200 || Browser.isChallenge(page) || page.body() == null) return null;
+        return new Thumbs.Raw(page.body(), page.header("content-type"), page.at());
+    }
+
+    private boolean isSameSite(String host) {
+        String target = host.toLowerCase(Locale.ROOT).replaceFirst("^www\\.", "");
+        if (activeLink.getHost() != null && activeLink.getHost().toLowerCase(Locale.ROOT).replaceFirst("^www\\.", "").equals(target)) return true;
+        return site.links().stream().map(URI::getHost).filter(h -> h != null)
+                .anyMatch(h -> h.toLowerCase(Locale.ROOT).replaceFirst("^www\\.", "").equals(target));
     }
 
     /** Torrent files are one bencoded dictionary. */
