@@ -119,6 +119,7 @@ final class SiteProvider implements Provider {
         String method = Definition.text(login.getOrDefault("method", "form"));
         Map<String, String> headers = headers(login, values);
         URI address = resolve(site.link(), Template.fill(Definition.text(login.get("path")), values));
+        if (!method.equals("cookie")) for (Object cookie : Definition.list(login.get("cookies"))) browser.addCookies(site.link(), Template.fill(Definition.text(cookie), values));
         Browser.Page page = null;
         switch (method) {
             case "cookie" -> browser.addCookies(site.link(), Definition.text(values.get("Config.cookie")));
@@ -159,8 +160,17 @@ final class SiteProvider implements Provider {
             if ((type.equals("checkbox") || type.equals("radio")) && !input.hasAttr("checked")) continue;
             fields.put(input.attr("name"), input.val());
         }
-        fields.putAll(inputs(login.get("inputs"), values));
-        for (var each : Definition.map(login.get("selectorinputs")).entrySet()) fields.put(each.getKey(), Definition.text(field(Definition.map(each.getValue()), document, null, values)));
+        boolean named = "true".equals(Definition.text(login.get("selectors"))); // the names are selectors for the inputs
+        for (var each : inputs(login.get("inputs"), values).entrySet()) {
+            Element input = named ? select(form, each.getKey()) : null;
+            if (named && input == null) throw new IOException("its sign-in form has changed");
+            fields.put(named ? input.attr("name") : each.getKey(), each.getValue());
+        }
+        for (var each : Definition.map(login.get("selectorinputs")).entrySet()) {
+            Map<String, Object> rule = Definition.map(each.getValue());
+            String value = field(rule, document, null, values);
+            if (value != null || !"true".equals(Definition.text(rule.get("optional")))) fields.put(each.getKey(), Definition.text(value));
+        }
         Map<String, String> query = new LinkedHashMap<>();
         for (var each : Definition.map(login.get("getselectorinputs")).entrySet()) query.put(each.getKey(), Definition.text(field(Definition.map(each.getValue()), document, null, values)));
         String action = login.containsKey("submitpath") ? Definition.text(login.get("submitpath")) : form.attr("action");

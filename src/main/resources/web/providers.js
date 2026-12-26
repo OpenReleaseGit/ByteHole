@@ -6,7 +6,9 @@ const SERVERS = { prowlarr: ['Prowlarr', 'http://localhost:9696'], jackett: ['Ja
 
 export function createProviders({ send, demo }) {
   const open = new Set(), busy = new Set();
-  let address = '', making = false; // the site being added, kept while the list is drawn again
+  // The site being added and the account for it, kept while the list is drawn again.
+  const blank = { username: '', password: '', cookie: '' };
+  let address = '', account = { ...blank }, wants = false, making = false;
 
   const read = async () => (demo ? demoProviders() : (await fetch('/api/providers')).json());
 
@@ -107,11 +109,27 @@ export function createProviders({ send, demo }) {
       if (!address.trim()) return;
       making = true;
       again();
-      if (await send('provider-make', {}, address.trim())) address = '';
+      const added = await send('provider-make', {}, JSON.stringify({ address: address.trim(), ...(wants ? account : blank) }));
+      if (added) { address = ''; account = { ...blank }; wants = false; }
+      else if ((await read().catch(() => null))?.accountFor === address.trim()) wants = true;
       making = false;
       again();
     });
-    return make('div', 'maker', '', box, make('p', 'faint', making ? 'Trying real searches on the site. This can take a minute.' : 'ByteHole works out how to search it, and adds it only if a real search finds torrents.'));
+    const hint = make('p', 'faint', making ? 'Trying real searches on the site. This can take a minute.' : 'ByteHole works out how to search it, and adds it only if a real search finds torrents. ');
+    if (!making) hint.append(action(wants ? 'It needs no account' : 'It needs an account', () => { wants = !wants; again(); }, 'ghost'));
+    return make('div', 'maker', '', box, ...(wants ? [accountForm()] : []), hint);
+  }
+
+  /** Where the account for a new site is filled in. */
+  function accountForm() {
+    const row = (name, label, type, placeholder = '') => {
+      const input = make('input');
+      Object.assign(input, { type, placeholder, value: account[name], disabled: making, autocomplete: 'off' });
+      input.addEventListener('input', () => { account[name] = input.value; });
+      return make('label', '', '', make('span', '', label), input);
+    };
+    return make('div', 'signin', '', row('username', 'User name', 'text'), row('password', 'Password', 'password'), row('cookie', 'Or a cookie', 'password', 'For sites with a captcha'),
+      make('p', 'faint', 'Your sign-in is kept encrypted on this PC and sent only to that site. For a cookie: sign in with your browser, press F12, open Network, reload, click the first line and copy what follows "Cookie:" under the request headers.'));
   }
 
   function extras(state, again) {

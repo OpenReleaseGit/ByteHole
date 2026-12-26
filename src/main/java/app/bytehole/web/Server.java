@@ -44,6 +44,7 @@ import java.util.Set;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 
 /**
  * Serves the interface to the app's own window, on this PC only. A random key, handed to the window at launch and
@@ -67,6 +68,8 @@ public final class Server implements AutoCloseable {
     private final PhoneDoor phone;
     private final Assistant assistant;
     private final Scout scout;
+    /** The address of the last site that could not be added for want of an account. */
+    private volatile String accountFor = "";
     private final AtomicInteger arrivals = new AtomicInteger();
 
     public Server(Downloads downloads, Config config, Home home, Autopilot autopilot) throws IOException {
@@ -274,7 +277,10 @@ public final class Server implements AutoCloseable {
             case "provider-signout" -> search.providers().signOut(q.get("id"));
             case "provider-add" -> tell(search.providers().add(new String(body, StandardCharsets.UTF_8)), "Search site added.");
             case "provider-make" -> {
-                Providers.Made made = search.providers().make(new String(body, StandardCharsets.UTF_8));
+                Map<?, ?> given = Json.parse(new String(body, StandardCharsets.UTF_8)) instanceof Map<?, ?> m ? m : Map.of();
+                String[] said = Stream.of("address", "username", "password", "cookie").map(k -> given.get(k) instanceof String s ? s : "").toArray(String[]::new);
+                Providers.Made made = search.providers().make(said[0], said[1], said[2], said[3]);
+                accountFor = made.account() ? said[0] : "";
                 autopilot.say(made.said());
                 return made.added();
             }
@@ -480,7 +486,7 @@ public final class Server implements AutoCloseable {
     }
 
     private String providerState() {
-        Json j = new Json().object().put("version", search.providers().version()).key("limits").object();
+        Json j = new Json().object().put("version", search.providers().version()).put("accountFor", accountFor).key("limits").object();
         for (String key : new String[] {"providerSeconds", "providerCacheMinutes", "providerGapMs"}) j.put(key, Settings.number(config, key));
         j.endObject().key("providers").array();
         for (Providers.Listed l : search.providers().list()) {
