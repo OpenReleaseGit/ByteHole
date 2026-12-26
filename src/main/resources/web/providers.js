@@ -1,0 +1,128 @@
+// The sites that searches ask: switches, sign-in, health, and the user's own site files and search servers.
+import { action, make, toggle } from './util.js';
+import { demoProviders } from './demo.js';
+
+const SERVERS = { prowlarr: ['Prowlarr', 'http://localhost:9696'], jackett: ['Jackett', 'http://localhost:9117'], torznab: ['Torznab feed', 'https://…/api'] };
+
+export function createProviders({ send, demo }) {
+  const open = new Set(), busy = new Set();
+
+  const read = async () => (demo ? demoProviders() : (await fetch('/api/providers')).json());
+
+  /** Fills the container and keeps it up to date with what is clicked in it. */
+  async function draw(container) {
+    const state = await read().catch(() => null);
+    if (!state) return container.replaceChildren(make('p', 'warning', 'The list of search sites could not be read.'));
+    const again = () => container.isConnected && draw(container);
+    container.className = 'providers';
+    container.replaceChildren(
+      ...state.providers.map((p) => site(p, again)),
+      extras(state, again),
+      make('h3', '', 'Search servers you run'), ...servers(state.servers, again));
+  }
+
+  function site(p, again) {
+    const [level, words] = health(p);
+    const dot = make('span', 'seeds', '', make('i', 'dot'), words);
+    dot.dataset.level = level;
+    if (p.problem) dot.title = p.problem;
+    const turn = toggle(p.on, async (on, button) => { button.classList.toggle('on', on); await send('provider-turn', { id: p.id, on: on ? 1 : 0 }); again(); });
+    turn.setAttribute('aria-label', 'Search ' + p.name);
+    turn.setAttribute('aria-checked', String(p.on));
+    const run = async (op, body) => {
+      busy.add(p.id);
+      again();
+      await send(op, { id: p.id }, body);
+      busy.delete(p.id);
+      again();
+    };
+    const buttons = make('span', 'pair');
+    if (p.on || p.state !== 'UNTRIED') buttons.append(action(busy.has(p.id) ? 'Testing' : 'Test', () => run('provider-test'), 'ghost'));
+    buttons.querySelectorAll('button').forEach((b) => { b.disabled = busy.has(p.id); });
+    const fields = p.fields.filter((f) => f.type !== 'info' || f.value);
+    if (fields.length) buttons.append(action(p.login ? 'Sign in' : 'Options', () => { open.has(p.id) ? open.delete(p.id) : open.add(p.id); again(); }, 'ghost' + (open.has(p.id) ? ' on' : '')));
+    if (p.own) buttons.append(action('Remove', () => run('provider-remove'), 'ghost'));
+    const row = make('div', 'site', '', make('div', '', '', make('b', '', p.name), make('small', 'faint', p.about)), dot, buttons, turn);
+    if (open.has(p.id)) row.append(form(p, fields, run));
+    return row;
+  }
+
+  function health(p) {
+    if (busy.has(p.id)) return ['none', 'working'];
+    if (p.state === 'SIGN_IN') return ['warn', p.problem ? 'sign-in refused' : 'needs sign-in'];
+    if (!p.on) return ['none', 'off'];
+    if (p.state === 'GOOD') return ['good', `${(p.millis / 1000).toFixed(1)} s, ${p.found} found`];
+    if (p.state === 'RESTING') return ['bad', 'resting until ' + new Date(p.restUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })];
+    if (p.state === 'FAILING') return ['bad', 'not working'];
+    return ['none', 'not tried yet'];
+  }
+
+  function form(p, fields, run) {
+    const inputs = {};
+    const box = make('form', 'signin');
+    for (const f of fields) {
+      if (f.type === 'info') { box.append(make('p', 'faint', new DOMParser().parseFromString(f.value, 'text/html').body.textContent)); continue; }
+      let input;
+      if (f.type === 'select') {
+        input = make('select');
+        for (const [value, label] of f.options) input.append(new Option(label, value, false, value === f.value));
+      } else {
+        input = make('input');
+        input.type = { checkbox: 'checkbox', password: 'password' }[f.type] || 'text';
+        input.autocomplete = 'off';
+        if (f.type === 'checkbox') input.checked = !!f.value && f.value !== 'false';
+        else input.value = f.value;
+        if (f.type === 'password' && f.saved) input.placeholder = 'Saved';
+      }
+      inputs[f.name] = input;
+      box.append(make('label', '', '', make('span', '', f.label), input));
+    }
+    const buttons = make('span', 'pair', '', make('button', 'primary', p.login ? 'Sign in' : 'Save'));
+    if (p.login && fields.some((f) => f.saved)) buttons.append(action('Sign out', () => run('provider-signout'), 'ghost'));
+    box.append(buttons);
+    box.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const values = {};
+      for (const [name, input] of Object.entries(inputs)) values[name] = input.type === 'checkbox' ? String(input.checked) : input.value;
+      open.delete(p.id);
+      run('provider-save', JSON.stringify(values));
+    });
+    return box;
+  }
+
+  function extras(state, again) {
+    const file = make('input');
+    file.type = 'file';
+    file.accept = '.yml,.yaml';
+    file.hidden = true;
+    file.addEventListener('change', async () => {
+      if (file.files[0]) await send('provider-add', {}, await file.files[0].text());
+      again();
+    });
+    const update = action('Check for new sites', async () => { update.disabled = true; await send('providers-update'); again(); }, 'ghost');
+    return make('div', 'row', '', make('p', 'faint', 'Sites update by themselves once a day. You can also add a site file in the Jackett (Cardigann) YAML layout.'),
+      make('span', 'pair', '', update, action('Add a site file', () => file.click(), 'ghost'), file));
+  }
+
+  function servers(list, again) {
+    const kind = make('select'), url = make('input'), key = make('input');
+    for (const [value, [label]] of Object.entries(SERVERS)) kind.append(new Option(label, value));
+    const hint = () => { url.placeholder = SERVERS[kind.value][1]; };
+    kind.addEventListener('change', hint);
+    hint();
+    key.placeholder = 'API key';
+    key.type = 'password';
+    const add = make('form', 'adder', '', kind, url, key, make('button', 'primary', 'Add'));
+    add.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      add.querySelector('button').disabled = true;
+      await send('source-add', { kind: kind.value, url: url.value || SERVERS[kind.value][1] }, key.value);
+      again();
+    });
+    return [make('p', 'faint', 'Not needed. If you already run Prowlarr or Jackett, ByteHole can ask it too.'),
+      ...list.map((s, n) => make('div', 'row feed', '', make('div', '', '', make('b', '', s.name), make('small', 'faint', s.url)),
+        action('Remove', async () => { await send('source-remove', { n }); again(); }, 'ghost'))), add];
+  }
+
+  return { draw };
+}

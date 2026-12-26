@@ -8,3 +8,5 @@ Eclipse Temurin OpenJDK 25, GPLv2 with Classpath
 Barlow and Michroma fonts, SIL Open Font License    see the OFL files here
 Tracker list from ngosang/trackerslist              https://github.com/ngosang/trackerslist
 qrcode-generator by Kazuhiko Arase, MIT           https://github.com/kazuhikoarase/qrcode-generator
+jsoup (Jonathan Hedley), MIT                        https://jsoup.org
+SnakeYAML Engine, Apache License 2.0                https://bitbucket.org/snakeyaml/snakeyaml-engine

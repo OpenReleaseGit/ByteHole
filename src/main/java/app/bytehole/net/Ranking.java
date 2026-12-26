@@ -18,8 +18,8 @@ import java.util.Map;
 
 /** Puts search results in order: how well the title fits what was typed, then how likely the download is to work. */
 final class Ranking {
-    /** Builds that rarely suit the Windows PC the app runs on. They sink a little unless asked for by name. */
-    private static final List<String> OTHER_MACHINES = List.of("arm", "arm64", "aarch64", "armhf", "riscv64", "ppc64le", "ppc64el", "s390x", "i386", "i686", "macos", "mac", "source");
+    /** Builds that few people want: for other machines than the Windows PC the app runs on, or unfinished. They sink a little unless asked for by name. */
+    private static final List<String> OTHER_MACHINES = List.of("arm", "arm64", "aarch64", "armhf", "riscv64", "ppc64le", "ppc64el", "s390x", "i386", "i686", "macos", "mac", "source", "beta");
 
     private Ranking() {}
 
