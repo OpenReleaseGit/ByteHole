@@ -70,7 +70,10 @@ func run() error {
 		}
 	}
 
-	output, quit, err := startService(filepath.Dir(exe), items)
+	bridge, _ := startSiteBridge(newWebViewBridge(filepath.Join(base, "SiteBrowser")))
+	defer bridge.Close()
+
+	output, quit, err := startService(filepath.Dir(exe), items, bridge)
 	if err != nil {
 		return err
 	}

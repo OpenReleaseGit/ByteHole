@@ -38,9 +38,10 @@ final class SiteMaker {
     /** {@code word} is what the last test looked for. A {@code list} has no search of its own, so its whole page is read each time. */
     record Made(String yaml, String name, int found, String word, boolean list) {}
 
-    /** How to get in: a name and password, or the cookie of a browser that is signed in. Blank parts are not used. */
-    record Account(String username, String password, String cookie) {
-        static final Account NONE = new Account("", "", "");
+    /** How to get in: a name and password, or the cookie (and optional User-Agent) of a browser that is signed in. Blank parts are not used. */
+    record Account(String username, String password, String cookie, String userAgent) {
+        static final Account NONE = new Account("", "", "", "");
+        Account(String username, String password, String cookie) { this(username, password, cookie, ""); }
         boolean isNone() { return username.isBlank() && password.isEmpty() && cookie.isBlank(); }
     }
 
@@ -49,7 +50,7 @@ final class SiteMaker {
         AccountNeeded(String message) { super(message); }
     }
 
-    /** The site lets only web browsers through, which ByteHole does not pretend to be. */
+    /** The site requires a browser check (Cloudflare or similar). */
     static final class BrowsersOnly extends IOException {
         BrowsersOnly(String message) { super(message); }
     }
@@ -62,19 +63,22 @@ final class SiteMaker {
 
     private static final String WORDS = "{{ .Keywords }}", NONSENSE = "zqxvkwyj";
     private static final int MAX_REQUESTS = 30;
-    private static final Duration LONGEST = Duration.ofSeconds(90);
+    private static final Duration LONGEST = Duration.ofSeconds(120);
     private static final double MOST = 0.75; // of the rows a rule has to fit
     private static final String MAGNET = "a[href^=\"magnet:\"]";
-    private static final List<String> TORRENTS = List.of(MAGNET, "a[href$=\".torrent\"]", "a[href*=\".torrent\"]", "a[href*=\"download\"]");
+    private static final List<String> TORRENTS = List.of(MAGNET, "a[href$=\".torrent\"]", "a[href*=\".torrent\"]", "a[href*=\"download\"]", "a[href*=\"dl.php\"]");
     private static final Pattern QUERY_NAME = Pattern.compile("q|s|query|search|keywords?|nm|term|terms|text|find|(search|q|s)[_-]?(query|text|term|str|string|word|words|for)|.*(search|keyword).*", Pattern.CASE_INSENSITIVE);
     private static final Pattern BROWSE = Pattern.compile("\\b(search|browse|torrents?|downloads?|releases|files)\\b", Pattern.CASE_INSENSITIVE);
     private static final Pattern DULL = Pattern.compile("(?i)\\W*(direct |get |the )*(download|magnet|torrent|link|get)?( file| link| torrent)?s?\\W*");
     private static final String SIZE = "(?i)(\\d[\\d.,]*\\s*(?:[KMGT]i?B|bytes))\\b", NUMBER = "\\d[\\d,. ]*";
+    private static final String SIZE_CELL = "(?i)\\d[\\d.,]*\\s*(?:[KMGT]i?B|bytes)(?:\\s*[↓⬇▼]+)?";
     private static final String SEEDS = "(?i)\\bseed(?:er)?s?\\b\\W{0,3}(\\d[\\d,]*)", LEECHES = "(?i)\\bleech(?:er)?s?\\b\\W{0,3}(\\d[\\d,]*)";
 
-    private static final String SIGN_IN_FORM = "form:has(input[type=password])", COOKIE_HINT = ". Sign in with your browser instead and paste its cookie here";
-    /** Only pages for people who are signed in offer to sign them out. */
-    private static final String SIGN_OUT = "a[href~=(?i)(^|[^a-z])(log|sign)[-_]?(out|off)], form[action~=(?i)(^|[^a-z])(log|sign)[-_]?(out|off)], a:matchesOwn((?i)^\\s*(log|sign)\\s?(out|off)\\s*$), button:matchesOwn((?i)^\\s*(log|sign)\\s?(out|off)\\s*$)";
+    private static final String SIGN_IN_FORM = "form:has(input[type=password])", COOKIE_HINT = ". Use Sign in with browser, or sign in with your browser and paste its cookie and User-Agent here";
+    /** Only pages for people who are signed in offer to sign them out or show their logged-in handle. */
+    private static final String SIGN_OUT = "a[href~=(?i)(^|[^a-z])(log|sign)[-_]?(out|off)], form[action~=(?i)(^|[^a-z])(log|sign)[-_]?(out|off)], "
+            + "a:matchesOwn((?i)^\\s*((log|sign)\\s?(out|off)|выход)\\s*$), button:matchesOwn((?i)^\\s*((log|sign)\\s?(out|off)|выход)\\s*$), "
+            + "#logged-in-username, form[action*=\"login.php\"]:has(input[name=logout])";
     private static final String NO_PASSWORD = "body:not(:has(input[type=password]))";
     private static final Pattern SIGN_IN = Pattern.compile("\\b(log|sign)[-_ ]?(in|on)\\b", Pattern.CASE_INSENSITIVE);
     private static final Pattern PUZZLE = Pattern.compile("captcha|turnstile", Pattern.CASE_INSENSITIVE);
@@ -82,6 +86,7 @@ final class SiteMaker {
     private final Vault vault;
     private final Account account;
     private final Limits limits;
+    private final WebBridge bridge;
     private final Browser browser;
     private final long deadline = System.nanoTime() + LONGEST.toNanos();
     private int requests;
@@ -93,17 +98,31 @@ final class SiteMaker {
     private Map<String, String> before;
 
     SiteMaker(Vault vault, Limits limits, Account account) {
+        this(vault, limits, account, WebBridge.fromEnvironment());
+    }
+
+    SiteMaker(Vault vault, Limits limits, Account account, WebBridge bridge) {
         this.vault = vault;
         this.account = account;
         this.limits = limits;
-        browser = new Browser(limits, 0);
+        this.bridge = bridge == null ? WebBridge.NONE : bridge;
+        browser = new Browser(limits, 0, this.bridge);
+        if (!account.userAgent().isBlank()) browser.userAgent(account.userAgent());
     }
 
     /** Every exception's message completes "That site could not be added: ". */
     Made make(String address) throws IOException, InterruptedException {
         URI start = address(address);
+        boolean gatedByChallenge = false;
         Document home;
         try {
+            home = open(start, null);
+        } catch (BrowsersOnly e) {
+            if (account.cookie().isBlank()) throw e;
+            gatedByChallenge = true;
+            String cookie = cleanCookie(account.cookie());
+            browser.addCookies(start.resolve("/"), cookie);
+            browser.forgetPages();
             home = open(start, null);
         } catch (java.net.ConnectException | java.net.http.HttpTimeoutException | javax.net.ssl.SSLException e) {
             if (address.contains("://")) throw e;
@@ -115,11 +134,11 @@ final class SiteMaker {
         root = at.resolve("/");
         charset = home.charset();
         name = name(home);
-        if (!account.isNone()) home = signIn(home);
+        if (!account.isNone()) home = signIn(home, gatedByChallenge);
 
         Set<Ask> asks = new LinkedHashSet<>();
         Set<String> words = new LinkedHashSet<>();
-        pasted(start, asks, words);
+        pasted(start, asks, words, charset);
         List<Document> pages = new ArrayList<>(List.of(home));
         openSearch(home, asks);
         forms(home, asks);
@@ -179,7 +198,7 @@ final class SiteMaker {
 
     private boolean spent() { return requests >= MAX_REQUESTS || System.nanoTime() > deadline; }
 
-    private static URI address(String given) throws IOException {
+    static URI address(String given) throws IOException {
         String text = given.strip().replace(" ", "%20");
         if (!text.contains("://")) text = "https://" + text;
         try {
@@ -197,9 +216,11 @@ final class SiteMaker {
         if (spent()) throw new IOException("it is taking too long to work out");
         requests++;
         Browser.Page page = form == null ? browser.read(address, Map.of()) : browser.send(address, form, Map.of());
+        if (Browser.isChallenge(page)) throw new BrowsersOnly("it checks that visitors use a web browser (Cloudflare)" + COOKIE_HINT);
         if (page.body() == null) return new Document(page.at().toString());
-        Document document = Jsoup.parse(new ByteArrayInputStream(page.body()), null, page.at().toString());
-        if (browsersOnly(document)) throw new BrowsersOnly("it checks that visitors use a web browser, so ByteHole can't search it");
+        Charset declared = page.charset();
+        Document document = Jsoup.parse(new ByteArrayInputStream(page.body()), declared == null ? null : declared.name(), page.at().toString());
+        if (browsersOnly(document)) throw new BrowsersOnly("it checks that visitors use a web browser (Cloudflare)" + COOKIE_HINT);
         if (page.status() == 401 || page.status() == 403) throw new IOException("it turned ByteHole away with error " + page.status());
         if (page.status() != 200) throw new IOException("it answered with error " + page.status());
         return document;
@@ -211,7 +232,7 @@ final class SiteMaker {
     }
 
     private static BrowsersOnly signInWithBrowser() {
-        return new BrowsersOnly("its sign-in only lets web browsers through, so your password was not checked" + COOKIE_HINT + ". If its search has the same check, ByteHole can't use the site");
+        return new BrowsersOnly("its sign-in requires a browser check (Cloudflare), so your password was not checked" + COOKIE_HINT);
     }
 
     private static String name(Document home) {
@@ -225,17 +246,23 @@ final class SiteMaker {
 
     // ---- Signing in ----
 
+    private static String cleanCookie(String raw) throws IOException {
+        String cookie = raw.strip().replaceFirst("(?i)^cookie:\\s*", "").replaceAll("[\\r\\n]+", " ");
+        if (!cookie.contains("=")) throw new IOException("that is not a cookie. It should look like name=value; name=value");
+        return cookie;
+    }
+
     /** Signs in, works out how to do so again, and returns the first page as members see it. */
-    private Document signIn(Document home) throws IOException, InterruptedException {
+    private Document signIn(Document home, boolean gatedByChallenge) throws IOException, InterruptedException {
         Map<String, Object> steps = new LinkedHashMap<>();
         Map<String, String> filled = new LinkedHashMap<>(Map.of("host:", root.getHost()));
         Document answer = null;
         URI page = null;
         if (!account.cookie().isBlank()) {
-            String cookie = account.cookie().strip().replaceFirst("(?i)^cookie:\\s*", "").replaceAll("[\\r\\n]+", " ");
-            if (!cookie.contains("=")) throw new IOException("that is not a cookie. It should look like name=value; name=value");
+            String cookie = cleanCookie(account.cookie());
             steps.put("method", "cookie");
             filled.put("cookie", cookie);
+            if (!account.userAgent().isBlank()) filled.put("user_agent", account.userAgent().strip());
             browser.addCookies(root, cookie);
         } else {
             if (account.username().isBlank() || account.password().isEmpty()) throw new IOException("it needs both the user name and the password");
@@ -244,11 +271,20 @@ final class SiteMaker {
             answer = submit(with, steps);
             filled.put("username", account.username().strip());
             filled.put("password", account.password());
+            if (!account.userAgent().isBlank()) filled.put("user_agent", account.userAgent().strip());
         }
-        browser.forgetPages();
-        Document inside = open(URI.create(home.location()), null);
-        // A link that visitors see too proves nothing.
-        boolean offersOut = home.selectFirst(SIGN_OUT) == null && inside.selectFirst(SIGN_OUT) != null;
+        if (!filled.containsKey("user_agent") && !browser.userAgent().equals(Browser.DEFAULT_USER_AGENT)) {
+            filled.put("ua:", browser.userAgent());
+        }
+        Document inside;
+        if (gatedByChallenge) {
+            inside = home;
+        } else {
+            browser.forgetPages();
+            inside = open(URI.create(home.location()), null);
+        }
+        // A link that visitors see too proves nothing (unless visitors were blocked by a browser challenge).
+        boolean offersOut = (gatedByChallenge || home.selectFirst(SIGN_OUT) == null) && inside.selectFirst(SIGN_OUT) != null;
         boolean in = offersOut || home.selectFirst(SIGN_IN_FORM) != null && inside.selectFirst(SIGN_IN_FORM) == null;
         if (!in && page != null && home.selectFirst(SIGN_IN_FORM) == null) in = open(page, null).selectFirst(SIGN_IN_FORM) == null;
         if (!in && account.cookie().isBlank()) {
@@ -328,7 +364,9 @@ final class SiteMaker {
         sent.forEach((k, v) -> pairs.add(URLEncoder.encode(k, page.charset()) + "=" + URLEncoder.encode(v, page.charset())));
         requests++;
         Browser.Page answer = browser.send(URI.create(action), String.join("&", pairs), Map.of("Referer", page.location()));
-        Document said = answer.body() == null ? new Document("") : Jsoup.parse(new ByteArrayInputStream(answer.body()), null, answer.at().toString());
+        if (Browser.isChallenge(answer)) throw signInWithBrowser();
+        Charset declared = answer.charset();
+        Document said = answer.body() == null ? new Document("") : Jsoup.parse(new ByteArrayInputStream(answer.body()), declared == null ? null : declared.name(), answer.at().toString());
         if (browsersOnly(said)) throw signInWithBrowser();
         return said;
     }
@@ -336,13 +374,13 @@ final class SiteMaker {
     // ---- Finding the search ----
 
     /** An address copied from a results page shows where the words go. */
-    private static void pasted(URI start, Set<Ask> asks, Set<String> words) {
+    private static void pasted(URI start, Set<Ask> asks, Set<String> words, Charset charset) {
         if (start.getRawQuery() != null) {
             Map<String, String> inputs = new LinkedHashMap<>();
             boolean known = false;
             for (String pair : start.getRawQuery().split("&")) {
                 String[] parts = pair.split("=", 2);
-                String key = URLDecoder.decode(parts[0], StandardCharsets.UTF_8), value = parts.length < 2 ? "" : URLDecoder.decode(parts[1], StandardCharsets.UTF_8);
+                String key = decode(parts[0], charset), value = parts.length < 2 ? "" : decode(parts[1], charset);
                 if (!known && !value.isBlank() && QUERY_NAME.matcher(key).matches()) {
                     known = true;
                     words.add(value.strip());
@@ -354,8 +392,20 @@ final class SiteMaker {
         }
         Matcher path = Pattern.compile("^(.*/search/)([^/?]+)(.*)$").matcher(start.toString());
         if (path.matches()) {
-            words.add(URLDecoder.decode(path.group(2), StandardCharsets.UTF_8));
+            words.add(decode(path.group(2), charset));
             asks.add(new Ask(path.group(1) + WORDS + path.group(3), false, Map.of()));
+        }
+    }
+
+    private static String decode(String text, Charset charset) {
+        try {
+            return URLDecoder.decode(text, charset);
+        } catch (IllegalArgumentException e) {
+            try {
+                return URLDecoder.decode(text, StandardCharsets.UTF_8);
+            } catch (IllegalArgumentException ignored) {
+                return text;
+            }
         }
     }
 
@@ -490,7 +540,7 @@ final class SiteMaker {
         if (!shape.download().isEmpty()) file.put("download", shape.download());
         String yaml = new Dump(DumpSettings.builder().setDefaultFlowStyle(FlowStyle.BLOCK).setWidth(200).build()).dumpToString(file);
 
-        SiteProvider site = new SiteProvider(Definition.read(yaml), vault, limits);
+        SiteProvider site = new SiteProvider(Definition.read(yaml), vault, limits, bridge);
         List<Result> found = site.search(word);
         for (Result result : found.stream().limit(2).toList()) {
             try {
@@ -511,9 +561,9 @@ final class SiteMaker {
     // ---- Reading the results ----
 
     /** Results that link straight to their torrents. */
-    private static Shape direct(Document page) {
+    private Shape direct(Document page) {
         for (String kind : TORRENTS) {
-            Shape shape = shape(page, kind, false);
+            Shape shape = shape(page, kind, false, charset);
             if (shape != null) return shape;
         }
         return null;
@@ -532,7 +582,7 @@ final class SiteMaker {
             if (a.parent() != null && a.parent().tagName().matches("h[1-6]")) kinds.add(a.parent().tagName() + " > a");
         }
         for (String kind : kinds.stream().limit(4).toList()) {
-            Shape shape = shape(page, kind, true);
+            Shape shape = shape(page, kind, true, charset);
             Element first = shape == null ? null : page.select(kind).stream().filter(a -> has(a.text(), word) && ours(a.absUrl("href"))).findFirst().orElse(null);
             if (first == null) continue;
             try {
@@ -557,12 +607,12 @@ final class SiteMaker {
     }
 
     /** {@code kind} selects the link each result has one of. */
-    private static Shape shape(Document page, String kind, boolean details) {
+    private static Shape shape(Document page, String kind, boolean details, Charset charset) {
         List<Element> rows = rows(page, kind);
         if (rows.isEmpty()) return null;
         String selector = selector(page, rows, kind);
         if (selector == null) return null;
-        Map<String, Object> title = title(rows, kind, details);
+        Map<String, Object> title = title(rows, kind, details, charset);
         if (title == null) return null;
         Map<String, Object> fields = new LinkedHashMap<>();
         fields.put("title", title);
@@ -575,7 +625,7 @@ final class SiteMaker {
         Map<String, Object> where = new LinkedHashMap<>();
         where.put("selector", selector);
         where.put("filters", List.of(Map.of("name", "andmatch")));
-        return new Shape(where, fields, Map.of(), rows.stream().map(r -> read(title, r)).toList());
+        return new Shape(where, fields, Map.of(), rows.stream().map(r -> read(title, r, charset)).toList());
     }
 
     /** The largest element around each link that holds no other result. */
@@ -623,7 +673,7 @@ final class SiteMaker {
 
     private static List<String> classes(Element e) { return e.classNames().stream().filter(c -> c.matches("[A-Za-z_][\\w-]*")).toList(); }
 
-    private static Map<String, Object> title(List<Element> rows, String kind, boolean details) {
+    private static Map<String, Object> title(List<Element> rows, String kind, boolean details, Charset charset) {
         // Usually the longest link that is not the torrent itself.
         Map<Element, Element> best = new LinkedHashMap<>();
         for (Element row : rows) {
@@ -669,7 +719,7 @@ final class SiteMaker {
         if (kind.equals(MAGNET)) tries.add(rule(isLink ? "" : kind, "href", filter("querystring", "dn")));
         else if (kind.contains(".torrent")) tries.add(rule(isLink ? "" : kind, "href", filter("re_replace", "\\.torrent.*$", ""), filter("re_replace", "^.*/", ""), filter("urldecode")));
         for (Map<String, Object> rule : tries) {
-            List<String> read = rows.stream().map(r -> read(rule, r)).filter(t -> t.length() > 3 && t.matches(".*\\p{L}.*") && !DULL.matcher(t).matches()).toList();
+            List<String> read = rows.stream().map(r -> read(rule, r, charset)).filter(t -> t.length() > 3 && t.matches(".*\\p{L}.*") && !DULL.matcher(t).matches()).toList();
             if (read.size() >= rows.size() * MOST && new HashSet<>(read).size() > read.size() / 2) return rule;
         }
         return null;
@@ -680,10 +730,12 @@ final class SiteMaker {
         Integer sizes = null;
         boolean table = rows.getFirst().tagName().equals("tr");
         if (table) {
-            for (int i = 0; i < rows.getFirst().childrenSize() && sizes == null; i++) if (fits(rows, cell(i), t -> t.replace('\u00a0', ' ').strip().matches(SIZE))) sizes = i;
+            for (int i = 0; i < rows.getFirst().childrenSize() && sizes == null; i++) {
+                if (fits(rows, cell(i), t -> t.replace('\u00a0', ' ').strip().matches(SIZE_CELL))) sizes = i;
+            }
         }
         Map<String, Object> spaces = filter("replace", "\u00a0", " ");
-        if (sizes != null) fields.put("size", rule("td:nth-child(" + (sizes + 1) + ")", null, spaces));
+        if (sizes != null) fields.put("size", rule("td:nth-child(" + (sizes + 1) + ")", null, spaces, filter("regexp", SIZE)));
         else if (fits(rows, Element::text, t -> Pattern.compile(SIZE).matcher(t.replace('\u00a0', ' ')).find())) fields.put("size", rule("", null, spaces, filter("regexp", SIZE)));
         count(fields, "seeders", rows, table, "seed", "s|se|seeds?|seeders?", SEEDS);
         count(fields, "leechers", rows, table, "leech", "l|le|leech(er)?s?|peers?|downloaders?", LEECHES);
@@ -729,12 +781,12 @@ final class SiteMaker {
         return filter;
     }
 
-    private static String read(Map<String, Object> rule, Element row) {
+    private static String read(Map<String, Object> rule, Element row, Charset charset) {
         String selector = Definition.text(rule.get("selector"));
         Element e = selector.isEmpty() ? row : row.selectFirst(selector);
         if (e == null) return "";
         try {
-            return Filters.apply(rule.get("filters"), (rule.containsKey("attribute") ? e.attr(Definition.text(rule.get("attribute"))) : e.text()).strip(), Map.of(), StandardCharsets.UTF_8);
+            return Filters.apply(rule.get("filters"), (rule.containsKey("attribute") ? e.attr(Definition.text(rule.get("attribute"))) : e.text()).strip(), Map.of(), charset);
         } catch (IllegalArgumentException ex) { // a name that is not properly encoded
             return "";
         }

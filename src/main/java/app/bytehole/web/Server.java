@@ -110,9 +110,12 @@ public final class Server implements AutoCloseable {
 
     @Override
     public void close() {
-        assistant.close();
-        phone.open(false);
-        http.stop(0);
+        try {
+            assistant.close();
+        } finally {
+            phone.open(false);
+            http.stop(0);
+        }
     }
 
     private void openPhone() {
@@ -150,6 +153,10 @@ public final class Server implements AutoCloseable {
                 send(exchange, 200, "application/json", providerState());
             } else if (path.equals("/api/feeds") && exchange.getRequestMethod().equals("GET")) {
                 send(exchange, 200, "application/json", feedState());
+            } else if (path.equals("/api/provider-browser-signin") && exchange.getRequestMethod().equals("POST") && "1".equals(exchange.getRequestHeaders().getFirst("X-ByteHole"))) {
+                byte[] body = exchange.getRequestBody().readNBytes(MAX_UPLOAD + 1);
+                if (body.length > MAX_UPLOAD) send(exchange, 413, "text/plain", "Too large");
+                else handleBrowserSignIn(exchange, body);
             } else if (exchange.getRequestMethod().equals("POST") && "1".equals(exchange.getRequestHeaders().getFirst("X-ByteHole"))) {
                 byte[] body = exchange.getRequestBody().readNBytes(MAX_UPLOAD + 1);
                 if (body.length > MAX_UPLOAD) send(exchange, 413, "text/plain", "Too large");
@@ -278,8 +285,8 @@ public final class Server implements AutoCloseable {
             case "provider-add" -> tell(search.providers().add(new String(body, StandardCharsets.UTF_8)), "Search site added.");
             case "provider-make" -> {
                 Map<?, ?> given = Json.parse(new String(body, StandardCharsets.UTF_8)) instanceof Map<?, ?> m ? m : Map.of();
-                String[] said = Stream.of("address", "username", "password", "cookie").map(k -> given.get(k) instanceof String s ? s : "").toArray(String[]::new);
-                Providers.Made made = search.providers().make(said[0], said[1], said[2], said[3]);
+                String[] said = Stream.of("address", "username", "password", "cookie", "userAgent").map(k -> given.get(k) instanceof String s ? s : "").toArray(String[]::new);
+                Providers.Made made = search.providers().make(said[0], said[1], said[2], said[3], said[4]);
                 accountFor = made.account() ? said[0] : "";
                 autopilot.say(made.said());
                 return made.added();
@@ -331,6 +338,23 @@ public final class Server implements AutoCloseable {
     }
 
     private void tell(String problem, String success) { autopilot.say(problem == null ? success : problem); }
+
+    private void handleBrowserSignIn(HttpExchange exchange, byte[] body) throws IOException {
+        Map<?, ?> given = body.length == 0 ? Map.of() : Json.parse(new String(body, StandardCharsets.UTF_8)) instanceof Map<?, ?> m ? m : Map.of();
+        String providerId = given.get("id") instanceof String s ? s.strip() : "";
+        String address = given.get("address") instanceof String s ? s.strip() : "";
+        Providers.BrowserSignIn result = !providerId.isEmpty()
+                ? search.providers().browserSignInForProvider(providerId)
+                : search.providers().browserSignInForAddress(address);
+        if (!result.said().isBlank()) autopilot.say(result.said());
+        Json j = new Json().object()
+                .put("ok", result.ok())
+                .put("cookie", result.cookie())
+                .put("userAgent", result.userAgent())
+                .put("message", result.said())
+                .endObject();
+        send(exchange, result.ok() ? 200 : 400, "application/json", j.toString());
+    }
 
     private void setFolder(String path) {
         try {
@@ -486,7 +510,8 @@ public final class Server implements AutoCloseable {
     }
 
     private String providerState() {
-        Json j = new Json().object().put("version", search.providers().version()).put("accountFor", accountFor).key("limits").object();
+        Json j = new Json().object().put("version", search.providers().version()).put("accountFor", accountFor)
+                .put("browserSignIn", search.providers().browserSignInAvailable()).key("limits").object();
         for (String key : new String[] {"providerSeconds", "providerCacheMinutes", "providerGapMs"}) j.put(key, Settings.number(config, key));
         j.endObject().key("providers").array();
         for (Providers.Listed l : search.providers().list()) {

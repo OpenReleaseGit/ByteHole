@@ -7,25 +7,37 @@ const SERVERS = { prowlarr: ['Prowlarr', 'http://localhost:9696'], jackett: ['Ja
 export function createProviders({ send, demo }) {
   const open = new Set(), busy = new Set();
   // The site being added and the account for it, kept while the list is drawn again.
-  const blank = { username: '', password: '', cookie: '' };
-  let address = '', account = { ...blank }, wants = false, making = false;
+  const blank = { username: '', password: '', cookie: '', userAgent: '' };
+  let address = '', account = { ...blank }, wants = false, making = false, signingIn = false;
 
   const read = async () => (demo ? demoProviders() : (await fetch('/api/providers')).json());
+
+  async function browserSignIn(payload) {
+    if (demo) return { ok: false, cookie: '', userAgent: '', message: '' };
+    const reply = await fetch('/api/provider-browser-signin', {
+      method: 'POST',
+      headers: { 'X-ByteHole': '1' },
+      body: JSON.stringify(payload),
+    }).catch(() => null);
+    if (!reply) return { ok: false, cookie: '', userAgent: '', message: '' };
+    return reply.json().catch(() => ({ ok: reply.ok, cookie: '', userAgent: '', message: '' }));
+  }
 
   /** Fills the container and keeps it up to date with what is clicked in it. */
   async function draw(container) {
     const state = await read().catch(() => null);
     if (!state) return container.replaceChildren(make('p', 'warning', 'The list of search sites could not be read.'));
     const again = () => container.isConnected && draw(container);
+    const hasBrowserSignIn = !!state.browserSignIn;
     container.className = 'providers';
     container.replaceChildren(
-      maker(again),
-      ...state.providers.map((p) => site(p, again)),
+      maker(again, hasBrowserSignIn),
+      ...state.providers.map((p) => site(p, again, hasBrowserSignIn)),
       extras(state, again),
       make('h3', '', 'Search servers you run'), ...servers(state.servers, again));
   }
 
-  function site(p, again) {
+  function site(p, again, hasBrowserSignIn) {
     const [level, words] = health(p);
     const dot = make('span', 'seeds', '', make('i', 'dot'), words);
     dot.dataset.level = level;
@@ -47,7 +59,7 @@ export function createProviders({ send, demo }) {
     if (fields.length) buttons.append(action(p.login ? 'Sign in' : 'Options', () => { open.has(p.id) ? open.delete(p.id) : open.add(p.id); again(); }, 'ghost' + (open.has(p.id) ? ' on' : '')));
     if (p.own) buttons.append(action('Remove', () => run('provider-remove'), 'ghost'));
     const row = make('div', 'site', '', make('div', '', '', make('b', '', p.name), make('small', 'faint', p.about)), dot, buttons, turn);
-    if (open.has(p.id)) row.append(form(p, fields, run));
+    if (open.has(p.id)) row.append(form(p, fields, run, again, hasBrowserSignIn));
     return row;
   }
 
@@ -61,7 +73,7 @@ export function createProviders({ send, demo }) {
     return ['none', 'not tried yet'];
   }
 
-  function form(p, fields, run) {
+  function form(p, fields, run, again, hasBrowserSignIn) {
     const inputs = {};
     const box = make('form', 'signin');
     for (const f of fields) {
@@ -77,11 +89,26 @@ export function createProviders({ send, demo }) {
         if (f.type === 'checkbox') input.checked = !!f.value && f.value !== 'false';
         else input.value = f.value;
         if (f.type === 'password' && f.saved) input.placeholder = 'Saved';
+        if (f.name === 'user_agent' && !input.value) input.placeholder = 'Matches the browser the cookie came from';
       }
       inputs[f.name] = input;
       box.append(make('label', '', '', make('span', '', f.label), input));
     }
-    const buttons = make('span', 'pair', '', make('button', 'primary', p.login ? 'Sign in' : 'Save'));
+    const submit = make('button', 'primary', p.login ? 'Sign in' : 'Save');
+    submit.disabled = busy.has(p.id);
+    const buttons = make('span', 'pair', '', submit);
+    if (p.login && hasBrowserSignIn) {
+      const browserButton = action(busy.has(p.id) ? 'Waiting for browser…' : 'Sign in with browser', async () => {
+        busy.add(p.id);
+        again();
+        const result = await browserSignIn({ id: p.id });
+        if (result.ok) open.delete(p.id);
+        busy.delete(p.id);
+        again();
+      }, 'ghost');
+      browserButton.disabled = busy.has(p.id);
+      buttons.append(browserButton);
+    }
     if (p.login && fields.some((f) => f.saved)) buttons.append(action('Sign out', () => run('provider-signout'), 'ghost'));
     box.append(buttons);
     box.addEventListener('submit', (e) => {
@@ -95,17 +122,16 @@ export function createProviders({ send, demo }) {
   }
 
   /** Adds a site from its address alone. */
-  function maker(again) {
+  function maker(again, hasBrowserSignIn) {
+    const busyNow = making || signingIn;
     const input = make('input'), add = make('button', 'primary', making ? 'Working it out…' : 'Add site');
     input.placeholder = 'Address of a site, such as example.org';
     input.setAttribute('aria-label', 'Address of the site to add');
     input.spellcheck = false;
     input.value = address;
-    input.disabled = add.disabled = making;
+    input.disabled = add.disabled = busyNow;
     input.addEventListener('input', () => { address = input.value; });
-    const box = make('form', 'adder', '', input, add);
-    box.addEventListener('submit', async (e) => {
-      e.preventDefault();
+    const submitSite = async () => {
       if (!address.trim()) return;
       making = true;
       again();
@@ -114,22 +140,57 @@ export function createProviders({ send, demo }) {
       else if ((await read().catch(() => null))?.accountFor === address.trim()) wants = true;
       making = false;
       again();
+    };
+    const box = make('form', 'adder', '', input, add);
+    box.addEventListener('submit', (e) => {
+      e.preventDefault();
+      submitSite();
     });
-    const hint = make('p', 'faint', making ? 'Trying real searches on the site. This can take a minute.' : 'ByteHole works out how to search it, and adds it only if a real search finds torrents. ');
-    if (!making) hint.append(action(wants ? 'It needs no account' : 'It needs an account', () => { wants = !wants; again(); }, 'ghost'));
-    return make('div', 'maker', '', box, ...(wants ? [accountForm()] : []), hint);
+    const hint = make('p', 'faint', making ? 'Trying real searches on the site. This can take a minute.'
+      : signingIn ? 'Finish signing in in the browser window, then close it to continue.'
+      : 'ByteHole works out how to search it, and adds it only if a real search finds torrents. ');
+    if (!busyNow) hint.append(action(wants ? 'It needs no account' : 'It needs an account', () => { wants = !wants; again(); }, 'ghost'));
+    return make('div', 'maker', '', box, ...(wants ? [accountForm(again, hasBrowserSignIn, submitSite, input)] : []), hint);
   }
 
   /** Where the account for a new site is filled in. */
-  function accountForm() {
+  function accountForm(again, hasBrowserSignIn, submitSite, addressInput) {
+    const busyNow = making || signingIn;
     const row = (name, label, type, placeholder = '') => {
       const input = make('input');
-      Object.assign(input, { type, placeholder, value: account[name], disabled: making, autocomplete: 'off' });
+      Object.assign(input, { type, placeholder, value: account[name], disabled: busyNow, autocomplete: 'off' });
       input.addEventListener('input', () => { account[name] = input.value; });
       return make('label', '', '', make('span', '', label), input);
     };
-    return make('div', 'signin', '', row('username', 'User name', 'text'), row('password', 'Password', 'password'), row('cookie', 'Or a cookie', 'password', 'For sites with a captcha'),
-      make('p', 'faint', 'Your sign-in is kept encrypted on this PC and sent only to that site. For a cookie: sign in with your browser, press F12, open Network, reload, click the first line and copy what follows "Cookie:" under the request headers.'));
+    const parts = [
+      row('username', 'User name', 'text'),
+      row('password', 'Password', 'password'),
+      row('cookie', 'Or a cookie', 'password', 'For sites with a captcha or Cloudflare'),
+      row('userAgent', 'User-Agent (optional)', 'text', 'Matches the browser the cookie came from'),
+    ];
+    if (hasBrowserSignIn) {
+      const signInButton = action(signingIn ? 'Waiting for browser…' : 'Sign in with browser', async () => {
+        if (!address.trim()) { addressInput.focus(); return; }
+        signingIn = true;
+        again();
+        const result = await browserSignIn({ address: address.trim() });
+        signingIn = false;
+        if (result.ok) {
+          account.cookie = result.cookie || account.cookie;
+          account.userAgent = result.userAgent || account.userAgent;
+          again();
+          await submitSite();
+          return;
+        }
+        again();
+      }, 'ghost');
+      signInButton.disabled = busyNow;
+      parts.push(make('span', 'pair', '', signInButton));
+    }
+    parts.push(make('p', 'faint', hasBrowserSignIn
+      ? 'Your sign-in is kept encrypted on this PC and sent only to that site. Use Sign in with browser for Cloudflare or captcha sites, or paste both Cookie and User-Agent from DevTools (F12 → Network).'
+      : 'Your sign-in is kept encrypted on this PC and sent only to that site. For a cookie: sign in with your browser, press F12, open Network, reload, click the first line and copy both "Cookie:" and "User-Agent:" under the request headers.'));
+    return make('div', 'signin', '', ...parts);
   }
 
   function extras(state, again) {

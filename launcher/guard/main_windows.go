@@ -141,7 +141,7 @@ func (g *guard) serve(client net.Conn) error {
 		return err
 	}
 	g.starting.Lock()
-	process, stdin, stdout, err := start(token, dir, request.Items)
+	process, stdin, stdout, err := start(token, dir, request)
 	g.starting.Unlock()
 	if err != nil {
 		return err
@@ -238,7 +238,7 @@ func integrity(token windows.Token) (uint32, error) {
 }
 
 // start runs the download service on the user's desktop and returns the ends of its pipes.
-func start(token windows.Token, dir string, items []string) (process windows.Handle, stdin, stdout *os.File, err error) {
+func start(token windows.Token, dir string, request engine.Request) (process windows.Handle, stdin, stdout *os.File, err error) {
 	childIn, stdin, err := pipe(true)
 	if err != nil {
 		return 0, nil, nil, err
@@ -261,12 +261,12 @@ func start(token windows.Token, dir string, items []string) (process windows.Han
 		return 0, nil, nil, err
 	}
 	var environment []uint16
-	for _, entry := range engine.Environment(entries) {
+	for _, entry := range engine.BridgeEnvironment(entries, request.BridgeURL, request.BridgeToken) {
 		environment = append(append(environment, utf16.Encode([]rune(entry))...), 0)
 	}
 	environment = append(environment, 0)
 	program := engine.Program(dir)
-	command, err := windows.UTF16PtrFromString(windows.ComposeCommandLine(append([]string{program}, engine.Arguments(dir, true, items)...)))
+	command, err := windows.UTF16PtrFromString(windows.ComposeCommandLine(append([]string{program}, engine.Arguments(dir, true, request.Items)...)))
 	if err != nil {
 		return 0, nil, nil, err
 	}
