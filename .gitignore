@@ -2,3 +2,4 @@ target/
 dist/
 *.syso
 launcher/*.zip
+launcher/setup/*.ttf

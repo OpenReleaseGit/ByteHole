@@ -23,6 +23,17 @@ public final class Overdrive {
     /** The saved original values exist exactly while the tuning is in place. */
     public boolean isApplied() { return Files.exists(snapshot); }
 
+    /** Whether the tuning was set up for a copy of ByteHole in another folder, such as the portable version. Its firewall rule names that copy. */
+    public boolean isForAnotherCopy() {
+        if (!isApplied()) return false;
+        try {
+            String saved = Files.readString(snapshot).replace("\\\\", "\\").replace("\\u0027", "'").replace("\\u0026", "&");
+            return ProcessHandle.current().info().command().map(program -> !saved.contains(program)).orElse(false);
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
     public boolean isBusy() { return busy; }
 
     /** Runs in the background and reports the outcome as a sentence for the user. */

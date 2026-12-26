@@ -60,6 +60,7 @@ var (
 	dwmSetWindowAttr   = dwmapi.NewProc("DwmSetWindowAttribute")
 	getModuleHandle    = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetModuleHandleW")
 	showMessage        = registered("ByteHole.Show")
+	quitMessage        = registered("ByteHole.Quit") // from the installer
 	taskbarCreated     = registered("TaskbarCreated")
 	activeShell        *shell // the window procedure is a plain function, so it finds the shell here
 )
@@ -127,9 +128,7 @@ func newShell(view web.WebView, exe string) *shell {
 // install adds the tray icon and takes over the window's close button.
 func (s *shell) install(startHidden bool) {
 	activeShell = s
-	dark, caption := uint32(1), uint32(0x00060403) // BGR
-	dwmSetWindowAttr.Call(s.window, 20, uintptr(unsafe.Pointer(&dark)), 4)
-	dwmSetWindowAttr.Call(s.window, 35, uintptr(unsafe.Pointer(&caption)), 4)
+	darken(s.window)
 
 	instance, _, _ := getModuleHandle.Call(0)
 	small, _, _ := getSystemMetrics.Call(49) // SM_CXSMICON
@@ -144,6 +143,13 @@ func (s *shell) install(startHidden bool) {
 	if startHidden {
 		s.hide()
 	}
+}
+
+// darken gives a window a black title bar.
+func darken(window uintptr) {
+	dark, caption := uint32(1), uint32(0x00060403) // BGR
+	dwmSetWindowAttr.Call(window, 20, uintptr(unsafe.Pointer(&dark)), 4)
+	dwmSetWindowAttr.Call(window, 35, uintptr(unsafe.Pointer(&caption)), 4)
 }
 
 func (s *shell) remove() {
@@ -169,6 +175,9 @@ func shellProc(window, message, wparam, lparam uintptr) uintptr {
 		return 0
 	case showMessage:
 		s.show()
+		return 0
+	case quitMessage:
+		s.quit()
 		return 0
 	case wmGetMinMaxInfo:
 		if s.shape != shapeFull { // the usual smallest size does not apply to the small shapes
@@ -252,10 +261,7 @@ func (s *shell) command(what string) string {
 	case what == "startup-on":
 		setValue(runKey, appName, `"`+s.exe+`" --tray`)
 	case what == "startup-off":
-		if key, err := registry.OpenKey(registry.CURRENT_USER, runKey, registry.SET_VALUE); err == nil {
-			key.DeleteValue(appName)
-			key.Close()
-		}
+		deleteValue(runKey, appName)
 	case what == "tray-on" || what == "tray-off":
 		s.closeToTray.Store(what == "tray-on")
 	case what == "autodock-on" || what == "autodock-off":
@@ -355,7 +361,7 @@ func isDefault() bool {
 	return getValue(classesKey+`.torrent`, "") == torrentType
 }
 
-// refreshRegistration repairs the entries after the portable exe has been moved to another folder.
+// refreshRegistration repairs the entries when ByteHole moves to another folder, as from the portable version to the installed one.
 func refreshRegistration(exe string) {
 	if command := getValue(classesKey+torrentType+`\shell\open\command`, ""); command != "" && !strings.Contains(command, `"`+exe+`"`) {
 		register(exe)

@@ -65,6 +65,7 @@ public final class Server implements AutoCloseable {
         this.search = new Search(config);
         this.phone = new PhoneDoor(config, this::handlePhone);
         this.overdrive = new Overdrive(home.data());
+        if (overdrive.isForAnotherCopy()) autopilot.say("ByteHole has moved to a new folder. Turn Overdrive off and on again so it covers this one.");
         this.linkWatch = new LinkWatch(home.data());
         this.checks = new Checks(downloads, config, linkWatch::link, autopilot::say);
         byte[] random = new byte[24];

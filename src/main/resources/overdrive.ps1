@@ -57,6 +57,7 @@ if ($Mode -eq 'apply') {
             wifi       = Get-WifiPowerSaving
             power      = [regex]::Match((& powercfg /getactivescheme | Out-String), $Guid).Value
             scan       = $(if ($SkipScan) { $Program } else { '' })
+            program    = $Program
         }
         $before | ConvertTo-Json | Set-Content -LiteralPath $Snapshot -Encoding UTF8
     }

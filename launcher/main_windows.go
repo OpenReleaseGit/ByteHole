@@ -1,10 +1,9 @@
-// ByteHole launcher: one exe that carries the Java runtime and the app. It unpacks both to %LOCALAPPDATA%\ByteHole on
-// first use, starts the download service, and shows its interface in a native WebView2 window with a tray icon.
+// ByteHole launcher: starts the download service from the folders next to it and shows its interface in a native
+// WebView2 window with a tray icon. The same program installs, updates and removes ByteHole; see setup_windows.go.
 package main
 
 import (
 	"bufio"
-	_ "embed"
 	"errors"
 	"fmt"
 	"os"
@@ -19,14 +18,6 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// The runtime is kept apart from the app so an update leaves javaw.exe, and the firewall rule that names it, in place.
-//
-//go:embed runtime.zip
-var runtimeZip []byte
-
-//go:embed app.zip
-var appZip []byte
-
 const (
 	appName     = "ByteHole"
 	windowClass = "webview" // the class go-webview2 registers for its window
@@ -40,6 +31,9 @@ var (
 )
 
 func main() {
+	if handled := setup(os.Args[1:]); handled {
+		return
+	}
 	if err := run(); err != nil {
 		alert(appName+" could not start.\n\n"+err.Error(), 0x10)
 		os.Exit(1)
@@ -62,15 +56,10 @@ func run() error {
 		return err
 	}
 	base := filepath.Join(cache, appName)
-	runtime, err := unpack(base, "runtime", runtimeZip)
-	if err != nil {
-		return err
+	runtime, app := filepath.Join(filepath.Dir(exe), "runtime"), filepath.Join(filepath.Dir(exe), "app")
+	if !isDir(runtime) || !isDir(app) {
+		return errors.New("Some of its files are missing. Run ByteHole-Setup.exe again to repair it.")
 	}
-	app, err := unpack(base, "app", appZip)
-	if err != nil {
-		return err
-	}
-	go os.RemoveAll(filepath.Join(cache, "GreedyTorrent")) // the unpacked files of the app's first name
 	refreshRegistration(exe)
 
 	startHidden := false
@@ -88,7 +77,6 @@ func run() error {
 		"--enable-native-access=ALL-UNNAMED",
 		"--sun-misc-unsafe-memory-access=allow",
 		"-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8",
-		"-Dbytehole.home=" + filepath.Dir(exe),
 		"-Dlibtorrent4j.jni.path=" + filepath.Join(app, "native", "libtorrent4j.dll"),
 		"-cp", filepath.Join(app, "lib", "*"),
 		"app.bytehole.Main",
@@ -155,7 +143,7 @@ func run() error {
 	case strings.HasPrefix(line, "BYTEHOLE_ERROR "):
 		return errors.New(strings.TrimPrefix(line, "BYTEHOLE_ERROR "))
 	default:
-		return fmt.Errorf("the download service did not start. Details are in ByteHoleData\\bytehole.log")
+		return fmt.Errorf("the download service did not start. Details are in %s", filepath.Join(cache, dataName, "bytehole.log"))
 	}
 }
 
