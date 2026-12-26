@@ -21,6 +21,7 @@ import app.bytehole.search.Provider;
 import app.bytehole.search.Providers;
 import app.bytehole.win.Overdrive;
 import app.bytehole.win.Windows;
+import app.bytehole.win.Opener;
 import app.bytehole.win.WindowsRule;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -71,6 +72,7 @@ public final class Server implements AutoCloseable {
         this.search = new Search(config);
         this.phone = new PhoneDoor(config, this::handlePhone);
         this.overdrive = new Overdrive(home.data());
+        if (overdrive.isForAnotherCopy()) autopilot.say("ByteHole has moved to a new folder. Turn Overdrive off and on again so it covers this one.");
         this.linkWatch = new LinkWatch(home.data());
         this.checks = new Checks(downloads, config, linkWatch::link, autopilot::say);
         this.assistant = new Assistant(home, Assistant.reach(downloads, config, search, checks, linkWatch::link, overdrive::isApplied,
@@ -315,6 +317,8 @@ public final class Server implements AutoCloseable {
             Path before = config.chosenDir();
             config.downloadDir(dir);
             try {
+                String program = System.getProperty("bytehole.program");
+                if (program != null && config.downloadDir().startsWith(Path.of(program))) throw new IOException("ByteHole itself is installed there.");
                 Files.createDirectories(config.downloadDir());
                 Files.delete(Files.createTempFile(config.downloadDir(), "bytehole", ".tmp"));
             } catch (IOException e) {
@@ -335,7 +339,7 @@ public final class Server implements AutoCloseable {
 
     private void open(String folder) {
         try {
-            new ProcessBuilder(Windows.PRESENT ? "explorer.exe" : "xdg-open", folder).start();
+            Opener.open(folder);
         } catch (IOException e) {
             Log.error("Could not open " + folder, e);
             autopilot.say("Could not open " + folder);

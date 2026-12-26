@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds dist/ByteHole.exe on Linux, macOS or WSL.
+# Builds dist/ByteHole-Setup.exe, the installer, on Linux, macOS or WSL.
 # Needs JDK 25, Maven, Go, Python 3 with pip, zip and unzip.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -13,7 +13,7 @@ mvn -q $test_flag package
 
 stage=target/stage
 rm -rf "$stage"
-mkdir -p "$stage/app/lib" "$stage/app/native" "$stage/unpacked" dist
+mkdir -p "$stage/app/lib" "$stage/app/native" "$stage/unpacked" "$stage/payload" dist
 
 mvn -q -Pwindows dependency:copy-dependencies -DincludeScope=runtime -DoutputDirectory="$PWD/$stage/jars"
 cp target/bytehole.jar "$stage/app/lib/"
@@ -24,7 +24,9 @@ for jar in "$stage"/jars/*.jar; do
   esac
 done
 cp -r licenses "$stage/app/"
-(cd "$stage/app" && zip -q -9 -X -r "$OLDPWD/launcher/app.zip" . -FS)
+# What the uninstaller takes the changes in Windows back with.
+cp src/main/resources/overdrive.ps1 src/main/resources/security.ps1 launcher/undo.ps1 "$stage/app/"
+cp src/main/resources/web/fonts/*.ttf launcher/setup/
 
 # A ready-made Windows Java runtime, so no Windows machine is needed to build.
 if [ ! -f target/runtime.zip ]; then
@@ -35,21 +37,35 @@ if [ ! -f target/runtime.zip ]; then
   rm -rf "$runtime/include"
   (cd "$runtime" && zip -q -9 -X -r "$OLDPWD/target/runtime.zip" .)
 fi
-cp target/runtime.zip launcher/runtime.zip
 
 cp launcher/icons/app.ico launcher/icons/file.ico "$stage/"
-cat > "$stage/winres.json" <<JSON
+
+# program NAME DESCRIPTION [TAGS] [PACKAGE] compiles one of the programs in launcher/.
+program() {
+  cat > "$stage/winres.json" <<JSON
 {
   "RT_GROUP_ICON": { "#1": { "0000": "app.ico" }, "#2": { "0000": "file.ico" } },
   "RT_MANIFEST": { "#1": { "0409": {
-    "identity": { "name": "ByteHole", "version": "$VERSION.0" }, "description": "ByteHole",
+    "identity": { "name": "ByteHole", "version": "$VERSION.0" }, "description": "$2",
     "minimum-os": "win10", "execution-level": "as invoker", "dpi-awareness": "per monitor v2", "long-path-aware": true } } },
   "RT_VERSION": { "#1": { "0000": {
     "fixed": { "file_version": "$VERSION.0", "product_version": "$VERSION.0" },
-    "info": { "0409": { "FileDescription": "ByteHole", "ProductName": "ByteHole", "FileVersion": "$VERSION",
-      "ProductVersion": "$VERSION", "OriginalFilename": "ByteHole.exe" } } } } }
+    "info": { "0409": { "FileDescription": "$2", "ProductName": "ByteHole", "FileVersion": "$VERSION",
+      "ProductVersion": "$VERSION", "OriginalFilename": "$1.exe" } } } } }
 }
 JSON
-go run "$WINRES" make --in "$stage/winres.json" --out launcher/rsrc --arch amd64
-(cd launcher && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w -H windowsgui" -o ../dist/ByteHole.exe .)
-ls -lh dist/ByteHole.exe
+  go run "$WINRES" make --in "$stage/winres.json" --out "launcher/${4:-.}/rsrc" --arch amd64
+  (cd launcher && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -tags "${3:-}" \
+    -ldflags "-s -w -H windowsgui -X main.version=$VERSION" -o "../dist/$1.exe" "${4:-.}")
+}
+
+# The installer is the same program carrying the finished app.
+program ByteHoleGuard "ByteHole Guard" "" ./guard
+mv dist/ByteHoleGuard.exe "$stage/app/"
+program ByteHole ByteHole
+cp dist/ByteHole.exe "$stage/payload/"
+cp -r "$stage/app" "$stage/payload/"
+unzip -q target/runtime.zip -d "$stage/payload/runtime"
+(cd "$stage/payload" && zip -q -9 -X -r "$OLDPWD/launcher/payload.zip" . -FS)
+program ByteHole-Setup "ByteHole Setup" setup
+ls -lh dist/ByteHole-Setup.exe

@@ -4,7 +4,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-/** Where the portable app keeps its data: next to the exe when that is writable, otherwise in the user profile. */
+/** Where the app keeps its data: in the user profile, apart from the program, so updates and removal leave it alone. */
 public final class Home {
     private static final String DATA_DIR = "ByteHoleData", OLD_DATA_DIR = "GreedyTorrentData";
 
@@ -15,12 +15,6 @@ public final class Home {
     }
 
     public static Home locate() throws IOException {
-        String exeDir = System.getProperty("bytehole.home");
-        if (exeDir != null && !exeDir.isBlank()) {
-            Path beside = Path.of(exeDir, DATA_DIR);
-            adopt(beside);
-            if (isWritable(beside)) return at(beside);
-        }
         String local = System.getenv("LOCALAPPDATA");
         Path base = local != null ? Path.of(local) : Path.of(System.getProperty("user.home"), ".local", "share");
         adopt(base.resolve(DATA_DIR));
@@ -44,16 +38,6 @@ public final class Home {
             if (Files.exists(log)) Files.move(log, dir.resolve("bytehole.log"));
         } catch (IOException e) {
             // Still in use or read-only: start fresh and leave the old folder alone.
-        }
-    }
-
-    private static boolean isWritable(Path dir) {
-        try {
-            Files.createDirectories(dir);
-            Files.delete(Files.createTempFile(dir, "probe", null));
-            return true;
-        } catch (IOException e) {
-            return false;
         }
     }
 

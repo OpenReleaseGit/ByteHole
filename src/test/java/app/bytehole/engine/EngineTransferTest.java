@@ -224,19 +224,25 @@ class EngineTransferTest {
     @Test
     void aRunningDownloadFollowsTheFolderAndIsWrittenNowhereElse() throws Exception {
         Path seedDir = Files.createDirectories(temp.resolve("seed/ByteHole")), folder = Files.createDirectories(seedDir.resolve("pack"));
-        byte[] content = new byte[300 << 20];
+        byte[] content = new byte[40 << 20];
         new Random(12).nextBytes(content);
         Files.write(folder.resolve("big.bin"), content);
         Path torrent = temp.resolve("pack.torrent"), chosen = temp.resolve("chosen");
         Files.write(torrent, new TorrentBuilder().path(folder.toFile()).setPrivate(true).generate().entry().bencode());
-        Config seedConfig = config("m", seedDir), config = config("n", temp.resolve("first"));
-        try (TorrentEngine seeder = new TorrentEngine(Home.at(temp.resolve("m")), seedConfig);
+        // The first peer only has half, so the download is sure to be under way when the folder changes.
+        Path halfDir = temp.resolve("half/ByteHole");
+        Files.write(Files.createDirectories(halfDir.resolve("pack")).resolve("big.bin"), java.util.Arrays.copyOf(java.util.Arrays.copyOf(content, content.length / 2), content.length));
+        Config halfConfig = config("h", halfDir), seedConfig = config("m", seedDir), config = config("n", temp.resolve("first"));
+        try (TorrentEngine half = new TorrentEngine(Home.at(temp.resolve("h")), halfConfig);
+             TorrentEngine seeder = new TorrentEngine(Home.at(temp.resolve("m")), seedConfig);
              TorrentEngine leecher = new TorrentEngine(Home.at(temp.resolve("n")), config)) {
             seeder.addFile(torrent, false);
             String id = await(seeder, t -> t.phase() == Phase.SEEDING).id();
+            half.addFile(torrent, false);
+            await(half, t -> t.done() > 0 && t.phase() == Phase.DOWNLOADING);
             leecher.addFile(torrent, false);
             await(leecher, t -> t.saveDir().equals(temp.resolve("first/ByteHole").toString()));
-            leecher.connectPeer(id, "127.0.0.1", seedConfig.listenPort());
+            leecher.connectPeer(id, "127.0.0.1", halfConfig.listenPort());
             long held = await(leecher, t -> t.done() > 0).done();
             leecher.pause(id);
             assertTrue(await(leecher, t -> t.phase() == Phase.PAUSED).done() < content.length, "the download must still be under way");

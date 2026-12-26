@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<title>ByteHole Setup</title>
+<style>
+@font-face { font-family: Michroma; src: url(Michroma.ttf); font-display: block; }
+@font-face { font-family: Barlow; font-weight: 400; src: url(Barlow-Regular.ttf); font-display: block; }
+@font-face { font-family: Barlow; font-weight: 500; src: url(Barlow-Medium.ttf); font-display: block; }
+@font-face { font-family: Barlow; font-weight: 600; src: url(Barlow-SemiBold.ttf); font-display: block; }
+:root { --ink: #f4eefc; --faint: #9d92b0; --line: #2b2540; --pink: #ffb4ec; --amber: #ffc46b; --space: #08070f; --panel: #14111d; --raised: #1f1a2c; --hover: #2a2439; --dark: #1a0b24; }
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; background: var(--space); color: var(--ink); font: 400 14.5px/1.5 Barlow, "Segoe UI", sans-serif; user-select: none; cursor: default; -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 2px solid var(--pink); outline-offset: 3px; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
+#brand { position: fixed; left: 32px; top: 26px; font: 400 12px Michroma; letter-spacing: .34em; }
+#version { position: fixed; right: 32px; top: 24px; font-size: 13px; color: var(--faint); }
+section { position: fixed; }
+h1 { font: 400 25px/1.3 Michroma; }
+p { color: var(--faint); text-wrap: pretty; }
+#start { right: 44px; top: 0; bottom: 0; width: 392px; display: grid; align-content: center; gap: 20px; }
+#start h1 + p { margin-top: 10px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; }
+.option { width: 100%; display: flex; align-items: center; gap: 14px; padding: 13px 16px; text-align: left; }
+.option + .option { border-top: 1px solid var(--line); }
+.option > span { flex: 1; min-width: 0; }
+.option b { display: block; font-weight: 500; }
+.option small { display: block; font-size: 13px; line-height: 1.4; color: var(--faint); overflow-wrap: anywhere; }
+.option i { flex: none; position: relative; width: 42px; height: 24px; border-radius: 99px; background: var(--hover); transition: background .2s; }
+.option i::after { content: ""; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: transform .2s cubic-bezier(.3, 1.4, .5, 1); }
+.option[aria-checked=true] i { background: var(--pink); }
+.option[aria-checked=true] i::after { background: var(--dark); transform: translateX(18px); }
+.option em { flex: none; padding: 5px 13px; border-radius: 9px; background: var(--raised); font-style: normal; font-weight: 500; font-size: 13px; transition: background .15s; }
+.option:hover em { background: var(--hover); }
+.option:focus-visible { outline-offset: -3px; border-radius: 16px; }
+.go { display: flex; gap: 10px; }
+.go button { height: 46px; padding: 0 24px; border-radius: 13px; background: var(--raised); font-weight: 500; font-size: 15px; transition: background .15s; }
+.go button:hover { background: var(--hover); }
+.go .main { background: var(--pink); color: var(--dark); font-weight: 600; min-width: 150px; }
+.go .main:hover { background: #fff; }
+.problem { padding-left: 14px; border-left: 3px solid var(--amber); color: var(--ink); }
+#pick { right: 44px; top: 0; bottom: 0; width: 392px; display: grid; align-content: center; gap: 14px; }
+#drives { display: flex; flex-wrap: wrap; gap: 8px; }
+#drives button { padding: 6px 13px; border-radius: 11px; background: var(--raised); text-align: left; font-weight: 500; line-height: 1.3; }
+#drives button:hover { background: var(--hover); }
+#drives button[aria-pressed=true] { background: var(--pink); color: var(--dark); }
+#drives small { display: block; font-weight: 400; font-size: 12px; opacity: .75; }
+#here { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+#here button { flex: none; width: 32px; height: 32px; border-radius: 9px; background: var(--raised); display: grid; place-items: center; }
+#here button:hover { background: var(--hover); }
+#here button:disabled { opacity: .35; cursor: default; }
+#here span { min-width: 0; font-weight: 500; overflow-wrap: anywhere; line-height: 1.35; }
+#folders { height: 190px; overflow-y: auto; padding: 6px; scrollbar-width: thin; scrollbar-color: var(--hover) transparent; }
+#folders button { width: 100%; display: flex; align-items: center; gap: 11px; padding: 7px 9px; border-radius: 9px; text-align: left; overflow-wrap: anywhere; }
+#folders button:hover { background: var(--raised); }
+#folders p { padding: 8px 9px; }
+#pick svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
+#folders svg { color: var(--pink); }
+#pick .hint { font-size: 13px; overflow-wrap: anywhere; }
+#work, #end { left: 0; right: 0; bottom: 40px; display: grid; justify-items: center; gap: 6px; text-align: center; }
+#work p { font-size: 16px; color: var(--ink); }
+#work small { font-size: 13px; color: var(--faint); }
+#end { bottom: 34px; }
+#end p { max-width: 520px; }
+#end .go { margin-top: 14px; }
+section { animation: rise .45s cubic-bezier(.2, .8, .2, 1); }
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+@media (prefers-reduced-motion: reduce) { section { animation: none; } }
+</style>
+<canvas aria-hidden="true"></canvas>
+<div id="brand">BYTEHOLE</div>
+<div id="version"></div>
+
+<section id="start" hidden>
+  <div><h1></h1><p></p></div>
+  <div class="card" id="options"></div>
+  <p class="problem" role="alert" hidden></p>
+  <div class="go"><button class="main"></button><button class="other"></button></div>
+</section>
+<section id="pick" hidden>
+  <h1>Pick a place</h1>
+  <div id="drives"></div>
+  <div class="card">
+    <div id="here"><button aria-label="Up one folder"><svg viewBox="0 0 18 18"><path d="M9 15V3.5M4 8l5-5 5 5"/></svg></button><span></span></div>
+    <div id="folders"></div>
+  </div>
+  <p class="hint"></p>
+  <p class="problem" role="alert" hidden></p>
+  <div class="go"><button class="main">Use this folder</button><button class="other">Back</button></div>
+</section>
+<section id="work" hidden aria-live="polite"><p></p><small></small></section>
+<section id="end" hidden><h1></h1><p></p><div class="go"><button class="main"></button><button class="other"></button></div></section>
+
+<script>
+const $ = (query) => document.querySelector(query);
+const ask = (what, detail = {}) => window.bhSetup(what, JSON.stringify(detail));
+let state, folder, leave = false;
+const choice = { desktop: true, forget: false };
+const removing = () => state.mode === 'remove';
+
+// ---- Screens ----
+
+const only = (name) => { for (const id of ['start', 'pick', 'work', 'end']) $('#' + id).hidden = id !== name; };
+
+/** A long path may break between its folders. */
+const breakable = (path) => path.replaceAll('\\', '\\\u200b');
+
+function option(title, detail, name) {
+  const button = document.createElement('button'), text = document.createElement('span');
+  button.className = 'option';
+  button.append(text);
+  for (const [tag, value] of [['b', title], ['small', detail]]) {
+    const part = document.createElement(tag);
+    part.textContent = breakable(value);
+    if (value) text.append(part);
+  }
+  if (name) {
+    button.setAttribute('role', 'switch');
+    button.setAttribute('aria-checked', choice[name]);
+    button.append(document.createElement('i'));
+    button.onclick = () => { choice[name] = !choice[name]; button.setAttribute('aria-checked', choice[name]); };
+  } else {
+    const change = document.createElement('em');
+    change.textContent = 'Change';
+    button.append(change);
+    button.onclick = () => window.bhSetup('browse', folder.replace(/\\ByteHole$/i, '\\'));
+  }
+  return button;
+}
+
+function showStart(problem = '') {
+  const [title, text, go] = {
+    install: ['Install ByteHole', 'Free, and ready in a few seconds. Windows will ask for your permission.', 'Install'],
+    update: ['Update ByteHole', 'Your downloads and settings stay as they are, and carry on afterwards. Windows will ask for your permission.', 'Update'],
+    repair: ['Repair ByteHole', 'This version is already installed. Installing it again replaces its program files and keeps your downloads and settings. Windows will ask for your permission.', 'Repair'],
+    remove: ['Remove ByteHole?', 'First it takes back what it changed in Windows. Files you have downloaded stay where they are.' + ' Windows will ask for your permission.', 'Remove'],
+  }[state.mode];
+  $('#start h1').textContent = title;
+  $('#start p').textContent = text;
+  const options = [];
+  if (removing()) options.push(option('Forget my list and settings', 'Your ChatGPT sign-in and voices too. Leave this off if you might come back.', 'forget'));
+  if (state.mode === 'install') {
+    options.push(option('Install in', folder), option('Put a shortcut on the desktop', '', 'desktop'));
+  }
+  $('#options').replaceChildren(...options);
+  $('#options').hidden = !options.length;
+  $('#start .problem').textContent = problem;
+  $('#start .problem').hidden = !problem;
+  $('#start .main').textContent = leave ? 'Remove anyway' : go;
+  $('#start .other').textContent = removing() ? 'Keep it' : 'Cancel';
+  only('start');
+  scene.aim(0.27, 0.5, 74, { right: 0.5 });
+}
+
+// ---- Picking a folder ----
+
+let place = '';
+const gigabytes = (bytes) => bytes >= 1e12 ? (bytes / 1e12).toFixed(1) + ' TB' : Math.round(bytes / 1e9) + ' GB';
+const inside = (path, name) => path + (path.endsWith('\\') ? '' : '\\') + name;
+
+function showPicker(found) {
+  place = found.path;
+  $('#drives').replaceChildren(...(found.drives || []).map((drive) => {
+    const button = document.createElement('button'), free = document.createElement('small');
+    button.textContent = drive.path.slice(0, 2);
+    free.textContent = gigabytes(drive.free) + ' free';
+    button.append(free);
+    button.setAttribute('aria-pressed', place.toLowerCase().startsWith(drive.path.toLowerCase()));
+    button.onclick = () => window.bhSetup('browse', drive.path);
+    return button;
+  }));
+  $('#here span').textContent = breakable(place);
+  $('#here button').disabled = !found.parent;
+  $('#here button').onclick = () => window.bhSetup('browse', found.parent);
+  const rows = found.folders.map((name) => {
+    const button = document.createElement('button');
+    button.innerHTML = '<svg viewBox="0 0 18 18"><path d="M2 14.5v-11h5l1.7 2H16v9z"/></svg>';
+    button.append(name);
+    button.onclick = () => window.bhSetup('browse', inside(place, name));
+    return button;
+  });
+  if (!rows.length) {
+    rows.push(document.createElement('p'));
+    rows[0].textContent = found.closed ? "Windows doesn't let you open this folder." : 'No folders in here.';
+  }
+  $('#folders').replaceChildren(...rows);
+  $('#folders').scrollTop = 0;
+  $('#pick .hint').textContent = 'ByteHole goes in ' + breakable(/\\ByteHole$/i.test(place) ? place : inside(place, 'ByteHole'));
+  $('#pick .problem').hidden = true;
+  if ($('#pick').hidden) only('pick');
+}
+$('#pick .main').onclick = () => window.bhSetup('choose', place);
+$('#pick .other').onclick = () => showStart();
+
+function begin() {
+  shown = target = 0;
+  finished = false;
+  $('#work p').textContent = 'Getting ready';
+  $('#work small').textContent = removing() ? '' : 'ByteHole will be ready in a moment.';
+  only('work');
+  scene.aim(0.5, 0.42, 74, { bottom: 0.83 });
+  if (removing()) ask('remove', { forget: choice.forget, leave });
+  else ask('install', { dir: folder, desktop: choice.desktop });
+}
+
+function showEnd() {
+  const gone = removing();
+  $('#end h1').textContent = gone ? 'ByteHole is gone' : { install: 'ByteHole is installed', update: 'ByteHole is up to date', repair: 'ByteHole is repaired' }[state.mode];
+  $('#end p').textContent = gone ? 'Files you downloaded are still where you saved them.' : 'Find it in the Start menu any time. To remove it, use Installed apps in Windows Settings.';
+  $('#end .main').textContent = gone ? 'Close' : 'Open ByteHole';
+  $('#end .other').textContent = 'Close';
+  $('#end .other').hidden = gone;
+  only('end');
+  $('#end .main').focus({ focusVisible: false });
+  scene.aim(0.5, 0.36, 72, { bottom: 0.66 });
+  scene.wave();
+}
+
+$('#start .main').onclick = begin;
+$('#start .other').onclick = $('#end .other').onclick = () => ask('close');
+$('#end .main').onclick = () => ask(removing() ? 'close' : 'open');
+
+// What the installer calls while it works.
+let shown = 0, target = 0, finished = false;
+window.setup = {
+  progress(what, progress) { $('#work p').textContent = what; target = progress; },
+  done() { target = 1; finished = true; },
+  failed(why, canLeave) { leave = canLeave; shown = target = 0; finished = false; showStart(why); },
+  listing: showPicker,
+  folder(dir, why) {
+    if (dir) { folder = dir; showStart(); return; }
+    $('#pick .problem').textContent = why;
+    $('#pick .problem').hidden = false;
+  },
+};
+
+// ---- The black hole, drawn as in the app ----
+
+const scene = (() => {
+  const TAU = Math.PI * 2, canvas = $('canvas'), g = canvas.getContext('2d');
+  const HALO = [[1.74, '#3b2a8c'], [1.52, '#8f6bff'], [1.33, '#ffb4ec'], [1.15, '#ffffff']];
+  const VORTEX = [
+    { at: 1.24, width: 0.05, color: '#ffb4ec', arcs: [[0.0, 1.5], [3.3, 1.1]] },
+    { at: 1.425, width: 0.05, color: '#ffffff', arcs: [[0.9, 1.2], [3.7, 0.8], [5.3, 0.5]] },
+    { at: 1.63, width: 0.05, color: '#c9b3ff', arcs: [[2.1, 1.6], [5.4, 0.9]] },
+    { at: 1.9, width: 0.035, color: '#8f6bff', arcs: [[0.3, 1.5], [2.6, 1.1], [4.4, 1.6]] },
+  ];
+  const BAND = [[2.3, 0.8, 0.13, '#ff8a4c'], [2.04, 0.68, 0.075, '#ffc46b'], [1.84, 0.6, 0.04, '#fff0c2']];
+  const COLORS = [['#3fa7ff', '#bfe6ff'], ['#19c7a3', '#b8f5e3'], ['#ff7a59', '#ffd0a6'], ['#f2b84b', '#fff0c2'], ['#ff5fa8', '#ffc9e3']];
+  const sky = Array.from({ length: 110 }, () => ({ x: Math.random(), y: Math.random(), size: 0.5 + Math.random() * 1.1, phase: Math.random() * TAU }));
+  const planets = COLORS.map(([color, light], i) => ({ color, light, orbit: 3.1 + i * 0.42, angle: i * 2.4, size: 0.13 + (i * 7 % 4) * 0.025, ringed: i % 2 === 1 }));
+  const bits = [], calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let clock = 0, power = 0, wave = -9, placed = false;
+  let x = 0.27, y = 0.5, hole = 74, toX = x, toY = y, toHole = hole, clear = {};
+
+  function circle(cx, cy, r, color) { g.fillStyle = color; g.beginPath(); g.arc(cx, cy, r, 0, TAU); g.fill(); }
+
+  /** How visible something in orbit is here: it fades out before it reaches the words. */
+  function visible(px, py, margin) {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    const room = Math.min((clear.right || 9) * w - px, (clear.bottom || 9) * h - py) - margin;
+    return Math.min(1, Math.max(0, room / 24));
+  }
+
+  function draw(dt) {
+    const w = canvas.clientWidth, h = canvas.clientHeight, ratio = Math.min(devicePixelRatio || 1, 2);
+    if (!w || !h) return;
+    if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) { canvas.width = Math.round(w * ratio); canvas.height = Math.round(h * ratio); }
+    g.setTransform(ratio, 0, 0, ratio, 0, 0);
+    clock += dt;
+    const working = !$('#work').hidden, follow = calm ? 1 : 1 - Math.exp(-dt * 4);
+    power += ((working ? 1 : 0) - power) * follow;
+    x += (toX - x) * follow; y += (toY - y) * follow; hole += (toHole - hole) * follow;
+    // The number never jumps: it catches up with the real progress, and the last screen waits for it.
+    if (working) {
+      shown = Math.min(target, shown + dt * Math.max(0.25, (target - shown) * 3));
+      if (finished && shown >= 1) showEnd();
+    }
+    const cx = x * w, cy = y * h;
+
+    g.fillStyle = '#08070f';
+    g.fillRect(0, 0, w, h);
+    for (const s of sky) {
+      g.globalAlpha = 0.25 + 0.3 * Math.sin(clock * 0.8 + s.phase) ** 2;
+      circle(s.x * w, s.y * h, s.size, '#cfc4e6');
+    }
+    g.globalAlpha = 1;
+
+    // Orbits and planets. While it works, everything is pulled closer and turns faster.
+    for (const p of planets) {
+      const orbit = hole * p.orbit * (1 - 0.12 * power);
+      p.angle += dt * (0.18 + 0.7 * power) * 3 / p.orbit;
+      p.x = cx + Math.cos(p.angle) * orbit;
+      p.y = cy + Math.sin(p.angle) * orbit * 0.8;
+      g.strokeStyle = '#1d1830';
+      g.lineWidth = 1;
+      g.beginPath(); g.ellipse(cx, cy, orbit, orbit * 0.8, 0, 0, TAU); g.stroke();
+      if (working && Math.random() < dt * 9) bits.push({ angle: p.angle, orbit: orbit / hole, color: p.color, size: 1.2 + Math.random() * 1.8 });
+    }
+    for (let i = bits.length - 1; i >= 0; i--) {
+      const b = bits[i];
+      b.orbit -= dt * (0.5 + 1.6 / b.orbit);
+      b.angle += dt * 5 / b.orbit;
+      if (b.orbit < 1.1) { bits.splice(i, 1); continue; }
+      const bx = cx + Math.cos(b.angle) * b.orbit * hole, by = cy + Math.sin(b.angle) * b.orbit * hole * 0.8;
+      g.globalAlpha = visible(bx, by, 0);
+      circle(bx, by, b.size, b.color);
+    }
+    g.globalAlpha = 1;
+    planets.forEach((p) => drawPlanet(p, cx, cy));
+
+    // The hole.
+    band(cx, cy, false);
+    for (const [at, color] of HALO) circle(cx, cy, hole * at * (1 + 0.012 * Math.sin(clock * 2 + at * 5) * (0.4 + power)), color);
+    g.lineCap = 'round';
+    for (const ring of VORTEX) {
+      g.strokeStyle = ring.color;
+      g.lineWidth = hole * ring.width;
+      const turn = clock * (0.3 + 1.2 * power) * Math.pow(ring.at, -1.5) * 1.6;
+      for (const [start, length] of ring.arcs) { g.beginPath(); g.arc(cx, cy, hole * ring.at, start + turn, start + turn + length); g.stroke(); }
+    }
+    g.lineCap = 'butt';
+    circle(cx, cy, hole, '#000');
+    band(cx, cy, true);
+
+    if (working) {
+      // Progress, as the bars that show speed in the app.
+      g.lineWidth = hole * 0.035;
+      for (let i = 0; i < 90; i++) {
+        const a = -Math.PI / 2 + i / 90 * TAU, lit = i / 90 < shown, length = hole * (lit ? 0.2 : 0.09);
+        g.strokeStyle = lit ? '#ffb4ec' : '#3a3350';
+        g.beginPath();
+        g.moveTo(cx + Math.cos(a) * hole * 2.5, cy + Math.sin(a) * hole * 2.5);
+        g.lineTo(cx + Math.cos(a) * (hole * 2.5 + length), cy + Math.sin(a) * (hole * 2.5 + length));
+        g.stroke();
+      }
+      g.fillStyle = '#f4eefc';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.font = `400 ${hole * 0.4}px Michroma, sans-serif`;
+      g.fillText(Math.round(shown * 100), cx, cy - hole * 0.14);
+      g.fillStyle = '#ffb4ec';
+      g.font = `400 ${hole * 0.15}px Michroma, sans-serif`;
+      g.fillText('%', cx, cy + hole * 0.2);
+    }
+    const age = clock - wave;
+    if (age < 2.4) {
+      g.strokeStyle = `rgba(255, 180, 236, ${0.7 * (1 - age / 2.4)})`;
+      g.lineWidth = 2;
+      g.beginPath(); g.arc(cx, cy, hole * (1 + 6 * age / 2.4), 0, TAU); g.stroke();
+    }
+  }
+
+  function band(cx, cy, near) {
+    for (const [rx, ry, thick, color] of BAND) {
+      g.strokeStyle = color;
+      g.lineWidth = hole * thick;
+      g.beginPath();
+      g.ellipse(cx, cy, hole * rx, hole * ry, -0.12, near ? -0.01 : Math.PI - 0.01, near ? Math.PI + 0.01 : TAU + 0.01);
+      g.stroke();
+    }
+  }
+
+  function drawPlanet(p, cx, cy) {
+    const size = p.size * hole, seen = visible(p.x, p.y, size * 1.8), away = Math.atan2(p.y - cy, p.x - cx);
+    const ring = (from, to) => {
+      g.strokeStyle = p.light;
+      g.lineWidth = Math.max(1.5, size * 0.16);
+      g.beginPath(); g.ellipse(p.x, p.y, size * 1.75, size * 0.5, 0.35, from, to); g.stroke();
+    };
+    if (!seen) return;
+    g.globalAlpha = seen;
+    if (p.ringed) ring(Math.PI, TAU);
+    g.save();
+    g.beginPath(); g.arc(p.x, p.y, size, 0, TAU); g.clip();
+    g.fillStyle = p.color;
+    g.fillRect(p.x - size, p.y - size, size * 2, size * 2);
+    g.globalAlpha = 0.75 * seen;
+    g.fillStyle = p.light;
+    g.fillRect(p.x - size, p.y - size * 0.45, size * 2, size * 0.3);
+    g.globalAlpha = 0.5 * seen;
+    circle(p.x + Math.cos(away) * size * 0.7, p.y + Math.sin(away) * size * 0.7, size, '#05040a');
+    g.restore();
+    if (p.ringed) ring(0, Math.PI);
+    g.globalAlpha = 1;
+  }
+
+  return {
+    draw,
+    /** Moves the hole. Nothing in orbit is drawn beyond the edges given, where the words are. */
+    aim(ax, ay, size, edges) { clear = edges; toX = ax; toY = ay; toHole = size; if (!placed) { x = ax; y = ay; hole = size; placed = true; } },
+    wave() { wave = clock; },
+  };
+})();
+
+let last = performance.now();
+(function frame(now) {
+  scene.draw(Math.min(0.05, Math.max(0, (now - last) / 1000)));
+  last = now;
+  requestAnimationFrame(frame);
+})(last);
+
+(async () => {
+  state = JSON.parse(await ask('state'));
+  folder = state.dir;
+  $('#version').textContent = 'Version ' + state.version;
+  await document.fonts.ready;
+  showStart();
+  $('#start .main').focus({ focusVisible: false });
+})();
+</script>
+</html>
