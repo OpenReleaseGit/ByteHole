@@ -24,7 +24,11 @@
 <div id="banner" class="glass" hidden><span id="banner-text"></span><button id="banner-act" class="primary"></button></div>
 <section id="discover" class="glass" hidden></section>
 
-<button id="link" class="chip" aria-expanded="false"><i class="dot"></i><span id="link-label">Connection</span></button>
+<div id="top-right">
+  <button id="update-chip" class="chip" hidden aria-expanded="false"><i class="dot"></i><span id="update-label">Update</span></button>
+  <button id="link" class="chip" aria-expanded="false"><i class="dot"></i><span id="link-label">Connection</span></button>
+</div>
+<section id="update-card" class="glass card" hidden></section>
 <section id="link-card" class="glass card" hidden>
   <h3 id="link-title"></h3>
   <p id="link-adapter" class="faint"></p>
@@ -157,6 +161,14 @@
     <header><h2 id="lb-title"></h2><button id="lb-close" class="x" type="button" aria-label="Close preview">×</button></header>
     <img id="lb-img" class="lightbox-img" alt="">
     <footer><small id="lb-meta" class="faint"></small><button id="lb-get" class="primary" type="button">Get</button></footer>
+  </div>
+</section>
+
+<section id="updating-veil" class="veil" hidden role="status" aria-live="polite">
+  <div class="glass sheet updating">
+    <div class="orb"></div>
+    <h2 id="updating-title">Updating ByteHole…</h2>
+    <p id="updating-detail" class="faint"></p>
   </div>
 </section>
 

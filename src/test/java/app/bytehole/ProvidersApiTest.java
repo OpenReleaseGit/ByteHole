@@ -216,5 +216,45 @@ class ProvidersApiTest {
                 .header("Cookie", "bytehole=" + key)
                 .GET().build(), HttpResponse.BodyHandlers.ofByteArray());
         assertEquals(404, thumbNegative.statusCode());
+
+        // 6. /api/providers exposes Python runtime info and /api/plugin-install-file installs + lists + removes a plugin.
+        @SuppressWarnings("unchecked")
+        Map<String, Object> py = (Map<String, Object>) afterJson.get("python");
+        assertEquals(Boolean.TRUE, py.get("available"), listedAfter.body());
+        String pyPlugin = """
+                from novaprinter import prettyPrinter
+                class api_plug(object):
+                    url = 'https://example.org'
+                    name = 'API Plug'
+                    supported_categories = {'all': '0', 'movies': '1'}
+                    def search(self, what, cat='all'):
+                        prettyPrinter({'link': 'magnet:?xt=urn:btih:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 'name': what, 'size': '50 MB', 'seeds': 4, 'leech': 1, 'engine_url': self.url})
+                """;
+        HttpResponse<String> plugInstalled = client.send(HttpRequest.newBuilder(URI.create(origin + "/api/plugin-install-file?name=api_plug.py"))
+                .header("Cookie", "bytehole=" + key)
+                .header("X-ByteHole", "1")
+                .POST(HttpRequest.BodyPublishers.ofString(pyPlugin))
+                .build(), HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, plugInstalled.statusCode(), plugInstalled.body());
+
+        HttpResponse<String> withPlug = client.send(HttpRequest.newBuilder(URI.create(origin + "/api/providers"))
+                .header("Cookie", "bytehole=" + key)
+                .GET().build(), HttpResponse.BodyHandlers.ofString());
+        assertTrue(withPlug.body().contains("API Plug"), withPlug.body());
+
+        HttpResponse<String> plugRemoved = client.send(HttpRequest.newBuilder(URI.create(origin + "/api/plugin-remove?id=api_plug"))
+                .header("Cookie", "bytehole=" + key)
+                .header("X-ByteHole", "1")
+                .POST(HttpRequest.BodyPublishers.noBody())
+                .build(), HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, plugRemoved.statusCode());
+
+        // 7. /api/update returns current version and status JSON.
+        HttpResponse<String> updateResp = client.send(HttpRequest.newBuilder(URI.create(origin + "/api/update"))
+                .header("Cookie", "bytehole=" + key)
+                .GET().build(), HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, updateResp.statusCode());
+        assertTrue(updateResp.body().contains("\"version\""), updateResp.body());
+        assertTrue(updateResp.body().contains("\"state\":\"idle\""), updateResp.body());
     }
 }

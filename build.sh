@@ -5,6 +5,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 JRE_VERSION=25.0.5.1
+PYTHON_EMBED_VERSION=3.12.10
+PYTHON_EMBED_URL="https://www.python.org/ftp/python/${PYTHON_EMBED_VERSION}/python-${PYTHON_EMBED_VERSION}-embed-amd64.zip"
 WINRES=github.com/tc-hib/go-winres@v0.3.3
 VERSION=$(sed -n 's:.*<version>\(.*\)</version>.*:\1:p' pom.xml | head -1)
 
@@ -38,6 +40,11 @@ if [ ! -f target/runtime.zip ]; then
   (cd "$runtime" && zip -q -9 -X -r "$OLDPWD/target/runtime.zip" .)
 fi
 
+# Official Windows embeddable Python 3 runtime for qBittorrent-compatible search plugins.
+if [ ! -f target/python-embed.zip ]; then
+  curl -fsSL "$PYTHON_EMBED_URL" -o target/python-embed.zip
+fi
+
 cp launcher/icons/app.ico launcher/icons/file.ico "$stage/"
 
 # program NAME DESCRIPTION [TAGS] [PACKAGE] compiles one of the programs in launcher/.
@@ -66,6 +73,7 @@ program ByteHole ByteHole
 cp dist/ByteHole.exe "$stage/payload/"
 cp -r "$stage/app" "$stage/payload/"
 unzip -q target/runtime.zip -d "$stage/payload/runtime"
+unzip -q target/python-embed.zip -d "$stage/payload/python"
 (cd "$stage/payload" && zip -q -9 -X -r "$OLDPWD/launcher/payload.zip" . -FS)
 program ByteHole-Setup "ByteHole Setup" setup
 ls -lh dist/ByteHole-Setup.exe

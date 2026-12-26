@@ -150,14 +150,20 @@ public final class Providers {
 
     /** Asks one provider, for no longer than the user's limit or {@code most}. A slow one carries on, so that what it fetches is not wasted. */
     public Answer ask(Provider provider, String query, Duration most) {
+        return ask(provider, query, "all", most);
+    }
+
+    /** Asks one provider within a category (for plugins/providers that support category-scoped searches). */
+    public Answer ask(Provider provider, String query, String category, Duration most) {
         Health before = health(provider);
         if (before.state() == State.RESTING) return new Answer(List.of(), provider.name() + " keeps failing, so it is resting for " + Math.max(1, (before.restUntil() - System.currentTimeMillis()) / 60_000) + " minutes.");
         Duration patience = limits.patience().compareTo(most) < 0 ? limits.patience() : most;
+        String cat = category == null || category.isBlank() ? "all" : category;
         long start = System.nanoTime();
         CompletableFuture<Answer> answer = new CompletableFuture<>();
         Thread.ofVirtual().name("provider-" + provider.id()).start(() -> {
             try {
-                List<Result> found = provider.search(query);
+                List<Result> found = provider.search(query, cat);
                 health.put(provider.id(), new Health(State.GOOD, (System.nanoTime() - start) / 1_000_000, found.size(), System.currentTimeMillis(), null, 0, 0));
                 answer.complete(new Answer(found, null));
             } catch (IOException | RuntimeException e) {

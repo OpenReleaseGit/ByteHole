@@ -146,18 +146,18 @@ func TestLeftInPlace(t *testing.T) {
 
 func TestSwapInPutsTheOldVersionBackWhenItFails(t *testing.T) {
 	dir := t.TempDir()
-	put(t, dir, exeName, `app\old.jar`, `runtime\old.dll`, `.new\`+exeName, `.new\app\new.jar`) // no new runtime
+	put(t, dir, exeName, `app\old.jar`, `runtime\old.dll`, `python\old.dll`, `.new\`+exeName, `.new\app\new.jar`) // no new runtime/python
 	if err := swapIn(filepath.Join(dir, ".new"), dir); err == nil {
 		t.Fatal("half a program was accepted")
 	}
 	os.RemoveAll(filepath.Join(dir, ".new"))
-	expectFiles(t, dir, exeName, `app\old.jar`, `runtime\old.dll`)
+	expectFiles(t, dir, exeName, `app\old.jar`, `python\old.dll`, `runtime\old.dll`)
 
-	put(t, dir, `.new\`+exeName, `.new\app\new.jar`, `.new\runtime\new.dll`)
+	put(t, dir, `.new\`+exeName, `.new\app\new.jar`, `.new\runtime\new.dll`, `.new\python\new.dll`)
 	if err := swapIn(filepath.Join(dir, ".new"), dir); err != nil {
 		t.Fatal(err)
 	}
-	expectFiles(t, dir, exeName, `app\new.jar`, `runtime\new.dll`)
+	expectFiles(t, dir, exeName, `app\new.jar`, `python\new.dll`, `runtime\new.dll`)
 }
 
 func TestUnregisterTakesBackOnlyItsOwnEntries(t *testing.T) {

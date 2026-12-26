@@ -4,9 +4,11 @@ package main
 
 import (
 	"bufio"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -86,6 +88,8 @@ func run() error {
 			// The service is more trusted than what it would open, so programs and web pages are opened from here.
 			if place, found := strings.CutPrefix(lines.Text(), "BYTEHOLE_OPEN "); found {
 				openURL(place)
+			} else if encoded, found := strings.CutPrefix(lines.Text(), "BYTEHOLE_UPDATE "); found {
+				launchInstaller(encoded, cache)
 			} else if strings.HasPrefix(lines.Text(), "BYTEHOLE_") {
 				select {
 				case first <- lines.Text():
@@ -137,4 +141,24 @@ func showWindow(url, profile, exe string, startHidden bool) error {
 	w.Navigate(url)
 	w.Run()
 	return nil
+}
+
+// launchInstaller starts a downloaded ByteHole-Setup executable verified to live inside %LOCALAPPDATA%\ByteHoleData\update\.
+func launchInstaller(encoded, cache string) {
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(encoded))
+	if err != nil {
+		return
+	}
+	path := filepath.Clean(string(raw))
+	updateDir := filepath.Join(cache, dataName, "update")
+	if !within(path, updateDir) || !strings.EqualFold(filepath.Ext(path), ".exe") || !isFile(path) {
+		return
+	}
+	var args []string
+	if installedAt() != "" {
+		args = []string{"--quiet", "--reopen"}
+	}
+	cmd := exec.Command(path, args...)
+	cmd.Dir = updateDir
+	_ = cmd.Start()
 }

@@ -23,7 +23,7 @@ h3 { font: 600 11px Barlow; letter-spacing: .14em; text-transform: uppercase; co
 #space { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
 .glass { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; }
 #brand, #readout { z-index: var(--z-hud); }
-.chip, #dock, .drawer { z-index: var(--z-panel); }
+.chip, #top-right, #dock, .drawer { z-index: var(--z-panel); }
 #omni, .card, #discover, #banner { z-index: var(--z-popover); }
 #menu { z-index: var(--z-menu); }
 .veil { z-index: var(--z-modal); }
@@ -35,8 +35,24 @@ h3 { font: 600 11px Barlow; letter-spacing: .14em; text-transform: uppercase; co
 #brand svg { width: 30px; height: 30px; }
 #brand span { color: var(--ink); }
 
-.chip { position: fixed; right: 22px; top: 18px; display: flex; align-items: center; gap: 9px; height: 34px; padding: 0 14px 0 12px; border-radius: 99px; background: var(--panel); border: 1px solid var(--line); font-weight: 500; font-size: 13px; transition: border-color .2s; }
+#top-right { position: fixed; right: 22px; top: 18px; display: flex; align-items: center; gap: 8px; }
+.chip { display: flex; align-items: center; gap: 9px; height: 34px; padding: 0 14px 0 12px; border-radius: 99px; background: var(--panel); border: 1px solid var(--line); font-weight: 500; font-size: 13px; transition: border-color .2s, background .15s; white-space: nowrap; }
 .chip:hover { background: var(--raised); }
+#update-chip { border-color: var(--pink); background: linear-gradient(90deg, rgba(255, 180, 236, .22) var(--pct, 0%), var(--panel) var(--pct, 0%)); }
+#update-chip[data-state=available] .dot, #update-chip[data-state=downloading] .dot { background: var(--pink); }
+#update-chip[data-state=downloading] .dot { animation: breathe 1s infinite; }
+#update-chip[data-state=ready] { border-color: var(--green); }
+#update-chip[data-state=ready] .dot { background: var(--green); }
+.update-notes { max-height: 150px; overflow: hidden auto; padding: 10px 12px; border-radius: 10px; background: var(--space); border: 1px solid var(--line); font: 400 12.5px/1.45 Barlow, "Segoe UI", sans-serif; color: var(--faint); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; scrollbar-width: thin; scrollbar-color: var(--hover) transparent; }
+.updating { width: min(420px, 90vw); padding: 30px 26px; align-items: center; text-align: center; }
+.updating .orb { width: 68px; height: 68px; border-radius: 50%; background: #000; border: 3px solid #fff; outline: 4px dashed var(--pink); outline-offset: 6px; animation: turn 10s linear infinite; }
+.cat-bar { padding-bottom: 2px; }
+.search-bar { flex-wrap: wrap; }
+.search-controls { flex-wrap: wrap; }
+.plugin-head { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
+}
 .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
 [data-level=warn] .dot, [data-level=waiting] .dot, [data-level=limited] .dot { background: var(--amber); }
 [data-level=bad] .dot, [data-level=blocked] .dot { background: var(--red); }
@@ -384,7 +400,9 @@ body.strip #strip { display: flex; animation: unfurl .45s cubic-bezier(.2, .8, .
 #strip-buttons svg, #mini-bar svg { width: 18px; height: 18px; fill: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 #mini-bar button:last-child { display: flex; align-items: center; gap: 6px; width: auto; margin-left: auto; padding: 0 12px 0 9px; font-weight: 600; background: var(--raised); }
 #strip-buttons .on svg { stroke: var(--pink); }
-@media (max-width: 1080px) { #brand span { display: none; } #omni { width: min(520px, calc(100vw - 460px)); } }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--pink); outline-offset: 2px; }
+@media (max-width: 1180px) { #brand span { display: none; } #omni { width: min(460px, calc(100vw - 440px)); } }
+@media (max-width: 720px) { #omni { top: 60px; width: calc(100vw - 32px); } #discover { top: 112px; max-height: calc(100vh - 200px); } .card { width: min(330px, calc(100vw - 32px)); right: 16px; } #top-right { right: 16px; } }
 
 #picker .sheet { width: min(760px, 94vw); height: min(620px, 88vh); }
 #p-bar, #p-new-row { display: flex; gap: 8px; }

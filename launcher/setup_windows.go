@@ -60,8 +60,8 @@ func setup(args []string) bool {
 	if len(payload) == 0 && !removing {
 		return false
 	}
-	if err := runSetup(options["dir"], options["uninstall-from"], removing, has("quiet")); err != nil {
-		if !has("quiet") {
+	if err := runSetup(options["dir"], options["uninstall-from"], removing, has("quiet"), has("reopen")); err != nil {
+		if !has("quiet") || has("reopen") {
 			alert(sentence(err), 0x30)
 		}
 		os.Exit(1)
@@ -69,7 +69,7 @@ func setup(args []string) bool {
 	return true
 }
 
-func runSetup(dir, from string, removing, quiet bool) error {
+func runSetup(dir, from string, removing, quiet, reopen bool) error {
 	p, err := findPlaces()
 	if err != nil {
 		return err
@@ -99,7 +99,13 @@ func runSetup(dir, from string, removing, quiet bool) error {
 		}
 	}
 	if quiet {
-		return p.setupQuietly(state)
+		if err := p.setupQuietly(state); err != nil {
+			return err
+		}
+		if reopen && state.Mode != "remove" {
+			return openInstalled()
+		}
+		return nil
 	}
 	if !p.setupWindow(state) {
 		return p.setupPlainly(state)

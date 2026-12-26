@@ -26,6 +26,11 @@ public interface Provider {
     /** Runs in a thread of its own and is cut off when it takes too long. Exceptions become the provider's health. */
     List<Result> search(String query) throws IOException, InterruptedException;
 
+    /** Category-aware search (e.g. qBittorrent categories like movies, tv, music, games, anime, software, books). */
+    default List<Result> search(String query, String category) throws IOException, InterruptedException {
+        return search(query);
+    }
+
     /** Turns a result of this provider into a torrent file or magnet link. */
     default Web.Reply fetch(Result result) throws IOException, InterruptedException {
         return result.link().startsWith("magnet:") ? new Web.Reply(null, result.link()) : Web.get(result.link());

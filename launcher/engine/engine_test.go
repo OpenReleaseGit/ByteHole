@@ -36,3 +36,22 @@ func TestBridgeEnvironment(t *testing.T) {
 		t.Fatalf("expected non-hex token rejected, got %v", rejected)
 	}
 }
+
+func TestArgumentsIncludePythonAndUpdater(t *testing.T) {
+	args := Arguments(`C:\Program Files\ByteHole`, true, []string{"magnet:?xt=urn:btih:abc"})
+	hasPython, hasUpdater, hasGuarded := false, false, false
+	for _, a := range args {
+		if a == `-Dbytehole.python=C:\Program Files\ByteHole/python/python.exe` || a == `-Dbytehole.python=C:\Program Files\ByteHole\python\python.exe` {
+			hasPython = true
+		}
+		if a == "-Dbytehole.updater=true" {
+			hasUpdater = true
+		}
+		if a == "-Dbytehole.guarded=true" {
+			hasGuarded = true
+		}
+	}
+	if !hasPython || !hasUpdater || !hasGuarded {
+		t.Fatalf("missing expected JVM flags in %v", args)
+	}
+}

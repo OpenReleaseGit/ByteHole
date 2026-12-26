@@ -3,10 +3,18 @@ import { $, action, make, size } from './util.js';
 import { demoSearch, demoFeeds } from './demo.js';
 
 const GROUPS = { ALL: 'All', VIDEO: 'Video', AUDIO: 'Audio', GAME: 'Games', SOFTWARE: 'Software', SYSTEM: 'OS', BOOK: 'Books', DATA: 'Data', OTHER: 'Other' };
+const CATEGORIES = [
+  ['all', 'All categories'], ['movies', 'Movies'], ['tv', 'TV'], ['music', 'Music'],
+  ['games', 'Games'], ['anime', 'Anime'], ['software', 'Software'], ['books', 'Books'],
+];
 const group = (r) => (GROUPS[r.type] ? r.type : 'OTHER');
 const SORTS = {
-  best: ['Best match'], seeds: ['Most seeds', (a, b) => b.seeds - a.seeds], popular: ['Most downloaded', (a, b) => b.popularity - a.popularity],
-  size: ['Largest', (a, b) => b.size - a.size], year: ['Newest', (a, b) => b.year - a.year],
+  best: ['Best match'],
+  seeds: ['Most seeds', (a, b) => b.seeds - a.seeds],
+  peers: ['Most peers', (a, b) => b.peers - a.peers],
+  popular: ['Most downloaded', (a, b) => b.popularity - a.popularity],
+  size: ['Largest', (a, b) => b.size - a.size],
+  year: ['Newest', (a, b) => b.year - a.year],
 };
 const ICONS = {
   VIDEO: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/>',
@@ -24,7 +32,7 @@ const short = new Intl.NumberFormat('en', { notation: 'compact' });
 export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
   const box = $('discover');
   const lightbox = $('lightbox');
-  let tab = 'results', found = null, timer = 0, sort = 'best', only = 'ALL', subOnly = 'ALL', added = new Set();
+  let tab = 'results', found = null, timer = 0, sort = 'best', only = 'ALL', subOnly = 'ALL', category = 'all', sourceFilter = 'ALL', added = new Set();
   let lbTrigger = null, lbResult = null, lbRowGet = null;
 
   const read = async (what) => (demo ? (what === 'search' ? demoSearch() : demoFeeds()) : (await fetch('/api/' + what)).json());
@@ -95,14 +103,16 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     });
   }
 
-  async function search(query) {
-    found = { query, running: true, results: [], problems: [], waiting: [] };
+  async function search(query, cat = category) {
+    category = cat || 'all';
+    found = { query, category, running: true, results: [], problems: [], waiting: [] };
     only = 'ALL';
     subOnly = 'ALL';
+    sourceFilter = 'ALL';
     added = new Set();
     closeLightbox(false);
     open('results');
-    await send('search', { q: query });
+    await send('search', { q: query, cat: category });
     poll();
   }
   async function poll() {
@@ -137,16 +147,34 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     body.scrollTop = tab === 'answers' ? body.scrollHeight : scrolled;
   }
 
+  function categoryBar() {
+    const bar = make('div', 'filters cat-bar');
+    bar.setAttribute('role', 'group');
+    bar.setAttribute('aria-label', 'Search category');
+    for (const [key, label] of CATEGORIES) {
+      bar.append(action(label, () => {
+        category = key;
+        if (found?.query) search(found.query, key);
+        else draw();
+      }, 'pill' + (key === category ? ' on' : '')));
+    }
+    return bar;
+  }
+
   function drawResults(body) {
+    body.append(categoryBar());
     if (!found?.query) {
-      body.append(make('p', 'faint', 'Search free films, music, books, Linux systems, open-source apps and research data, all at once. You can add your own sources under Where to search.'),
+      body.append(make('p', 'faint', 'Search free films, music, books, Linux systems, open-source apps, or add your own sites and qBittorrent Python plugins under Where to search.'),
         make('div', 'filters', '', ...IDEAS.map((idea) => action(idea, () => { $('omni-input').value = idea; search(idea); }, 'pill'))));
       return;
     }
-    const counts = { ALL: found.results.length };
-    for (const r of found.results) counts[group(r)] = (counts[group(r)] || 0) + 1;
+    const sources = [...new Set(found.results.map((r) => r.source).filter(Boolean))].sort();
+    if (sourceFilter !== 'ALL' && !sources.includes(sourceFilter)) sourceFilter = 'ALL';
+    const bySource = found.results.filter((r) => sourceFilter === 'ALL' || r.source === sourceFilter);
+    const counts = { ALL: bySource.length };
+    for (const r of bySource) counts[group(r)] = (counts[group(r)] || 0) + 1;
     if (!counts[only]) { only = 'ALL'; subOnly = 'ALL'; }
-    const primary = found.results.filter((r) => only === 'ALL' || group(r) === only);
+    const primary = bySource.filter((r) => only === 'ALL' || group(r) === only);
     const subCounts = {};
     if (only !== 'ALL') {
       for (const r of primary) if (r.sub) subCounts[r.sub] = (subCounts[r.sub] || 0) + 1;
@@ -156,16 +184,27 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     const results = subOnly === 'ALL' ? primary.slice() : primary.filter((r) => r.sub === subOnly);
     if (SORTS[sort][1]) results.sort(SORTS[sort][1]);
 
+    const controls = make('div', 'pair search-controls');
+    if (sources.length > 1) {
+      const src = make('select');
+      src.setAttribute('aria-label', 'Filter by source');
+      src.append(new Option(`All sources (${sources.length})`, 'ALL', false, sourceFilter === 'ALL'));
+      for (const s of sources) src.append(new Option(s, s, false, s === sourceFilter));
+      src.addEventListener('change', () => { sourceFilter = src.value; draw(); });
+      controls.append(src);
+    }
     const order = make('select');
     order.setAttribute('aria-label', 'Sort results');
     for (const [key, [label]] of Object.entries(SORTS)) order.append(new Option(label, key, false, key === sort));
     order.addEventListener('change', () => { sort = order.value; draw(); });
+    controls.append(order);
+
     const filters = make('div', 'filters', '', ...Object.entries(GROUPS).filter(([key]) => counts[key]).map(([key, label]) => {
       const pill = action(label, () => { only = key; subOnly = 'ALL'; draw(); }, 'pill' + (key === only ? ' on' : ''));
       pill.append(make('span', '', String(counts[key])));
       return pill;
     }));
-    if (primary.length) body.append(make('div', 'row', '', filters, order));
+    if (found.results.length) body.append(make('div', 'row search-bar', '', filters, controls));
     if (only !== 'ALL' && subKeys.length >= 2) {
       const subBar = make('div', 'filters sub');
       const allSub = action('All', () => { subOnly = 'ALL'; draw(); }, 'pill' + (subOnly === 'ALL' ? ' on' : ''));
@@ -183,14 +222,15 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     const list = make('div', 'results');
     for (const r of results) list.append(result(r));
     body.append(list);
-    if (!found.running && !results.length) body.append(make('p', 'faint', `Nothing found for “${found.query}”. Try fewer words, or add another place to search.`));
+    if (!found.running && !results.length) body.append(make('p', 'faint', `Nothing found for “${found.query}”. Try another category, fewer words, or add another place to search.`));
   }
 
   function result(r) {
     const health = r.seeds < 0 ? ['none', r.source === 'Internet Archive' || r.source === 'Blender open films' ? 'always online' : 'seeds not listed']
       : r.seeds === 0 ? ['bad', 'no seeds'] : [r.seeds < 5 ? 'warn' : 'good', r.seeds.toLocaleString() + (r.seeds === 1 ? ' seed' : ' seeds')];
     if (health[1] === 'always online') health[0] = 'good';
-    const seeds = make('span', 'seeds', '', make('i', 'dot'), health[1]);
+    const peerNote = r.peers >= 0 && r.seeds >= 0 ? ` · ${r.peers.toLocaleString()} ${r.peers === 1 ? 'peer' : 'peers'}` : '';
+    const seeds = make('span', 'seeds', '', make('i', 'dot'), health[1] + peerNote);
     seeds.dataset.level = health[0];
     const facts = [r.label, r.size > 0 && size(r.size), r.year > 0 && String(r.year), r.popularity > 0 && short.format(r.popularity) + ' downloads', r.license, r.source].filter(Boolean);
     const title = make('b', '', '', ...marked(r.title));
