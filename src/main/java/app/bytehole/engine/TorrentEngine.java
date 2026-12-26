@@ -26,6 +26,7 @@ import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -94,7 +95,7 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
     private static final long KEEP_FREE_BYTES = 300L << 20;
     /** What is left of each direction while a connection test runs, and how long that may last at most. */
     private static final int QUIET_BYTES = 8 << 10, QUIET_SECONDS = 40;
-    private static final int FLUSH_SECONDS = 20, GUARD_EVERY_SECONDS = 5, GUARDED_FILES = 3000;
+    private static final int FLUSH_SECONDS = 20, GUARD_EVERY_SECONDS = 5, GUARDED_FILES = 3000, RECHECK_STARTS_SECONDS = 15;
     /** From this file size on, a download that arrives in random order can hit the Windows limit {@link Rebuild} explains. */
     static long bigFileBytes = 32L << 30;
     private static final InetSocketAddress LATENCY_TARGET = new InetSocketAddress("1.1.1.1", 443);
@@ -140,6 +141,8 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
         String pathsFor = "";
         /** Until this tick libtorrent may be moving its files, so they are not held. */
         long looseUntil;
+        /** Its files may be written to again until this tick, while a recheck gets going. */
+        long unlockedUntil;
 
         Entry(String id, TorrentHandle handle, Extras extras) {
             this.id = id;
@@ -178,6 +181,8 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
     private long freeBytes = -1;
     private long quietUntil;
     private final FolderGuard guard = new FolderGuard();
+    /** Files the antivirus acted on, which are no longer protected. */
+    private final Set<Path> letGo = new HashSet<>();
 
     private volatile SessionView view = SessionView.EMPTY;
     private volatile String focusedId;
@@ -372,6 +377,8 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
         with(id, e -> {
             if (e.rebuild != null) return;
             e.trueSpeed.reset();
+            e.unlockedUntil = ticks + RECHECK_STARTS_SECONDS;
+            guardFolder();
             e.handle.forceRecheck();
         });
     }
@@ -397,6 +404,13 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
             else session.removeTorrent(e.handle);
             Files.deleteIfExists(resumeFile(id));
             Files.deleteIfExists(extrasFile(id));
+        });
+    }
+
+    @Override
+    public void letGo(Set<Path> files) {
+        submit(() -> {
+            if (letGo.addAll(files)) guardFolder();
         });
     }
 
@@ -798,8 +812,9 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
 
     /** Holds the download folder and everything ByteHole keeps in it, except what is on the move. */
     private void guardFolder() {
-        Set<Path> wanted = new LinkedHashSet<>();
+        Set<Path> wanted = new LinkedHashSet<>(), locked = new HashSet<>();
         if (Settings.on(config, "folderGuard")) {
+            boolean lock = Settings.on(config, "fileLock");
             Path root = config.downloadDir();
             wanted.add(root);
             for (Entry e : entries.values()) {
@@ -809,9 +824,12 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
                     e.paths = paths(e.handle.torrentFile(), e.pathsFor, root);
                 }
                 if (wanted.size() < GUARDED_FILES) wanted.addAll(e.paths);
+                // Only a complete torrent is never written to again, unless a recheck finds damage.
+                if (lock && ticks >= e.unlockedUntil && e.handle.status().isSeeding()) locked.addAll(e.paths);
             }
         }
-        guard.protect(wanted);
+        wanted.removeAll(letGo);
+        guard.protect(wanted, locked);
     }
 
     private static Set<Path> paths(TorrentInfo info, String savePath, Path root) {

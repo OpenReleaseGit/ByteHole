@@ -19,7 +19,7 @@ public final class Windows {
     private static final int ES_CONTINUOUS = 0x80000000, ES_SYSTEM_REQUIRED = 0x1;
 
     /** Sharing reading and writing but not deleting; the last flag is what lets a folder be opened at all. */
-    private static final int GENERIC_READ = 0x80000000, SHARE_READ_WRITE = 0x1 | 0x2, OPEN_EXISTING = 3, BACKUP_SEMANTICS = 0x02000000;
+    private static final int GENERIC_READ = 0x80000000, SHARE_READ = 0x1, SHARE_READ_WRITE = 0x1 | 0x2, OPEN_EXISTING = 3, BACKUP_SEMANTICS = 0x02000000;
 
     private Windows() {}
 
@@ -44,15 +44,18 @@ public final class Windows {
         }
     }
 
-    /** Opens a file or folder so that nobody can delete, rename or move it until it is closed. Null if that is not possible now. */
-    static FolderGuard.Hold holdAgainstDeletion(java.nio.file.Path path) throws java.io.IOException {
+    /**
+     * Opens a file or folder so that nobody can delete, rename or move it until it is closed, and with {@code locked}
+     * nobody can write to it either. Null if that is not possible now, such as while something is still writing to it.
+     */
+    static FolderGuard.Hold hold(java.nio.file.Path path, boolean locked) throws java.io.IOException {
         if (!PRESENT || !java.nio.file.Files.exists(path)) return null;
         try (Arena arena = Arena.ofConfined()) {
             String full = path.toAbsolutePath().toString();
             MemorySegment name = arena.allocateFrom(full.startsWith("\\\\") ? full : "\\\\?\\" + full, java.nio.charset.StandardCharsets.UTF_16LE);
             MemorySegment handle = (MemorySegment) function("kernel32", "CreateFileW", FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS,
                     ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.ADDRESS))
-                    .invokeExact(name, GENERIC_READ, SHARE_READ_WRITE, MemorySegment.NULL, OPEN_EXISTING, BACKUP_SEMANTICS, MemorySegment.NULL);
+                    .invokeExact(name, GENERIC_READ, locked ? SHARE_READ : SHARE_READ_WRITE, MemorySegment.NULL, OPEN_EXISTING, BACKUP_SEMANTICS, MemorySegment.NULL);
             if (handle.address() == -1) return null;
             return () -> close(handle);
         } catch (Throwable e) {
