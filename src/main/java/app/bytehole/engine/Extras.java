@@ -24,6 +24,8 @@ final class Extras {
     String oldDir = "";
     /** How much was in place before that move. The old files may go once the new ones are proven to hold as much. */
     long oldBytes;
+    /** Bytes that came from other torrents with the same files. */
+    long merged;
     SpeedHistory speeds = new SpeedHistory();
 
     static Extras load(Path file) {
@@ -39,6 +41,7 @@ final class Extras {
             extras.order = Long.parseLong(p.getProperty("order", "0"));
             extras.oldDir = p.getProperty("oldDir", "");
             extras.oldBytes = Long.parseLong(p.getProperty("oldBytes", "0"));
+            extras.merged = Long.parseLong(p.getProperty("merged", "0"));
             extras.speeds = SpeedHistory.parse(p.getProperty("speeds", ""));
         } catch (IOException | IllegalArgumentException e) {
             Log.error("Could not read " + file.getFileName(), e);
@@ -55,6 +58,7 @@ final class Extras {
         p.setProperty("order", Long.toString(order));
         p.setProperty("oldDir", oldDir);
         p.setProperty("oldBytes", Long.toString(oldBytes));
+        p.setProperty("merged", Long.toString(merged));
         p.setProperty("speeds", speeds.toString());
         try (Writer out = Files.newBufferedWriter(file)) {
             p.store(out, null);

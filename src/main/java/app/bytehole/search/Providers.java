@@ -226,25 +226,30 @@ public final class Providers {
 
     // ---- The user's own files ----
 
-    /** {@code said} is for the user either way. */
-    public record Made(boolean added, String said) {}
+    /** {@code account} means it needs one that was not given. {@code said} is for the user either way. */
+    public record Made(boolean added, boolean account, String said) {}
 
     /** Works out a site file from the site's address and adds it once it has found something real. Takes up to a minute and a half. */
-    public Made make(String address) {
+    public Made make(String address, String username, String password, String cookie) {
+        SiteMaker maker = new SiteMaker(vault, limits, new SiteMaker.Account(username, password, cookie));
+        boolean added = false;
         try {
-            SiteMaker.Made made = new SiteMaker(vault, limits).make(address);
+            SiteMaker.Made made = maker.make(address);
             String host = Definition.read(made.yaml()).link().getHost(), problem = null;
             for (Provider p : all.values()) if (p instanceof SiteProvider s && !own.contains(p.id()) && s.definition().link().getHost().equals(host)) problem = p.name() + " is already included.";
             if (problem == null) problem = add(made.yaml());
-            if (problem != null) return new Made(false, problem);
-            return new Made(true, made.name() + " is added. A test search for \"" + made.word() + "\" found " + (made.found() == 1 ? "1 torrent." : made.found() + " torrents.")
+            if (problem != null) return new Made(false, false, problem);
+            added = true;
+            return new Made(true, false, made.name() + " is added. A test search for \"" + made.word() + "\" found " + (made.found() == 1 ? "1 torrent." : made.found() + " torrents.")
                     + (made.list() ? " It has no search ByteHole can use, so ByteHole looks through its list instead." : ""));
         } catch (IOException | RuntimeException e) {
             Log.info("No site file for " + address + ": " + e);
-            return new Made(false, "That site could not be added: " + reason(e) + ".");
+            return new Made(false, e instanceof SiteMaker.AccountNeeded, "That site could not be added: " + reason(e) + ".");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return new Made(false, "Stopped.");
+            return new Made(false, false, "Stopped.");
+        } finally {
+            if (!added) maker.undo();
         }
     }
 

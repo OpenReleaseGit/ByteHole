@@ -20,7 +20,7 @@ class FaultWatchTest {
     static TorrentView torrent(String id, Phase phase, double live, int connected, int offering) {
         return new TorrentView(id, "Ubuntu", phase, 0.4f, 400_000_000, 1_000_000_000, live, live, live, 0, 100, 100, 100, 0,
                 connected, 3, offering, 10, null, phase == Phase.FAILED ? "disk error" : null, "/downloads", List.of(), List.of(),
-                new TorrentView.Extra(false, -1, null, null, 5, new float[0], 0, 0, 0, null, false));
+                new TorrentView.Extra(false, -1, null, null, 5, new float[0], 0, 0, 0, null, false, new TorrentView.Merge(false, 0, 0, 0)));
     }
 
     static SessionView session(boolean guarded, TorrentView... torrents) {

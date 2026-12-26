@@ -129,12 +129,15 @@ public final class Search {
     }
 
     /** Searches everywhere and waits for the answers, best first, leaving {@link #status()} alone. Slow sources are left out. */
-    public List<Result> find(String query) throws InterruptedException {
+    public List<Result> find(String query) throws InterruptedException { return best(query.strip(), everything(query)); }
+
+    /** The same, as the sources gave it: in no order, and with every copy of a result. */
+    public List<Result> everything(String query) throws InterruptedException {
         String text = query.strip();
         List<Result> found = Collections.synchronizedList(new ArrayList<>());
         List<Thread> asking = searched().stream().map(provider -> Thread.ofVirtual().name("search").start(() -> found.addAll(providers.ask(provider, text, SHORT_PATIENCE).found()))).toList();
         for (Thread thread : asking) thread.join();
-        return best(text, found);
+        return List.copyOf(found);
     }
 
     /** Fetches a result as a torrent file or magnet link, through the site it came from. */

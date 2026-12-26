@@ -38,6 +38,17 @@ final class SiteMaker {
     /** {@code word} is what the last test looked for. A {@code list} has no search of its own, so its whole page is read each time. */
     record Made(String yaml, String name, int found, String word, boolean list) {}
 
+    /** How to get in: a name and password, or the cookie of a browser that is signed in. Blank parts are not used. */
+    record Account(String username, String password, String cookie) {
+        static final Account NONE = new Account("", "", "");
+        boolean isNone() { return username.isBlank() && password.isEmpty() && cookie.isBlank(); }
+    }
+
+    /** The site shows nothing without an account. */
+    static final class AccountNeeded extends IOException {
+        AccountNeeded(String message) { super(message); }
+    }
+
     /** One way of asking the site. The address and inputs hold {@link #WORDS} where the search goes. */
     private record Ask(String address, boolean post, Map<String, String> inputs) {}
 
@@ -56,7 +67,15 @@ final class SiteMaker {
     private static final String SIZE = "(?i)(\\d[\\d.,]*\\s*(?:[KMGT]i?B|bytes))\\b", NUMBER = "\\d[\\d,. ]*";
     private static final String SEEDS = "(?i)\\bseed(?:er)?s?\\b\\W{0,3}(\\d[\\d,]*)", LEECHES = "(?i)\\bleech(?:er)?s?\\b\\W{0,3}(\\d[\\d,]*)";
 
+    private static final String SIGN_IN_FORM = "form:has(input[type=password])", COOKIE_HINT = ". Sign in with your browser instead and paste its cookie here";
+    /** Only pages for people who are signed in offer to sign them out. */
+    private static final String SIGN_OUT = "a[href~=(?i)(^|[^a-z])(log|sign)[-_]?(out|off)], form[action~=(?i)(^|[^a-z])(log|sign)[-_]?(out|off)], a:matchesOwn((?i)^\\s*(log|sign)\\s?(out|off)\\s*$), button:matchesOwn((?i)^\\s*(log|sign)\\s?(out|off)\\s*$)";
+    private static final String NO_PASSWORD = "body:not(:has(input[type=password]))";
+    private static final Pattern SIGN_IN = Pattern.compile("\\b(log|sign)[-_ ]?(in|on)\\b", Pattern.CASE_INSENSITIVE);
+    private static final Pattern PUZZLE = Pattern.compile("captcha|turnstile", Pattern.CASE_INSENSITIVE);
+
     private final Vault vault;
+    private final Account account;
     private final Limits limits;
     private final Browser browser;
     private final long deadline = System.nanoTime() + LONGEST.toNanos();
@@ -64,9 +83,13 @@ final class SiteMaker {
     private URI root;
     private Charset charset = StandardCharsets.UTF_8;
     private String name, lastProblem;
+    /** The "login" part of the file, and what was saved for the site before. */
+    private Map<String, Object> login = Map.of();
+    private Map<String, String> before;
 
-    SiteMaker(Vault vault, Limits limits) {
+    SiteMaker(Vault vault, Limits limits, Account account) {
         this.vault = vault;
+        this.account = account;
         this.limits = limits;
         browser = new Browser(limits, 0);
     }
@@ -79,6 +102,7 @@ final class SiteMaker {
             home = open(start, null);
         } catch (java.net.ConnectException | java.net.http.HttpTimeoutException | javax.net.ssl.SSLException e) {
             if (address.contains("://")) throw e;
+            if (!account.isNone()) throw new IOException("it has no protected connection, so your sign-in could be read on the way. To use it anyway, start the address with http://");
             home = open(start = URI.create(start.toString().replaceFirst("https", "http")), null);
         }
         URI at = URI.create(home.location());
@@ -86,6 +110,7 @@ final class SiteMaker {
         root = at.resolve("/");
         charset = home.charset();
         name = name(home);
+        if (!account.isNone()) home = signIn(home);
 
         Set<Ask> asks = new LinkedHashSet<>();
         Set<String> words = new LinkedHashSet<>();
@@ -137,10 +162,15 @@ final class SiteMaker {
                 lastProblem = Providers.reason(e);
             }
         }
-        if (pages.stream().anyMatch(p -> p.selectFirst("input[type=password]") != null)) throw new IOException("it seems to want a sign-in first, which ByteHole can't set up by itself");
+        if (login.isEmpty() && pages.stream().anyMatch(p -> p.selectFirst("input[type=password]") != null || p.select("a[href]").stream().anyMatch(l -> SIGN_IN.matcher(l.text()).find()))) {
+            throw new AccountNeeded("it seems to need an account. Fill in yours below and try again");
+        }
         if (!guessed) throw new IOException("it has a search, but ByteHole found no torrents it could use in the results" + (lastProblem == null ? "" : " (" + lastProblem + ")"));
         throw new IOException("ByteHole found no search box or list of torrents on that page. If the site has a search, search for something there and paste the address of the results");
     }
+
+    /** Puts back what was saved for the site, for when it is not added after all. */
+    void undo() { if (before != null) vault.put(id(root), before); }
 
     private boolean spent() { return requests >= MAX_REQUESTS || System.nanoTime() > deadline; }
 
@@ -177,6 +207,112 @@ final class SiteMaker {
         // Of a title such as "Free films | Example", the part that is like the address is the name.
         for (String part : home.title().split("\\s[|–—:·-]\\s|\\s*[|»]\\s*")) if (label.length() > 2 && part.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "").contains(label)) names.add(part);
         return names.stream().map(String::strip).filter(n -> n.length() > 1 && n.length() <= 40).findFirst().orElse(host);
+    }
+
+    // ---- Signing in ----
+
+    /** Signs in, works out how to do so again, and returns the first page as members see it. */
+    private Document signIn(Document home) throws IOException, InterruptedException {
+        Map<String, Object> steps = new LinkedHashMap<>();
+        Map<String, String> filled = new LinkedHashMap<>(Map.of("host:", root.getHost()));
+        Document answer = null;
+        URI page = null;
+        if (!account.cookie().isBlank()) {
+            String cookie = account.cookie().strip().replaceFirst("(?i)^cookie:\\s*", "").replaceAll("[\\r\\n]+", " ");
+            if (!cookie.contains("=")) throw new IOException("that is not a cookie. It should look like name=value; name=value");
+            steps.put("method", "cookie");
+            filled.put("cookie", cookie);
+            browser.addCookies(root, cookie);
+        } else {
+            if (account.username().isBlank() || account.password().isEmpty()) throw new IOException("it needs both the user name and the password");
+            Document with = signInPage(home);
+            page = URI.create(with.location());
+            answer = submit(with, steps);
+            filled.put("username", account.username().strip());
+            filled.put("password", account.password());
+        }
+        browser.forgetPages();
+        Document inside = open(URI.create(home.location()), null);
+        // A link that visitors see too proves nothing.
+        boolean offersOut = home.selectFirst(SIGN_OUT) == null && inside.selectFirst(SIGN_OUT) != null;
+        boolean in = offersOut || home.selectFirst(SIGN_IN_FORM) != null && inside.selectFirst(SIGN_IN_FORM) == null;
+        if (!in && page != null && home.selectFirst(SIGN_IN_FORM) == null) in = open(page, null).selectFirst(SIGN_IN_FORM) == null;
+        if (!in && account.cookie().isBlank()) {
+            Element said = answer.select("[class*=error], [id*=error], .alert, .warning, .message, [role=alert]").stream().filter(e -> !e.text().isBlank() && e.text().length() < 200).findFirst().orElse(null);
+            throw new IOException("it did not accept the user name and password" + (said == null ? "" : ", saying: " + said.text().replaceFirst("\\.$", "")));
+        }
+        // With a cookie there may be nothing to tell by, so then the search decides.
+        if (!in && inside.selectFirst(SIGN_IN_FORM) != null) throw new IOException("the cookie did not sign ByteHole in. Copy it again while you are signed in");
+        steps.put("test", test(home, offersOut ? SIGN_OUT : NO_PASSWORD));
+        login = steps;
+        before = vault.get(id(root));
+        vault.put(id(root), filled);
+        return inside;
+    }
+
+    private Map<String, Object> test(Document page, String selector) { return Map.of("path", relative(page.location()), "selector", selector); }
+
+    private String relative(String address) { return address.startsWith(root.toString()) ? address.substring(root.toString().length()) : address; }
+
+    private Document signInPage(Document home) throws InterruptedException, IOException {
+        if (signInForm(home) != null) return home;
+        Set<String> pages = new LinkedHashSet<>();
+        for (Element a : home.select("a[href]")) if (ours(a.absUrl("href")) && (SIGN_IN.matcher(a.text()).find() || SIGN_IN.matcher(a.attr("href")).find())) pages.add(a.absUrl("href").split("#")[0]);
+        List<String> likely = new ArrayList<>(pages.stream().limit(3).toList());
+        for (String guess : List.of("login.php", "login", "user/login", "ucp.php?mode=login")) likely.add(root + guess);
+        for (String next : likely) {
+            try {
+                Document page = open(URI.create(next), null);
+                if (signInForm(page) != null) return page;
+            } catch (IOException | IllegalArgumentException e) {
+                if (spent()) break;
+            }
+        }
+        throw new IOException("ByteHole found no place to sign in" + COOKIE_HINT);
+    }
+
+    /** Forms with two passwords are for joining or for changing one. */
+    private static Element signInForm(Document page) {
+        return page.select(SIGN_IN_FORM).stream().filter(f -> f.select("input[type=password]").size() == 1).findFirst().orElse(null);
+    }
+
+    /** Fills in the form as a person would and notes how in {@code steps}. */
+    private Document submit(Document page, Map<String, Object> steps) throws IOException, InterruptedException {
+        Element form = signInForm(page), password = form.selectFirst("input[type=password]");
+        if (PUZZLE.matcher(form.html()).find()) throw new IOException("its sign-in has a puzzle for people to solve" + COOKIE_HINT);
+        Element user = null;
+        List<Element> asked = form.select("input[name]").stream().filter(i -> List.of("", "text", "email").contains(i.attr("type").toLowerCase(Locale.ROOT))).toList();
+        for (Element input : asked) if (user == null || input.attr("name").matches("(?i).*(user|login|name|mail).*") && !user.attr("name").matches("(?i).*(user|login|name|mail).*")) user = input;
+        String action = form.attr("action").isBlank() ? page.location() : form.absUrl("action");
+        if (user == null || password.attr("name").isEmpty() || !form.attr("method").equalsIgnoreCase("post")) throw new IOException("its sign-in only works in a web browser" + COOKIE_HINT);
+        if (!ours(action) || root.getScheme().equals("https") && !action.startsWith("https:")) throw new IOException("its sign-in sends your password somewhere else, so ByteHole stopped");
+
+        Map<String, String> sent = new LinkedHashMap<>(), inputs = new LinkedHashMap<>();
+        for (Element input : form.select("input[type=hidden][name]")) sent.put(input.attr("name"), input.val());
+        for (Element input : form.select("input[type=checkbox][name]")) {
+            if (input.attr("name").matches("(?i).*(remember|keep|stay|auto).*")) inputs.put(input.attr("name"), input.hasAttr("value") ? input.val() : "on");
+        }
+        // Some sites look for the button that was pressed.
+        Element button = form.selectFirst("input[type=submit][name], button[name]:not([type=button])");
+        if (button != null && !button.val().contains("{{")) inputs.put(button.attr("name"), button.val());
+        sent.putAll(inputs);
+        sent.put(user.attr("name"), account.username().strip());
+        sent.put(password.attr("name"), account.password());
+        inputs.put(user.attr("name"), "{{ .Config.username }}");
+        inputs.put(password.attr("name"), "{{ .Config.password }}");
+
+        steps.put("method", "form");
+        steps.put("path", relative(page.location()));
+        List<String> selectors = new ArrayList<>(List.of(SIGN_IN_FORM));
+        if (form.id().matches("[A-Za-z][\\w-]*")) selectors.add("form#" + form.id());
+        if (!form.attr("action").contains("\"")) selectors.add("form[action=\"" + form.attr("action") + "\"]:has(input[type=password])");
+        steps.put("form", selectors.stream().filter(s -> page.selectFirst(s) == form).findFirst().orElseThrow(() -> new IOException("its sign-in form can't be told from its other forms" + COOKIE_HINT)));
+        steps.put("inputs", inputs);
+        List<String> pairs = new ArrayList<>();
+        sent.forEach((k, v) -> pairs.add(URLEncoder.encode(k, page.charset()) + "=" + URLEncoder.encode(v, page.charset())));
+        requests++;
+        Browser.Page answer = browser.send(URI.create(action), String.join("&", pairs), Map.of("Referer", page.location()));
+        return answer.body() == null ? new Document("") : Jsoup.parse(new ByteArrayInputStream(answer.body()), null, answer.at().toString());
     }
 
     // ---- Finding the search ----
@@ -284,6 +420,11 @@ final class SiteMaker {
 
     private Made attempt(Ask ask, String word) throws IOException, InterruptedException {
         Document page = answer(ask, word);
+        // The pages with results have to pass the test for being signed in too.
+        if (login.get("test") instanceof Map<?, ?> test && SIGN_OUT.equals(test.get("selector")) && page.selectFirst(SIGN_OUT) == null) {
+            login = new LinkedHashMap<>(login);
+            login.put("test", Map.of("path", String.valueOf(test.get("path")), "selector", NO_PASSWORD));
+        }
         Shape shape = direct(page);
         if (shape == null) shape = throughDetails(page, word);
         if (shape == null || shape.titles().stream().noneMatch(t -> has(t, word))) return null;
@@ -317,10 +458,11 @@ final class SiteMaker {
         file.put("id", id(root));
         file.put("name", name);
         file.put("description", list ? "Added by you. Looks through the list at " + root.getHost() : "Added by you from " + root.getHost());
-        file.put("type", "public");
+        file.put("type", login.isEmpty() ? "public" : "private");
         file.put("encoding", charset.name());
         file.put("links", List.of(root.toString()));
-        path.put("path", ask.address().startsWith(root.toString()) ? ask.address().substring(root.toString().length()) : ask.address());
+        if (!login.isEmpty()) file.put("login", login);
+        path.put("path", relative(ask.address()));
         if (ask.post()) path.put("method", "post");
         search.put("paths", List.of(path));
         if (!ask.inputs().isEmpty()) search.put("inputs", ask.inputs());

@@ -24,7 +24,7 @@ Open <code>ByteHole-Setup.exe</code>, press <b>Install</b>, and you're ready.
 
 Everything begins in one bar at the top of the window.
 
-- **Search many sites at once** for free films, music, books, Linux systems, open-source apps and research data. The best match comes first.
+- **Search many sites at once** for free films, music, books, Linux systems, open-source apps and research data. The best match comes first. Add your own sites by typing their address, including ones that need an account.
 - **Add a site by its address.** ByteHole works out how to search it, and keeps it only if a real search finds torrents.
 - **Add torrents your way.** Paste a magnet link, drop in a file, or follow a feed that downloads new releases for you.
 - **See what's inside first** and take only the files you want.
@@ -36,6 +36,7 @@ ByteHole connects to more of the people sharing your file, and is honest about t
 
 - **Real numbers.** The speed and time left come from what has actually arrived on your drive.
 - **Straight answers.** One sentence tells you whether the people sharing, your Wi-Fi, your drive or your internet plan is holding you back.
+- **Merged swarms.** When a download is slow or stuck, ByteHole searches your sites for other torrents with exactly the same files and downloads from those too.
 - **One-click tests** for your internet, Wi-Fi and port that don't break a download.
 - **Overdrive.** One switch tunes Windows for faster downloads, and one click puts everything back.
 - **Gentle hours.** Slow down at set times, or whenever you're using the PC.
