@@ -1,0 +1,496 @@
+package app.bytehole.search;
+
+import app.bytehole.core.Json;
+import app.bytehole.core.Log;
+import app.bytehole.net.Search.Result;
+import app.bytehole.net.Search.Type;
+import app.bytehole.net.Web;
+import java.io.IOException;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.jsoup.Jsoup;
+import org.jsoup.nodes.Document;
+import org.jsoup.nodes.Element;
+import org.jsoup.parser.Parser;
+
+/** Searches one site the way its {@link Definition} describes. */
+final class SiteProvider implements Provider {
+    private static final Pattern SIZE = Pattern.compile("([\\d.,]+)\\s*([KMGTP]?)I?B?", Pattern.CASE_INSENSITIVE);
+    private static final Pattern YEAR = Pattern.compile("\\b(19|20)\\d\\d\\b");
+    private static final Pattern QUOTED_CONTAINS = Pattern.compile(":contains\\((['\"])(.*?)\\1\\)");
+    private static final int MAX_ROWS = 300;
+
+    private final Definition site;
+    private final Vault vault;
+    private final Browser browser;
+    private final Charset charset;
+    private boolean signedIn;
+
+    SiteProvider(Definition site, Vault vault, Limits limits) {
+        this.site = site;
+        this.vault = vault;
+        this.browser = new Browser(limits, site.requestDelay());
+        this.charset = Charset.isSupported(site.charset()) ? Charset.forName(site.charset()) : StandardCharsets.UTF_8;
+        String session = saved().get("session:");
+        if (session == null) return;
+        try {
+            browser.restore(session);
+            signedIn = true;
+        } catch (RuntimeException e) {
+            Log.info("Starting a new session at " + site.name() + ": " + e);
+        }
+    }
+
+    @Override public String id() { return site.id(); }
+    @Override public String name() { return site.name(); }
+    @Override public String about() { return site.description(); }
+    @Override public List<Setting> settings() { return site.settings(); }
+    Definition definition() { return site; }
+
+    /** What the user filled in, as long as the site is still at the address it was filled in for. */
+    private Map<String, String> saved() {
+        Map<String, String> saved = vault.get(site.id());
+        return site.link().getHost().equals(saved.get("host:")) ? saved : Map.of();
+    }
+
+    void configure(Map<String, String> given) {
+        Map<String, String> values = new HashMap<>();
+        for (Setting s : site.settings()) if (!given.getOrDefault(s.name(), "").isEmpty()) values.put(s.name(), given.get(s.name()));
+        if (!values.isEmpty()) values.put("host:", site.link().getHost());
+        vault.put(site.id(), values);
+        forget();
+    }
+
+    /** What is filled in, without passwords. */
+    Map<String, String> shown() {
+        Map<String, String> shown = new LinkedHashMap<>(saved());
+        site.settings().stream().filter(s -> s.type().equals("password")).forEach(s -> shown.computeIfPresent(s.name(), (k, v) -> ""));
+        shown.remove("host:");
+        shown.remove("session:");
+        return shown;
+    }
+
+    boolean ready() {
+        return site.login().isEmpty() || site.settings().stream().filter(s -> List.of("text", "password").contains(s.type()))
+                .allMatch(s -> !s.fallback().isEmpty() || saved().containsKey(s.name()));
+    }
+
+    private synchronized void forget() {
+        browser.clearCookies();
+        browser.forgetPages();
+        signedIn = false;
+    }
+
+    private Map<String, Object> values() {
+        Map<String, Object> values = new HashMap<>();
+        Map<String, String> saved = saved();
+        for (Setting s : site.settings()) values.put("Config." + s.name(), checked(s, saved.getOrDefault(s.name(), saved.isEmpty() || !s.type().equals("checkbox") ? s.fallback() : "")));
+        values.put("Config.sitelink", site.link().toString());
+        values.put("True", "True");
+        values.put("Today.Year", String.valueOf(java.time.Year.now().getValue()));
+        return values;
+    }
+
+    private static String checked(Setting s, String value) { return s.type().equals("checkbox") && value.equals("false") ? "" : value; }
+
+    // ---- Signing in ----
+
+    @Override
+    public void signIn() throws IOException, InterruptedException {
+        forget();
+        ensureSignedIn();
+    }
+
+    private synchronized void ensureSignedIn() throws IOException, InterruptedException {
+        Map<String, Object> login = site.login();
+        if (login.isEmpty() || signedIn) return;
+        if (!ready()) throw new SignInNeeded("it needs you to sign in");
+        Map<String, Object> values = values();
+        String method = Definition.text(login.getOrDefault("method", "form"));
+        Map<String, String> headers = headers(login, values);
+        URI address = resolve(site.link(), Template.fill(Definition.text(login.get("path")), values));
+        Browser.Page page = null;
+        switch (method) {
+            case "cookie" -> browser.addCookies(site.link(), Definition.text(values.get("Config.cookie")));
+            case "get" -> page = browser.send(withQuery(address, encoded(inputs(login.get("inputs"), values))), null, headers);
+            case "post" -> page = browser.send(address, encoded(inputs(login.get("inputs"), values)), headers);
+            default -> page = submitForm(login, address, values, headers);
+        }
+        if (page != null) {
+            Document answer = html(page);
+            for (Object each : Definition.list(login.get("error"))) {
+                Map<String, Object> error = Definition.map(each);
+                Element shown = select(answer, Definition.text(error.get("selector")));
+                if (shown == null) continue;
+                Map<String, Object> message = Definition.map(error.get("message"));
+                String said = message.isEmpty() ? shown.text() : Definition.text(field(message, shown, null, values));
+                throw new SignInNeeded("it refused the sign-in" + (said.isBlank() ? "" : ", saying: " + (said.length() > 160 ? said.substring(0, 160) : said)));
+            }
+            if (page.status() >= 400) throw new SignInNeeded("it refused the sign-in with error " + page.status());
+        }
+        Map<String, Object> test = Definition.map(login.get("test"));
+        if (!test.isEmpty()) {
+            Browser.Page check = browser.send(resolve(site.link(), Template.fill(Definition.text(test.get("path")), values)), null, headers);
+            String selector = Definition.text(test.get("selector"));
+            if (check.status() >= 400 || !selector.isEmpty() && select(html(check), selector) == null) throw new SignInNeeded("it did not accept the sign-in details");
+        }
+        signedIn = true;
+        keepSession();
+    }
+
+    private Browser.Page submitForm(Map<String, Object> login, URI address, Map<String, Object> values, Map<String, String> headers) throws IOException, InterruptedException {
+        Browser.Page page = browser.send(address, null, headers);
+        Document document = html(page);
+        Element form = select(document, Definition.text(login.getOrDefault("form", "form")));
+        if (form == null) throw new IOException("its sign-in form was not found");
+        Map<String, String> fields = new LinkedHashMap<>();
+        for (Element input : form.select("input[name], textarea[name]")) {
+            String type = input.attr("type").toLowerCase(Locale.ROOT);
+            if ((type.equals("checkbox") || type.equals("radio")) && !input.hasAttr("checked")) continue;
+            fields.put(input.attr("name"), input.val());
+        }
+        fields.putAll(inputs(login.get("inputs"), values));
+        for (var each : Definition.map(login.get("selectorinputs")).entrySet()) fields.put(each.getKey(), Definition.text(field(Definition.map(each.getValue()), document, null, values)));
+        Map<String, String> query = new LinkedHashMap<>();
+        for (var each : Definition.map(login.get("getselectorinputs")).entrySet()) query.put(each.getKey(), Definition.text(field(Definition.map(each.getValue()), document, null, values)));
+        String action = login.containsKey("submitpath") ? Definition.text(login.get("submitpath")) : form.attr("action");
+        return browser.send(withQuery(resolve(action.isEmpty() || !login.containsKey("submitpath") ? page.at() : site.link(), action), encoded(query)), encoded(fields), headers);
+    }
+
+    private void keepSession() {
+        Map<String, String> kept = new HashMap<>(saved());
+        kept.put("host:", site.link().getHost());
+        kept.put("session:", browser.session());
+        vault.put(site.id(), kept);
+    }
+
+    /** Whether the page shows that the session ran out. */
+    private boolean signedOut(Browser.Page page, boolean json) {
+        if (site.login().isEmpty()) return false;
+        if (page.status() == 401 || page.status() == 403) return true;
+        String selector = Definition.text(Definition.map(site.login().get("test")).get("selector"));
+        return !json && !selector.isEmpty() && select(html(page), selector) == null;
+    }
+
+    // ---- Searching ----
+
+    @Override
+    public List<Result> search(String query) throws IOException, InterruptedException {
+        ensureSignedIn();
+        Map<String, Object> values = values(), search = site.search();
+        values.put("Query.Q", query);
+        values.put("Query.Keywords", query);
+        values.put("Keywords", Filters.apply(search.get("keywordsfilters"), query, values, charset));
+        values.put("Categories", List.of());
+        List<Object> paths = new ArrayList<>(Definition.list(search.get("paths")));
+        if (paths.isEmpty()) paths.add(Map.of("path", Definition.text(search.get("path"))));
+
+        List<Result> results = new ArrayList<>();
+        for (Object each : paths) {
+            Map<String, Object> path = Definition.map(each);
+            boolean json = "json".equals(Definition.text(Definition.map(path.get("response")).get("type")));
+            Browser.Page page = ask(path, values);
+            if (signedOut(page, json)) {
+                forget();
+                ensureSignedIn();
+                page = ask(path, values);
+                if (signedOut(page, json)) throw new SignInNeeded("it signed you out again right away");
+            }
+            if (page.status() != 200) throw new IOException("it answered with error " + page.status());
+            results.addAll(json ? jsonRows(page, values, query) : htmlRows(page, path, values, query));
+        }
+        return results;
+    }
+
+    private Browser.Page ask(Map<String, Object> path, Map<String, Object> values) throws IOException, InterruptedException {
+        Map<String, Object> search = site.search(), safe = new HashMap<>(values);
+        for (String key : new String[] {"Keywords", "Query.Q", "Query.Keywords"}) safe.put(key, URLEncoder.encode(Definition.text(values.get(key)), charset).replace("+", "%20"));
+        URI address = resolve(site.link(), Template.fill(Definition.text(path.get("path")), safe));
+        Map<String, String> inputs = new LinkedHashMap<>();
+        StringBuilder raw = new StringBuilder();
+        Map<String, Object> wanted = new LinkedHashMap<>();
+        if (!"false".equals(Definition.text(path.get("inheritinputs")))) wanted.putAll(Definition.map(search.get("inputs")));
+        wanted.putAll(Definition.map(path.get("inputs")));
+        if (wanted.remove("$raw") instanceof String text) raw.append(Template.fill(text, safe));
+        boolean empties = "true".equals(Definition.text(search.get("allowEmptyInputs")));
+        inputs(wanted, values).forEach((k, v) -> { if (empties || !v.isEmpty()) inputs.put(k, v); });
+        String form = encoded(inputs);
+        if (!raw.isEmpty()) form = form.isEmpty() ? raw.toString() : form + "&" + raw;
+        Map<String, String> headers = headers(search, values);
+        return "post".equalsIgnoreCase(Definition.text(path.get("method"))) ? browser.send(address, form, headers) : browser.read(withQuery(address, form), headers);
+    }
+
+    private List<Result> htmlRows(Browser.Page page, Map<String, Object> path, Map<String, Object> values, String query) throws IOException {
+        if (page.body() == null) return List.of();
+        String text = Filters.apply(site.search().get("preprocessingfilters"), page.text(charset), values, charset);
+        boolean xml = "xml".equals(Definition.text(Definition.map(path.get("response")).get("type")));
+        Document document = xml ? Jsoup.parse(text, page.at().toString(), Parser.xmlParser()) : Jsoup.parse(text, page.at().toString());
+        Map<String, Object> rows = Definition.map(site.search().get("rows"));
+        List<Element> found = new ArrayList<>(document.select(selector(Template.fill(Definition.text(rows.get("selector")), values))));
+        int after = (int) Math.max(0, number(Definition.text(rows.get("after"))));
+        List<Result> results = new ArrayList<>();
+        for (int i = 0; i < found.size() && results.size() < MAX_ROWS; i += after + 1) {
+            Element row = found.get(i);
+            for (int k = 1; k <= after && i + k < found.size(); k++) row.append(found.get(i + k).html());
+            add(results, row, null, page.at(), rows, values, query);
+        }
+        return results;
+    }
+
+    private List<Result> jsonRows(Browser.Page page, Map<String, Object> values, String query) throws IOException {
+        Object document;
+        try {
+            document = Json.parse(page.text(StandardCharsets.UTF_8));
+        } catch (IllegalArgumentException e) {
+            throw new IOException("its answer made no sense", e);
+        }
+        Map<String, Object> rows = Definition.map(site.search().get("rows"));
+        String inner = Definition.text(rows.get("attribute"));
+        Object found = lookUp(document, Template.fill(Definition.text(rows.get("selector")), values));
+        if (found == null) throw new IOException("its answer has no list of results");
+        List<Result> results = new ArrayList<>();
+        for (Object row : Definition.list(found)) {
+            if (results.size() >= MAX_ROWS) break;
+            if (!inner.isEmpty() && row instanceof Map<?, ?> parent && lookUp(row, inner) != null) {
+                for (Object child : Definition.list(lookUp(row, inner))) {
+                    Map<String, Object> joined = new HashMap<>(Definition.map(child));
+                    joined.put("..", parent);
+                    add(results, null, joined, page.at(), rows, values, query);
+                }
+            } else {
+                add(results, null, row, page.at(), rows, values, query);
+            }
+        }
+        return results;
+    }
+
+    private void add(List<Result> results, Element row, Object json, URI at, Map<String, Object> rows, Map<String, Object> base, String query) throws IOException {
+        Map<String, Object> values = new HashMap<>(base);
+        Map<String, String> fields = new HashMap<>();
+        for (var each : Definition.map(site.search().get("fields")).entrySet()) {
+            String[] key = each.getKey().split("\\|");
+            Map<String, Object> rule = Definition.map(each.getValue());
+            String value = field(rule, row, json, values);
+            boolean append = List.of(key).contains("append");
+            if (value == null) value = rule.containsKey("default") ? Template.fill(Definition.text(rule.get("default")), values) : "";
+            if (append) value = fields.getOrDefault(key[0], "") + value;
+            fields.put(key[0], value);
+            values.put("Result." + key[0], value);
+        }
+        for (Object each : Definition.list(rows.get("filters"))) if ("andmatch".equals(Definition.text(Definition.map(each).get("name"))) && !hasAll(fields.get("title"), query)) return;
+        Result result = result(fields, at);
+        if (result != null) results.add(result);
+    }
+
+    private static boolean hasAll(String title, String query) {
+        List<String> words = words(title);
+        return words(query).stream().allMatch(w -> words.stream().anyMatch(t -> t.contains(w)));
+    }
+
+    private static List<String> words(String text) {
+        return List.of(text.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+", " ").strip().split(" "));
+    }
+
+    private Result result(Map<String, String> fields, URI at) {
+        String title = fields.get("title").strip(), hash = InfoHash.normal(fields.getOrDefault("infohash", "")), link = fields.getOrDefault("magnet", "");
+        if (!link.startsWith("magnet:")) link = hash == null ? "" : InfoHash.magnet(hash, title);
+        if (link.isEmpty()) {
+            for (String name : new String[] {"download", "details"}) {
+                String address = fields.getOrDefault(name, "");
+                // A details page is only of use when the definition says how to find the torrent on it.
+                if (address.isEmpty() || !link.isEmpty() || name.equals("details") && site.download().isEmpty()) continue;
+                URI to = address.startsWith("magnet:") ? null : resolveOrNull(at, address);
+                link = to == null ? address.startsWith("magnet:") ? address : "" : to.toString();
+            }
+        }
+        if (title.isEmpty() || link.isEmpty()) return null;
+        String category = site.categories().getOrDefault(fields.getOrDefault("category", ""), "");
+        Matcher year = YEAR.matcher(fields.getOrDefault("year", "") + " " + fields.getOrDefault("date", ""));
+        return new Result(title, size(fields.getOrDefault("size", "")), (int) number(fields.getOrDefault("seeders", "")), (int) number(fields.getOrDefault("leechers", "")), site.name(), link,
+                type(category, title), year.find() ? Integer.parseInt(year.group()) : 0, number(fields.getOrDefault("grabs", "")), fields.getOrDefault("license", ""));
+    }
+
+    private static Type type(String category, String title) {
+        String top = category.split("/")[0];
+        return switch (top) {
+            case "Movies", "TV", "XXX" -> Type.VIDEO;
+            case "Audio" -> Type.AUDIO;
+            case "Books" -> Type.BOOK;
+            case "PC", "Console" -> category.equals("PC/ISO") ? Type.SYSTEM : Type.SOFTWARE;
+            case "Data" -> Type.DATA;
+            default -> app.bytehole.net.Search.guess(title);
+        };
+    }
+
+    // ---- Reading fields ----
+
+    /** The value a rule describes in a page or a JSON row, or null when it is not there. */
+    private String field(Map<String, Object> rule, Element row, Object json, Map<String, Object> values) throws IOException {
+        String value = null, selector = Template.fill(Definition.text(rule.get("selector")), values);
+        if (rule.containsKey("text")) {
+            value = Template.fill(Definition.text(rule.get("text")), values);
+        } else if (row != null) {
+            Element element = selector.isEmpty() ? row : select(row, selector);
+            if (element == null) return null;
+            if (rule.containsKey("remove")) {
+                element = element.clone();
+                for (Element gone : element.select(selector(Definition.text(rule.get("remove"))))) if (gone != element) gone.remove();
+            }
+            if (rule.containsKey("case")) value = pick(rule, element, null, values);
+            else if (rule.containsKey("attribute")) value = element.hasAttr(Definition.text(rule.get("attribute"))) ? element.attr(Definition.text(rule.get("attribute"))) : null;
+            else value = element.text();
+        } else if (json != null) {
+            Object found = selector.isEmpty() ? null : lookUp(json, selector);
+            if (rule.containsKey("case")) value = pick(rule, null, found, values);
+            else if (found instanceof List<?> many) value = String.join(",", many.stream().map(SiteProvider::plain).toList());
+            else if (found != null) value = plain(found);
+        }
+        return value == null ? null : Filters.apply(rule.get("filters"), value.strip(), values, charset);
+    }
+
+    private String pick(Map<String, Object> rule, Element element, Object json, Map<String, Object> values) {
+        for (var each : Definition.map(rule.get("case")).entrySet()) {
+            boolean fits = each.getKey().equals("*") || (element != null ? element.is(selector(each.getKey())) || select(element, each.getKey()) != null : json != null && plain(json).equalsIgnoreCase(each.getKey()));
+            if (fits) return Template.fill(Definition.text(each.getValue()), values);
+        }
+        return null;
+    }
+
+    /** Follows a path such as {@code data.items[0].name}. {@code ..} is the row's parent and {@code $} the row itself. */
+    static Object lookUp(Object from, String path) {
+        Object at = from;
+        if (path.startsWith("..")) {
+            at = Definition.map(at).get("..");
+            path = path.substring(2);
+        }
+        for (String part : path.replaceAll("\\[(\\d+)]", ".$1").split("\\.")) {
+            if (part.isEmpty() || part.equals("$")) continue;
+            if (at instanceof Map<?, ?> m) at = m.get(part);
+            else if (at instanceof List<?> l && part.matches("\\d{1,6}")) at = Integer.parseInt(part) < l.size() ? l.get(Integer.parseInt(part)) : null;
+            else return null;
+        }
+        return at;
+    }
+
+    /** JSON numbers are read as doubles; whole ones lose the ".0". */
+    private static String plain(Object value) {
+        return value instanceof Double d && d == Math.rint(d) && Math.abs(d) < 1e15 ? String.valueOf(d.longValue()) : value == null ? "" : value.toString();
+    }
+
+    private Document html(Browser.Page page) { return page.body() == null ? new Document("") : Jsoup.parse(page.text(charset), page.at().toString()); }
+
+    private static Element select(Element from, String selector) { return selector.isEmpty() ? null : from.selectFirst(selector(selector)); }
+
+    private static String selector(String text) { return QUOTED_CONTAINS.matcher(text).replaceAll(":contains($2)"); }
+
+    static long size(String text) {
+        Matcher m = SIZE.matcher(text.strip());
+        if (!m.find()) return -1;
+        String digits = m.group(1);
+        digits = digits.matches("\\d{1,3}(,\\d{3})+(\\.\\d+)?") ? digits.replace(",", "") : digits.replace(',', '.');
+        try {
+            return Math.round(Double.parseDouble(digits) * Math.pow(1024, " KMGTP".indexOf(m.group(2).isEmpty() ? ' ' : Character.toUpperCase(m.group(2).charAt(0)))));
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    private static long number(String text) {
+        String digits = text.replaceAll("[^\\d]", "");
+        return digits.isEmpty() || digits.length() > 15 ? -1 : Long.parseLong(digits);
+    }
+
+    // ---- Addresses ----
+
+    private Map<String, String> inputs(Object inputs, Map<String, Object> values) {
+        Map<String, String> filled = new LinkedHashMap<>();
+        Definition.map(inputs).forEach((k, v) -> filled.put(k, Template.fill(Definition.text(v), values)));
+        return filled;
+    }
+
+    private Map<String, String> headers(Map<String, Object> block, Map<String, Object> values) {
+        Map<String, String> headers = new HashMap<>();
+        Definition.map(block.get("headers")).forEach((k, v) -> headers.put(k, Template.fill(Definition.text(Definition.list(v).getFirst()), values)));
+        return headers;
+    }
+
+    private String encoded(Map<String, String> fields) {
+        return String.join("&", fields.entrySet().stream().map(e -> URLEncoder.encode(e.getKey(), charset) + "=" + URLEncoder.encode(e.getValue(), charset)).toList());
+    }
+
+    private static URI withQuery(URI address, String query) {
+        return query.isEmpty() ? address : URI.create(address + (address.getRawQuery() == null ? "?" : "&") + query);
+    }
+
+    private static URI resolve(URI from, String path) throws IOException {
+        URI to = resolveOrNull(from, path);
+        if (to == null) throw new IOException("its file points to an address that makes no sense");
+        return to;
+    }
+
+    private static URI resolveOrNull(URI from, String path) {
+        try {
+            URI to = path.isEmpty() ? from : from.resolve(path.strip().replace(" ", "%20").replace("[", "%5B").replace("]", "%5D").replace("|", "%7C").replace("\"", "%22"));
+            return to.getHost() != null && ("https".equals(to.getScheme()) || "http".equals(to.getScheme())) ? to : null;
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    // ---- Fetching the torrent ----
+
+    @Override
+    public Web.Reply fetch(Result result) throws IOException, InterruptedException {
+        if (result.link().startsWith("magnet:")) return new Web.Reply(null, result.link());
+        ensureSignedIn();
+        URI address = resolve(site.link(), result.link());
+        Map<String, Object> download = site.download(), values = values();
+        Map<String, String> headers = headers(download, values);
+        List<?> selectors = Definition.list(download.get("selectors"));
+        if (selectors.isEmpty() && download.containsKey("selector")) selectors = List.of(download);
+        if (selectors.isEmpty() && !download.containsKey("infohash")) return torrent(browser.send(address, null, headers));
+
+        Browser.Page page = browser.send(address, null, headers);
+        if (page.magnet() != null || isTorrent(page.body())) return torrent(page);
+        Document document = html(page);
+        Map<String, Object> hashRule = Definition.map(download.get("infohash"));
+        if (!hashRule.isEmpty()) {
+            String hash = InfoHash.normal(Definition.text(field(Definition.map(hashRule.get("hash")), document, null, values)));
+            if (hash != null) return new Web.Reply(null, InfoHash.magnet(hash, result.title()));
+        }
+        IOException last = new IOException("its page has no torrent on it");
+        for (Object each : selectors) {
+            Map<String, Object> rule = new HashMap<>(Definition.map(each));
+            rule.putIfAbsent("attribute", "href");
+            String link = Definition.text(field(rule, document, null, values));
+            if (link.isEmpty()) continue;
+            if (link.startsWith("magnet:")) return new Web.Reply(null, link);
+            try {
+                return torrent(browser.send(resolve(page.at(), link), null, headers));
+            } catch (IOException e) {
+                last = e;
+            }
+        }
+        throw last;
+    }
+
+    private static Web.Reply torrent(Browser.Page page) throws IOException {
+        if (page.magnet() != null) return new Web.Reply(null, page.magnet());
+        if (page.status() != 200) throw new IOException("it answered with error " + page.status());
+        if (!isTorrent(page.body())) throw new IOException("it sent something other than a torrent");
+        return new Web.Reply(page.body(), null);
+    }
+
+    /** Torrent files are one bencoded dictionary. */
+    private static boolean isTorrent(byte[] body) { return body != null && body.length > 2 && body[0] == 'd' && body[1] >= '0' && body[1] <= '9'; }
+}

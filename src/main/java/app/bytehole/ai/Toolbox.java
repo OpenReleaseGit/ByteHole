@@ -20,7 +20,7 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -31,7 +31,7 @@ import java.util.function.Supplier;
 final class Toolbox {
     /** The parts of the app the tools reach. */
     record App(Downloads downloads, Config config, Search search, Checks checks, Supplier<Link> link, Supplier<Boolean> overdriveOn,
-               Runnable overdrive, BiConsumer<String, String> bring) {}
+               Runnable overdrive, Consumer<Search.Result> bring) {}
 
     /** What a run of the assistant did and suggested, for the message the user sees. */
     interface Desk {
@@ -272,7 +272,7 @@ final class Toolbox {
         if (n < 0 || n >= found.size()) throw new IllegalArgumentException("there is no result with that number");
         Search.Result r = found.get(n);
         String replaces = args.get("replaces_id") == null ? null : torrent(Map.of("id", args.get("replaces_id"))).id();
-        desk.suggest("Get " + r.title(), string(args, "why"), replaces, () -> app.bring.accept(r.link(), r.title()));
+        desk.suggest("Get " + r.title(), string(args, "why"), replaces, () -> app.bring.accept(r));
         return "The card is on screen. The user decides.";
     }
 

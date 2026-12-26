@@ -1,8 +1,6 @@
 // What opens under the bar at the top: search results, answers, feeds, and the places that are searched.
-import { $, action, make, size, toggle } from './util.js';
+import { $, action, make, size } from './util.js';
 import { demoSearch, demoFeeds } from './demo.js';
-
-const KINDS = { prowlarr: ['Prowlarr', 'http://localhost:9696'], jackett: ['Jackett', 'http://localhost:9117'], torznab: ['Torznab feed', 'https://…/api'] };
 
 const GROUPS = { ALL: 'All', VIDEO: 'Video', AUDIO: 'Audio', BOOK: 'Books', APPS: 'Software', DATA: 'Data', OTHER: 'Other' };
 const group = (r) => (r.type === 'SYSTEM' || r.type === 'SOFTWARE' ? 'APPS' : r.type);
@@ -19,14 +17,10 @@ const ICONS = {
   DATA: '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
   OTHER: '<path d="M14 3H6v18h12V7zm0 0v4h4"/>',
 };
-const NOTES = {
-  ARCHIVE: 'Films, music, books and software', FOSS: 'Linux systems and open-source apps',
-  ACADEMIC: 'Datasets, courses and papers', FILMS: 'Creative Commons films from Blender',
-};
 const IDEAS = ['Linux Mint', 'Night of the Living Dead', 'Sherlock Holmes', 'Grateful Dead', 'Blender', 'Audacity'];
 const short = new Intl.NumberFormat('en', { notation: 'compact' });
 
-export function createDiscover({ send, toast, demo, drawAnswers }) {
+export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
   const box = $('discover');
   let tab = 'results', found = null, timer = 0, sort = 'best', only = 'ALL', added = new Set();
 
@@ -166,31 +160,9 @@ export function createDiscover({ send, toast, demo, drawAnswers }) {
   }
 
   async function drawSources(body) {
-    const kind = make('select'), url = make('input'), key = make('input');
-    for (const [value, [label]] of Object.entries(KINDS)) kind.append(new Option(label, value));
-    const hint = () => { url.placeholder = KINDS[kind.value][1]; };
-    kind.addEventListener('change', hint);
-    hint();
-    key.placeholder = 'API key';
-    key.type = 'password';
-    const form = make('form', 'adder', '', kind, url, key, make('button', 'primary', 'Add'));
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      form.querySelector('button').disabled = true;
-      await send('source-add', { kind: kind.value, url: url.value || KINDS[kind.value][1] }, key.value);
-      draw();
-    });
-    const { sources, builtIn } = await read('search').catch(() => ({ sources: [], builtIn: [] }));
-    body.append(make('h3', '', 'Free and legal, built in'));
-    for (const source of builtIn) {
-      const turn = toggle(source.on, (on, button) => { button.classList.toggle('on', on); send('source-turn', { kind: source.kind, on: on ? 1 : 0 }); });
-      turn.setAttribute('aria-label', 'Search ' + source.name);
-      body.append(make('div', 'row feed', '', make('div', '', '', make('b', '', source.name), make('small', 'faint', NOTES[source.kind] || '')), turn));
-    }
-    body.append(make('h3', '', 'Your own'));
-    sources.forEach((source, n) => body.append(make('div', 'row feed', '', make('div', '', '', make('b', '', source.name), make('small', 'faint', source.url)),
-      action('Remove', async () => { await send('source-remove', { n }); draw(); }, 'ghost'))));
-    body.append(make('p', 'faint', 'Prowlarr and Jackett are free programs that search many torrent sites at once. If you run one, add it here with the API key from its settings page.'), form);
+    const box = make('div');
+    body.append(box);
+    await providers.draw(box);
   }
 
   return { search, open, close, toggle: (which) => (box.hidden || tab !== which ? open(which) : close()), isOpen: (which) => !box.hidden && tab === which, redraw: (which) => { if (!box.hidden && tab === which) draw(); }, hasResults: () => !!found?.query };

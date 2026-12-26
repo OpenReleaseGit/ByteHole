@@ -104,7 +104,7 @@ class AssistantTest {
         config = new Config(temp.resolve("settings"));
         SignIn signIn = new SignIn(temp, new SignIn.Addresses(base, base + "/authorize", base + "/token", base + "/v1"), this::browser);
         assistant = new Assistant(Home.at(temp), new Toolbox.App(downloads, config, new Search(config), new Checks(downloads, config, () -> Link.UNKNOWN, m -> { }),
-                () -> Link.UNKNOWN, () -> false, () -> calls.add("overdrive"), (link, name) -> calls.add("bring " + name)), signIn, shown::add);
+                () -> Link.UNKNOWN, () -> false, () -> calls.add("overdrive"), result -> calls.add("bring " + result.title())), signIn, shown::add);
     }
 
     @AfterEach

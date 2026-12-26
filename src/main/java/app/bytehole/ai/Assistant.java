@@ -124,7 +124,7 @@ public final class Assistant implements AutoCloseable {
     /** Builds the set of app parts the assistant may reach. */
     public static Toolbox.App reach(app.bytehole.engine.Downloads downloads, Config config, app.bytehole.net.Search search, app.bytehole.Checks checks,
             java.util.function.Supplier<app.bytehole.net.Link> link, java.util.function.Supplier<Boolean> overdriveOn, Runnable overdrive,
-            java.util.function.BiConsumer<String, String> bring) {
+            Consumer<app.bytehole.net.Search.Result> bring) {
         return new Toolbox.App(downloads, config, search, checks, link, overdriveOn, overdrive, bring);
     }
 

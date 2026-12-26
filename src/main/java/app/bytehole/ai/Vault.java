@@ -21,10 +21,9 @@ final class Vault {
 
     Vault(Path file) {
         this.file = file;
-        if (!Files.exists(file)) return;
+        if (!Windows.PRESENT || !Files.exists(file)) return;
         try {
-            byte[] plain = Windows.secret(Files.readAllBytes(file), false);
-            if (plain != null && Json.parse(new String(plain, StandardCharsets.UTF_8)) instanceof Map<?, ?> saved) {
+            if (Json.parse(new String(Windows.unprotect(Files.readAllBytes(file)), StandardCharsets.UTF_8)) instanceof Map<?, ?> saved) {
                 saved.forEach((k, v) -> values.put(k.toString(), String.valueOf(v)));
             }
         } catch (IOException | IllegalArgumentException e) {
@@ -40,11 +39,14 @@ final class Vault {
             if (v == null || v.isEmpty()) values.remove(k);
             else values.put(k, v);
         });
-        byte[] sealed = Windows.secret(Json.write(values).getBytes(StandardCharsets.UTF_8), true);
         try {
-            if (sealed == null) {
-                Files.deleteIfExists(file);
-                return;
+            if (!Windows.PRESENT) return;
+            byte[] sealed;
+            try {
+                sealed = Windows.protect(Json.write(values).getBytes(StandardCharsets.UTF_8));
+            } catch (IOException e) {
+                Files.deleteIfExists(file);     // an old sign-in must not outlive a new one
+                throw e;
             }
             Path draft = file.resolveSibling(file.getFileName() + ".tmp");
             Files.write(draft, sealed);

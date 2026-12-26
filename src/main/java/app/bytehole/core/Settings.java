@@ -25,6 +25,9 @@ public final class Settings {
         range("activeDownloads", 5, 0, 100);
         range("gentleDownKb", 2000, 0, 10_000_000);
         range("gentleUpKb", 200, 0, 10_000_000);
+        range("providerSeconds", 45, 5, 120);
+        range("providerCacheMinutes", 15, 0, 1440);
+        range("providerGapMs", 500, 0, 60_000);
         time("gentleFrom", "08:00");
         time("gentleTo", "23:00");
         text("vpnName", 80);

@@ -17,7 +17,6 @@ public final class Windows {
     private static final int PROCESS_POWER_THROTTLING = 4;
     private static final int EXECUTION_SPEED_AND_TIMER = 0x1 | 0x4;
     private static final int ES_CONTINUOUS = 0x80000000, ES_SYSTEM_REQUIRED = 0x1;
-    private static final int CRYPTPROTECT_UI_FORBIDDEN = 0x1;
 
     /** Sharing reading and writing but not deleting; the last flag is what lets a folder be opened at all. */
     private static final int GENERIC_READ = 0x80000000, SHARE_READ = 0x1, SHARE_READ_WRITE = 0x1 | 0x2, OPEN_EXISTING = 3, BACKUP_SEMANTICS = 0x02000000;
@@ -108,29 +107,30 @@ public final class Windows {
         }
     }
 
-    /**
-     * Encrypts a secret so that only this Windows account can read it, or decrypts one. Returns null when Windows
-     * refuses, and on other systems.
-     */
-    public static byte[] secret(byte[] data, boolean encrypt) {
-        if (!PRESENT) return null;
+    /** Encrypts so that only the signed-in Windows user can read it back. */
+    public static byte[] protect(byte[] plain) throws java.io.IOException { return dataProtection("CryptProtectData", plain); }
+
+    public static byte[] unprotect(byte[] secret) throws java.io.IOException { return dataProtection("CryptUnprotectData", secret); }
+
+    /** Both calls take and fill a DATA_BLOB: a length, padding, and a pointer to memory that Windows allocates. */
+    private static byte[] dataProtection(String name, byte[] input) throws java.io.IOException {
+        final int noPrompts = 0x1;
         try (Arena arena = Arena.ofConfined()) {
-            // DATA_BLOB: a 32-bit length, four bytes of padding, and a pointer.
             MemorySegment in = arena.allocate(16, 8), out = arena.allocate(16, 8);
-            in.set(ValueLayout.JAVA_INT, 0, data.length);
-            in.set(ValueLayout.ADDRESS, 8, arena.allocateFrom(ValueLayout.JAVA_BYTE, data));
-            MemorySegment none = MemorySegment.NULL;
-            int ok = (int) function("crypt32", encrypt ? "CryptProtectData" : "CryptUnprotectData", FunctionDescriptor.of(ValueLayout.JAVA_INT,
-                    ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_INT, ValueLayout.ADDRESS))
-                    .invokeExact(in, none, none, none, none, CRYPTPROTECT_UI_FORBIDDEN, out);
-            if (ok == 0) return null;
-            MemorySegment result = out.get(ValueLayout.ADDRESS, 8);
-            byte[] bytes = result.reinterpret(Integer.toUnsignedLong(out.get(ValueLayout.JAVA_INT, 0))).toArray(ValueLayout.JAVA_BYTE);
-            MemorySegment left = (MemorySegment) function("kernel32", "LocalFree", FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS)).invokeExact(result);
-            return bytes;
+            in.set(ValueLayout.JAVA_INT, 0, input.length);
+            in.set(ValueLayout.ADDRESS, 8, arena.allocateFrom(ValueLayout.JAVA_BYTE, input));
+            int ok = (int) function("crypt32", name, FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS,
+                    ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_INT, ValueLayout.ADDRESS))
+                    .invokeExact(in, MemorySegment.NULL, MemorySegment.NULL, MemorySegment.NULL, MemorySegment.NULL, noPrompts, out);
+            if (ok == 0) throw new java.io.IOException("Windows refused " + name);
+            MemorySegment made = out.get(ValueLayout.ADDRESS, 8);
+            byte[] result = made.reinterpret(out.get(ValueLayout.JAVA_INT, 0)).toArray(ValueLayout.JAVA_BYTE);
+            MemorySegment left = (MemorySegment) function("kernel32", "LocalFree", FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS)).invokeExact(made);
+            return result;
+        } catch (java.io.IOException e) {
+            throw e;
         } catch (Throwable e) {
-            Log.error("Windows could not protect a secret", e);
-            return null;
+            throw new java.io.IOException(e);
         }
     }
 
