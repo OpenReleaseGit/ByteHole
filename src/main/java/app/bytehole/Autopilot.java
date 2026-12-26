@@ -72,13 +72,17 @@ public final class Autopilot implements AutoCloseable {
 
     /** Fetches a torrent from a magnet link or the address of a torrent file, in the background. */
     public void bring(String link, String name, boolean ask) {
-        if (link.regionMatches(true, 0, "magnet:", 0, 7)) {
-            downloads.addMagnet(link, ask);
-            return;
-        }
+        if (link.regionMatches(true, 0, "magnet:", 0, 7)) downloads.addMagnet(link, ask);
+        else bring(() -> Web.get(link), name, ask);
+    }
+
+    /** Where a torrent comes from when an address alone is not enough, such as a site that needs a session. */
+    public interface Supply { Web.Reply fetch() throws IOException, InterruptedException; }
+
+    public void bring(Supply supply, String name, boolean ask) {
         Thread.ofVirtual().name("bring").start(() -> {
             try {
-                Web.Reply reply = Web.get(link);
+                Web.Reply reply = supply.fetch();
                 if (reply.magnet() != null) downloads.addMagnet(reply.magnet(), ask);
                 else downloads.addBytes(reply.body(), name, ask);
             } catch (IOException e) {

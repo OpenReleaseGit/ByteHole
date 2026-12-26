@@ -43,13 +43,9 @@ class SourcesTest {
 
     @Test
     void readsSearchAnswers() throws IOException {
-        var archive = Search.archive("{\"response\":{\"docs\":[{\"identifier\":\"notld\",\"title\":\"Night\",\"item_size\":42},{\"identifier\":\"b\",\"title\":[\"One\",\"Two\"]}]}}");
-        assertEquals("https://archive.org/download/notld/notld_archive.torrent", archive.getFirst().link());
-        assertEquals("One", archive.get(1).title());
         var prowlarr = Search.prowlarr("[{\"title\":\"A\",\"size\":9,\"seeders\":3,\"leechers\":1,\"indexer\":\"X\",\"protocol\":\"torrent\",\"downloadUrl\":\"http://p/1\"},{\"title\":\"N\",\"protocol\":\"usenet\",\"downloadUrl\":\"u\"}]");
         assertEquals(List.of(result("A", 9, 3, "X", "http://p/1", Search.Type.OTHER, 0, -1)), prowlarr);
         assertThrows(IOException.class, () -> Search.prowlarr("<html>"));
-        assertFalse(Search.archiveAddress("a\" OR *:* (", true).contains("*"));
     }
 
     private static Search.Result result(String title, long size, int seeds, String source, String link, Search.Type type, int year, long popularity) {
@@ -72,7 +68,7 @@ class SourcesTest {
 
     @Test
     void sameTorrentShowsOnce() {
-        assertEquals(1, ranked("sintel", result("Sintel", 7, 3, "X", "magnet:?xt=urn:btih:ABC", Search.Type.VIDEO, 0, -1), result("Sintel film", 7, 90, "Y", "magnet:?dn=s&xt=urn:btih:abc", Search.Type.VIDEO, 0, -1)).size());
+        assertEquals(1, ranked("sintel", result("Sintel", 7, 3, "X", "magnet:?xt=urn:btih:08ADA5A7A6183AAE1E09D831DF6748D566095A10", Search.Type.VIDEO, 0, -1), result("Sintel film", 7, 90, "Y", "magnet:?dn=s&xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10", Search.Type.VIDEO, 0, -1)).size());
         assertEquals(2, ranked("sintel", result("Sintel", -1, 3, "X", "http://a", Search.Type.VIDEO, 0, -1), result("Sintel", -1, 9, "Y", "http://b", Search.Type.VIDEO, 0, -1)).size());
     }
 
@@ -105,9 +101,9 @@ class SourcesTest {
 
     @Test
     void openFilmsMatchTheirKind() {
-        assertEquals(4, Search.films("open movies").size());
-        assertEquals("Sintel", Search.films("sintel").getFirst().title());
-        assertTrue(Search.films("ubuntu").isEmpty());
+        assertEquals(4, OpenFilms.find("open movies").size());
+        assertEquals("Sintel", OpenFilms.find("sintel").getFirst().title());
+        assertTrue(OpenFilms.find("ubuntu").isEmpty());
     }
 
     @Test

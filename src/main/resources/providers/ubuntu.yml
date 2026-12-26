@@ -1,0 +1,35 @@
+# Written for ByteHole. Each supported release has a page that lists its torrents.
+id: ubuntu
+name: Ubuntu releases
+description: Ubuntu's own desktop and server downloads
+type: public
+links:
+  - https://releases.ubuntu.com/
+caps:
+  categorymappings:
+    - {id: iso, cat: PC/ISO}
+search:
+  paths:
+    - {path: 26.10/}
+    - {path: 26.04/}
+    - {path: 24.04/}
+    - {path: 22.04/}
+  rows:
+    selector: tr:has(a[href$=.torrent])
+    filters:
+      - {name: andmatch}
+  fields:
+    category: {text: iso}
+    title:
+      selector: a[href$=.torrent]
+      attribute: href
+      filters:
+        - {name: re_replace, args: ["\\.iso\\.torrent$", ""]}
+        - {name: replace, args: ["-", " "]}
+        - {name: re_replace, args: ["^ubuntu", "Ubuntu"]}
+    download: {selector: "a[href$=.torrent]", attribute: href}
+    date:
+      selector: td:nth-child(3)
+      optional: true
+      filters:
+        - {name: dateparse, args: "yyyy-MM-dd HH:mm"}

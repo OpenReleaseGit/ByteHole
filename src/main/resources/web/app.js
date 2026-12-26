@@ -3,6 +3,7 @@ import { createScene } from './scene.js';
 import { demoState } from './demo.js';
 import { $, action, duration, make, rate, rateText, size, text, toggle } from './util.js';
 import { createDiscover } from './discover.js';
+import { createProviders } from './providers.js';
 import { createReview } from './review.js';
 import { createDownloads, isStopped, percentText as percent, speedOf } from './downloads.js';
 import { createPicker } from './picker.js';
@@ -27,7 +28,8 @@ async function send(op, query = {}, body) {
   return !!reply?.ok;
 }
 
-const discover = createDiscover({ send, toast, demo });
+const providers = createProviders({ send, demo });
+const discover = createDiscover({ send, toast, demo, providers });
 const review = createReview({ send, demo });
 const picker = createPicker({ send, demo });
 const chooseFolder = () => picker.open(state.settings.chosenDir, true, (path) => send('folder', { path }));
@@ -382,6 +384,12 @@ const TABS = {
     ['upLimitKb', 'Upload limit, KB/s', '0 lets ByteHole manage it.', 'number'],
     ['maxConnections', 'Connections at once', 'More peers means more sources. Weak routers may want 300 to 500.', 'number'],
   ]],
+  search: ['Search', 'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5 20 20', [
+    ['#', 'Limits for each site'],
+    ['providerSeconds', 'Give up on a site after', 'Seconds. The other sites carry on meanwhile.', 'number'],
+    ['providerCacheMinutes', 'Remember pages for', 'Minutes. Searching again within that time does not ask the site twice. 0 always asks.', 'number'],
+    ['providerGapMs', 'Pause between requests', 'Milliseconds. Some sites ask for more, and get it.', 'number'],
+  ]],
   security: ['Security', 'M12 3.5 5 6v5.5c0 4.2 2.9 7.6 7 9 4.1-1.4 7-4.8 7-9V6zM9 12l2.2 2.2L15.2 10', [
     ['#', 'ByteHole folder'],
     ['folderGuard', 'Protect the ByteHole folder', 'While ByteHole runs, its files can be copied but not deleted, renamed or moved. Remove downloads here instead.'],
@@ -537,6 +545,11 @@ function renderSettings(rebuild) {
   const scrolled = body.scrollTop;
   body.dataset.key = key;
   body.replaceChildren(...TABS[settingsTab][2].map(settingRow).filter(Boolean));
+  if (settingsTab === 'search') {
+    const sites = make('div');
+    body.prepend(sites);
+    providers.draw(sites);
+  }
   body.scrollTop = scrolled;
   text($('settings-title'), TABS[settingsTab][0]);
   document.querySelectorAll('#settings-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === settingsTab));

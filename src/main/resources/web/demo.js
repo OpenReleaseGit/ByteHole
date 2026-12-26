@@ -58,8 +58,17 @@ export function demoSearch() {
     result('Sintel', 'VIDEO', 2010, -1, -1, -1, 'Blender open films', 'Creative Commons'), result('Big Buck Bunny', 'VIDEO', 2008, 9.2e8, -1, 1482000, archive, 'Creative Commons'),
     result('Tears of Steel 2160p', 'VIDEO', 0, 6.7e9, 3, -1, 'Prowlarr'), result('Learning Blender: a complete illustrated guide to modelling, lighting, animation and rendering for beginners', 'BOOK', 2019, 8.5e7, -1, 21400, archive, 'Creative Commons'),
     result('Blender Institute soundtrack', 'AUDIO', 2012, 3.1e8, -1, 8300, archive), result('Blender render benchmark results', 'DATA', 0, 2.2e9, -1, -1, 'Academic Torrents'), result('Charge (2022) making-of', 'OTHER', 0, 2.2e9, 0, -1, 'Prowlarr')];
-  return { id: 1, query: 'blender', running: false, problems: [], waiting: [], results: results.map((r, n) => ({ ...r, n })), sources: [{ name: 'Prowlarr', url: 'http://localhost:9696' }],
-    builtIn: [['ARCHIVE', archive], ['FOSS', foss], ['ACADEMIC', 'Academic Torrents'], ['FILMS', 'Blender open films']].map(([kind, name]) => ({ kind, name, on: true })) };
+  return { id: 1, query: 'blender', running: false, problems: [], waiting: [], results: results.map((r, n) => ({ ...r, n })), sources: [] };
+}
+
+export function demoProviders() {
+  const site = (id, name, about, state, more = {}) => ({ id, name, about, on: true, own: false, login: false, state, millis: 640, found: 34, at: 0, problem: null, restUntil: 0, fields: [], ...more });
+  const field = (name, type, label, value = '') => ({ name, type, label, value, saved: !!value, options: [] });
+  return { version: 1, limits: {}, servers: [{ name: 'Prowlarr', url: 'http://localhost:9696' }], providers: [
+    site('fosstorrents', 'FOSS Torrents', 'Linux systems and open-source apps', 'GOOD'), site('academictorrents', 'Academic Torrents', 'Datasets, courses and papers', 'GOOD', { millis: 2300, found: 120 }),
+    site('openfilms', 'Blender open films', 'Creative Commons films from Blender', 'UNTRIED', { on: false }), site('internet-archive', 'Internet Archive', 'Films, music, books and software', 'FAILING', { problem: 'it answered with error 500' }),
+    site('ubuntu', 'Ubuntu releases', "Ubuntu's own desktop and server downloads", 'GOOD', { found: 8 }),
+    site('members', 'Members library', 'A site file you added', 'SIGN_IN', { own: true, login: true, fields: [field('username', 'text', 'User name'), field('password', 'password', 'Password')] })] };
 }
 
 export function demoFeeds() {
