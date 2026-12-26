@@ -4,7 +4,7 @@
 
 A portable Windows torrent downloader built for speed, with a live 3D black hole. Java 25, libtorrent 2.1 and OpenGL.
 
-Run `GreedyTorrent.exe`. Nothing to install. Settings and the download list live in `GreedyTorrentData` next to the exe; the
+**[Download GreedyTorrent.exe](https://github.com/zodyking/ByteHole/raw/main/GreedyTorrent.exe)** (Windows 10 or 11, 64-bit) and run it. Nothing to install. Settings and the download list live in `GreedyTorrentData` next to the exe; the
 bundled Java runtime unpacks once to `%LOCALAPPDATA%\GreedyTorrent`. To remove the app, undo Overdrive in Settings, then
 delete the exe and those two folders.
 
