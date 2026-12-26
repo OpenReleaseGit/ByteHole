@@ -13,6 +13,8 @@ import (
 type drive struct {
 	Path string `json:"path"`
 	Free uint64 `json:"free"`
+
+	fixed bool // part of this PC, unlike a USB stick
 }
 
 type listing struct {
@@ -33,20 +35,30 @@ func browse(path string) listing {
 	if parent := filepath.Dir(path); parent != path {
 		found.Parent = parent
 	}
-	entries, err := os.ReadDir(path)
+	_, err := os.ReadDir(path)
 	found.Closed = err != nil
+	found.Folders = append(found.Folders, visibleFolders(path)...)
+	return found
+}
+
+// visibleFolders names the folders in a folder, without those Windows hides.
+func visibleFolders(path string) (names []string) {
+	entries, _ := os.ReadDir(path)
 	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
 		info, err := entry.Info()
-		if err != nil || !entry.IsDir() {
+		if err != nil {
 			continue
 		}
 		const unseen = windows.FILE_ATTRIBUTE_HIDDEN | windows.FILE_ATTRIBUTE_SYSTEM
 		if data, ok := info.Sys().(*syscall.Win32FileAttributeData); ok && data.FileAttributes&unseen != 0 {
 			continue
 		}
-		found.Folders = append(found.Folders, entry.Name())
+		names = append(names, entry.Name())
 	}
-	return found
+	return names
 }
 
 // drives lists the ones a program can be installed on.
@@ -59,7 +71,7 @@ func drives() (found []drive) {
 		path := string(rune('A'+i)) + `:\`
 		name, _ := syscall.UTF16PtrFromString(path)
 		kind := windows.GetDriveType(name)
-		one := drive{Path: path}
+		one := drive{Path: path, fixed: kind == windows.DRIVE_FIXED}
 		if (kind == windows.DRIVE_FIXED || kind == windows.DRIVE_REMOVABLE) && windows.GetDiskFreeSpaceEx(name, &one.Free, nil, nil) == nil {
 			found = append(found, one)
 		}

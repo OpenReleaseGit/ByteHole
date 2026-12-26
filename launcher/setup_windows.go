@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"unsafe"
@@ -34,11 +35,10 @@ const setupWidth, setupHeight = 900, 560 // at 100% display scale
 
 // setupState is what the page needs to know to draw its first screen.
 type setupState struct {
-	Mode      string `json:"mode"` // install, update, repair or remove
-	Version   string `json:"version"`
-	Dir       string `json:"dir"`
-	Portable  string `json:"portable"` // folder of a portable version whose downloads can carry over
-	Overdrive bool   `json:"overdrive"`
+	Mode       string `json:"mode"` // install, update, repair or remove
+	Version    string `json:"version"`
+	Dir        string `json:"dir"`
+	Permission bool   `json:"permission"` // removing brings up the administrator prompt
 }
 
 // setup runs the installer or uninstaller when this start is for one of them, and reports whether it was.
@@ -78,11 +78,10 @@ func runSetup(dir, from string, removing, quiet bool) error {
 	if _, err := windows.CreateMutex(nil, false, name); err != nil {
 		return errors.New("ByteHole Setup is already open.")
 	}
-	state := setupState{Mode: "install", Version: version, Dir: p.defaultDir(), Overdrive: p.overdriveOn()}
+	state := setupState{Mode: "install", Version: version, Dir: p.defaultDir(), Permission: p.needsPermission()}
 	if removing {
 		state.Mode, state.Dir = "remove", from
 	} else {
-		state.Portable = p.findPortable()
 		if at := installedAt(); at != "" {
 			state.Mode, state.Dir = "update", at
 			if getValue(uninstallKey, "DisplayVersion") == version {
@@ -131,7 +130,7 @@ func (p places) setupQuietly(state setupState) error {
 	if state.Mode == "remove" {
 		return p.uninstall(state.Dir, removeOptions{}, silent)
 	}
-	return p.install(installOptions{Dir: state.Dir, Desktop: state.Mode == "install" || isFile(p.shortcuts()[1]), Portable: state.Portable}, silent)
+	return p.install(installOptions{Dir: state.Dir, Desktop: state.Mode == "install" || isFile(p.shortcuts()[1]), portables: p.findPortables}, silent)
 }
 
 // setupPlainly asks with ordinary message boxes, for Windows 10 PCs without the WebView2 runtime.
@@ -141,11 +140,11 @@ func (p places) setupPlainly(state setupState) error {
 			return nil
 		}
 		err := p.setupQuietly(state)
-		if errors.Is(err, errOverdrive) {
-			if !ask(err.Error() + "\n\nRemove ByteHole anyway and leave Overdrive's Windows settings as they are?") {
+		if left := (leftInPlace)(nil); errors.As(err, &left) {
+			if !ask(err.Error() + "\n\nRemove ByteHole anyway and leave that as it is?") {
 				return nil
 			}
-			err = p.uninstall(state.Dir, removeOptions{KeepOverdrive: true}, func(string, float64) {})
+			err = p.uninstall(state.Dir, removeOptions{Leave: true}, func(string, float64) {})
 		}
 		if err == nil {
 			alert("ByteHole has been removed.", 0x40)
@@ -230,11 +229,17 @@ func (p places) setupWindow(state setupState) bool {
 			err := job(func(what string, progress float64) { tell("progress", what, progress) })
 			setupBusy.Store(false)
 			if err != nil {
-				tell("failed", sentence(err), errors.Is(err, errOverdrive))
+				var left leftInPlace
+				tell("failed", sentence(err), errors.As(err, &left))
 			} else {
 				tell("done")
 			}
 		}()
+	}
+	// Looking for older copies takes a few seconds, so it starts now and is usually done when the user presses Install.
+	portables := sync.OnceValue(p.findPortables)
+	if state.Mode != "remove" {
+		go portables()
 	}
 	w.Bind("bhSetup", func(what, detail string) string {
 		switch what {
@@ -254,6 +259,7 @@ func (p places) setupWindow(state setupState) bool {
 		case "install":
 			var options installOptions
 			if json.Unmarshal([]byte(detail), &options) == nil {
+				options.portables = portables
 				work(func(say report) error { return p.install(options, say) })
 			}
 		case "remove":

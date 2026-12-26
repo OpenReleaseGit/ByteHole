@@ -25,6 +25,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.BiConsumer;
 
 /** The things ByteHole does by itself: watched folder, copied links, feeds, and what follows a finished download. */
 public final class Autopilot implements AutoCloseable {
@@ -37,6 +38,7 @@ public final class Autopilot implements AutoCloseable {
     private final Downloads downloads;
     private final Feeds feeds;
     private final Shutdown shutdown = new Shutdown();
+    private final Security security;
     private final Queue<String> notices = new ConcurrentLinkedQueue<>();
     private final Queue<String> alerts = new ConcurrentLinkedQueue<>();
     private final Map<Path, Long> sizes = new HashMap<>();
@@ -44,19 +46,26 @@ public final class Autopilot implements AutoCloseable {
     private long ticks;
     private int clipboard = Windows.clipboardVersion();
     private boolean somethingFinished;
+    private volatile BiConsumer<String, String> threat = (id, text) -> { };
 
     Autopilot(Home home, Config config, Downloads downloads) {
         this.config = config;
         this.downloads = downloads;
+        this.security = new Security(home.data(), config, downloads, this::say, alerts::add);
         this.feeds = new Feeds(config, home.data(), item -> {
             bring(item.link(), item.title(), false);
             say("From your feed: " + item.title());
         });
     }
 
+    public Security security() { return security; }
+
     public Feeds feeds() { return feeds; }
 
     public Shutdown shutdown() { return shutdown; }
+
+    /** Called with a torrent's id and Defender's words when a scan finds a threat. */
+    void onThreat(BiConsumer<String, String> listener) { threat = listener; }
 
     /** Shows a message in the window. */
     public void say(String notice) { notices.add(notice); }
@@ -68,13 +77,17 @@ public final class Autopilot implements AutoCloseable {
 
     /** Fetches a torrent from a magnet link or the address of a torrent file, in the background. */
     public void bring(String link, String name, boolean ask) {
-        if (link.regionMatches(true, 0, "magnet:", 0, 7)) {
-            downloads.addMagnet(link, ask);
-            return;
-        }
+        if (link.regionMatches(true, 0, "magnet:", 0, 7)) downloads.addMagnet(link, ask);
+        else bring(() -> Web.get(link), name, ask);
+    }
+
+    /** Where a torrent comes from when an address alone is not enough, such as a site that needs a session. */
+    public interface Supply { Web.Reply fetch() throws IOException, InterruptedException; }
+
+    public void bring(Supply supply, String name, boolean ask) {
         Thread.ofVirtual().name("bring").start(() -> {
             try {
-                Web.Reply reply = Web.get(link);
+                Web.Reply reply = supply.fetch();
                 if (reply.magnet() != null) downloads.addMagnet(reply.magnet(), ask);
                 else downloads.addBytes(reply.body(), name, ask);
             } catch (IOException e) {
@@ -96,6 +109,7 @@ public final class Autopilot implements AutoCloseable {
             if (Settings.on(config, "notifyDone")) alerts.add(f.name() + " has finished downloading.");
             if (Settings.on(config, "defenderScan")) scan(f);
         }
+        security.tick();
         whenDone();
         shutdown.tick(System.currentTimeMillis());
     }
@@ -158,7 +172,10 @@ public final class Autopilot implements AutoCloseable {
                 if (t == null) return;
                 String result = Defender.scan(Path.of(t.saveDir(), t.name()), t.name());
                 say(result);
-                if (result.contains("threat")) alerts.add(result);
+                if (result.contains("threat")) {
+                    alerts.add(result);
+                    threat.accept(done.id(), result);
+                }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
@@ -166,5 +183,8 @@ public final class Autopilot implements AutoCloseable {
     }
 
     @Override
-    public void close() { scans.shutdownNow(); }
+    public void close() {
+        security.close();
+        scans.shutdownNow();
+    }
 }

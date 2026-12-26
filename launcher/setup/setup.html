@@ -95,8 +95,8 @@ section { animation: rise .45s cubic-bezier(.2, .8, .2, 1); }
 <script>
 const $ = (query) => document.querySelector(query);
 const ask = (what, detail = {}) => window.bhSetup(what, JSON.stringify(detail));
-let state, folder, keepOverdrive = false;
-const choice = { desktop: true, carry: true, removePortable: true, forget: false };
+let state, folder, leave = false;
+const choice = { desktop: true, forget: false };
 const removing = () => state.mode === 'remove';
 
 // ---- Screens ----
@@ -119,7 +119,7 @@ function option(title, detail, name) {
     button.setAttribute('role', 'switch');
     button.setAttribute('aria-checked', choice[name]);
     button.append(document.createElement('i'));
-    button.onclick = () => { choice[name] = !choice[name]; button.setAttribute('aria-checked', choice[name]); if (name === 'carry') showStart(); };
+    button.onclick = () => { choice[name] = !choice[name]; button.setAttribute('aria-checked', choice[name]); };
   } else {
     const change = document.createElement('em');
     change.textContent = 'Change';
@@ -134,24 +134,20 @@ function showStart(problem = '') {
     install: ['Install ByteHole', 'Free, and ready in a few seconds.', 'Install'],
     update: ['Update ByteHole', 'Your downloads and settings stay as they are, and carry on afterwards.', 'Update'],
     repair: ['Repair ByteHole', 'This version is already installed. Installing it again replaces its program files and keeps your downloads and settings.', 'Repair'],
-    remove: ['Remove ByteHole?', 'Files you have downloaded stay where they are.' + (state.overdrive && !keepOverdrive ? ' Windows will ask for permission to undo Overdrive.' : ''), 'Remove'],
+    remove: ['Remove ByteHole?', 'First it takes back what it changed in Windows. Files you have downloaded stay where they are.' + (state.permission && !leave ? ' Windows will ask for your permission.' : ''), 'Remove'],
   }[state.mode];
   $('#start h1').textContent = title;
   $('#start p').textContent = text;
   const options = [];
-  if (removing()) options.push(option('Forget my list and settings', 'Leave this off if you might come back.', 'forget'));
+  if (removing()) options.push(option('Forget my list and settings', 'Your ChatGPT sign-in and voices too. Leave this off if you might come back.', 'forget'));
   if (state.mode === 'install') {
     options.push(option('Install in', folder), option('Put a shortcut on the desktop', '', 'desktop'));
-  }
-  if (state.portable && !removing()) {
-    options.push(option('Bring my downloads over', 'From the portable ByteHole in ' + state.portable, 'carry'));
-    if (choice.carry) options.push(option('Then delete the portable version', 'Your downloaded files stay.', 'removePortable'));
   }
   $('#options').replaceChildren(...options);
   $('#options').hidden = !options.length;
   $('#start .problem').textContent = problem;
   $('#start .problem').hidden = !problem;
-  $('#start .main').textContent = keepOverdrive ? 'Remove anyway' : go;
+  $('#start .main').textContent = leave ? 'Remove anyway' : go;
   $('#start .other').textContent = removing() ? 'Keep it' : 'Cancel';
   only('start');
   scene.aim(0.27, 0.5, 74, { right: 0.5 });
@@ -204,11 +200,8 @@ function begin() {
   $('#work small').textContent = removing() ? '' : 'ByteHole will be ready in a moment.';
   only('work');
   scene.aim(0.5, 0.42, 74, { bottom: 0.83 });
-  if (removing()) ask('remove', { forget: choice.forget, keepOverdrive });
-  else {
-    const carry = state.portable && choice.carry;
-    ask('install', { dir: folder, desktop: choice.desktop, portable: carry ? state.portable : '', removePortable: !!carry && choice.removePortable });
-  }
+  if (removing()) ask('remove', { forget: choice.forget, leave });
+  else ask('install', { dir: folder, desktop: choice.desktop });
 }
 
 function showEnd() {
@@ -233,7 +226,7 @@ let shown = 0, target = 0, finished = false;
 window.setup = {
   progress(what, progress) { $('#work p').textContent = what; target = progress; },
   done() { target = 1; finished = true; },
-  failed(why, overdrive) { keepOverdrive = overdrive; shown = target = 0; finished = false; showStart(why); },
+  failed(why, canLeave) { leave = canLeave; shown = target = 0; finished = false; showStart(why); },
   listing: showPicker,
   folder(dir, why) {
     if (dir) { folder = dir; showStart(); return; }

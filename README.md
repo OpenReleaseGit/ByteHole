@@ -1,6 +1,6 @@
 <div align="center">
 
-<a href="https://github.com/zodyking/bytehole/raw/main/ByteHole-Setup.exe"><img src="docs/hero.webp" alt="ByteHole: a black hole in the middle of the window with your downloads orbiting it as planets." width="100%"></a>
+<a href="https://github.com/zodyking/bytehole/raw/main/ByteHole.exe"><img src="docs/hero.webp" alt="ByteHole: a black hole in the middle of the window with your downloads orbiting it as planets." width="100%"></a>
 
 # ByteHole
 
@@ -8,9 +8,9 @@
 
 The torrent app for Windows that downloads as fast as your connection allows, and is actually fun to look at.
 
-<a href="https://github.com/zodyking/bytehole/raw/main/ByteHole-Setup.exe"><img src="docs/download.webp" width="450" alt="Download ByteHole for Windows"></a>
+<a href="https://github.com/zodyking/bytehole/raw/main/ByteHole.exe"><img src="docs/download.webp" width="450" alt="Download ByteHole for Windows"></a>
 
-Free · Windows 10 and 11 · Installs in seconds, no administrator needed
+Free · Windows 10 and 11 · One file, nothing to install
 
 </div>
 
@@ -20,7 +20,7 @@ Free · Windows 10 and 11 · Installs in seconds, no administrator needed
 
 Every download is a planet circling a black hole. As it runs it spirals inward, and the faster it goes the more of it streams into the hole. The number in the middle is your speed.
 
-- **Search from the app.** Type what you want in the bar at the top. The Internet Archive's free library is built in, and you can connect your own Prowlarr, Jackett or Torznab search.
+- **Search from the app.** Type what you want in the bar at the top. It looks through free films, music, books, Linux systems, open-source apps and research data all at once and puts the best match first. Switch sites on and off, sign in to ones you belong to, or add your own under **Settings, Search**.
 - **Or bring your own.** Drop a torrent file on the window, or copy a magnet link and press **Ctrl+V**.
 - **Pick your files first.** See what's inside before anything downloads, and take only what you want.
 - **Watch while it downloads.** Start the video before the rest has arrived.
@@ -36,12 +36,22 @@ Every download is a planet circling a black hole. As it runs it spirals inward, 
 - **Gentle hours.** Set times when ByteHole slows down so everyone else can use the internet.
 - **Overdrive.** One switch tunes Windows for faster downloads. Windows asks for your permission first, and one click puts everything back the way it was.
 
+## An assistant that knows your downloads
+
+- **It steps in when something breaks.** ByteHole watches for about twenty kinds of trouble, from a sudden drop in speed to a weak Wi-Fi signal or a full drive. When one shows up, the assistant finds the cause and fixes what it safely can, all in the background. You get one short alert, spoken if the voice is on.
+- **It tests its own fixes.** New connection settings only stay if your downloads really get faster. Otherwise the old ones come back.
+- **Just ask, in the same bar you search with.** "I need this by 8 tonight." "Keep my games lag-free." "Is this one safe?" "Find me the newest Ubuntu."
+- **You stay in charge.** It asks before it removes anything, starts a new download or changes Windows.
+- **Uses your ChatGPT plan.** Connect it in Settings with one click. There's no key to copy, and ByteHole charges nothing.
+- **It can talk.** Pick from ten natural voices that run on your PC and answer in about a second. It's off until you want it.
+
 ## It looks out for you
 
 - **Suspicious files stand out.** If a program is hiding in with a movie, ByteHole says so before you download it.
 - **VPN guard.** Turn it on and everything pauses the moment your VPN drops.
 - **Checks for space** before a download fills your drive.
 - **Virus scan.** ByteHole can have Windows Defender scan each finished download. It's off until you switch it on.
+- **Safer downloads.** Programs can't run from the ByteHole folder, finished files are locked while ByteHole runs, and you hear about it when Defender removes one.
 
 ## It does the chores
 
@@ -54,7 +64,6 @@ Every download is a planet circling a black hole. As it runs it spirals inward, 
 
 ## It fits into your PC
 
-- **Installs like a proper app.** Pick a folder, press Install, and ByteHole is in your Start menu. It comes off just as cleanly, from Windows Settings.
 - **Set up in under a minute.** A short welcome guide asks where to save downloads and how you want ByteHole to behave.
 - **Opens torrents for you.** Make ByteHole your torrent app, and double-clicking a torrent file or clicking a magnet link on any website sends it straight in.
 - **Keeps going when you close it.** ByteHole waits in the hidden icons next to the clock and carries on downloading. Click the icon to bring it back, or right-click it to quit.
@@ -70,21 +79,9 @@ Windows shows this for new apps it hasn't seen much yet. If you downloaded ByteH
 </details>
 
 <details>
-<summary><b>How do I install it?</b></summary>
+<summary><b>Do I need to install anything?</b></summary>
 <br>
-Download <code>ByteHole-Setup.exe</code>, open it and press <b>Install</b>. You can choose which drive and folder it goes in. When it's done, ByteHole is in your Start menu.
-</details>
-
-<details>
-<summary><b>How do I update it?</b></summary>
-<br>
-Download the installer again and open it. Your downloads and settings stay as they are and carry on where they were.
-</details>
-
-<details>
-<summary><b>I have the older version that didn't need installing. Do I lose my downloads?</b></summary>
-<br>
-No. The installer looks for it and offers to bring your downloads and settings over, then to delete the old copy. If it doesn't find it, save the installer in the same folder as your old <code>ByteHole.exe</code> or <code>GreedyTorrent.exe</code> and open it from there. If you use Overdrive, turn it off and on once afterwards.
+No. ByteHole is a single file. Put it anywhere you like and double-click it.
 </details>
 
 <details>
@@ -96,13 +93,25 @@ Closing the window keeps ByteHole downloading in the background. To quit, click 
 <details>
 <summary><b>How do I remove it?</b></summary>
 <br>
-Open Windows <b>Settings</b>, then <b>Apps</b>, <b>Installed apps</b>, and uninstall ByteHole. It puts back any Windows settings that Overdrive changed, and asks whether to forget your download list and settings too. Files you have downloaded always stay.
+In Settings, turn off <b>Overdrive</b>, <b>Start with Windows</b> and, under Security, <b>Block programs in the ByteHole folder</b> and anything else you switched on there. Then quit ByteHole. Delete <code>ByteHole.exe</code>, the <code>ByteHoleData</code> folder next to it, and the <code>ByteHole</code> folder in <code>%LOCALAPPDATA%</code>.
+</details>
+
+<details>
+<summary><b>I used Greedy Torrent. Do I lose my downloads?</b></summary>
+<br>
+No. ByteHole is the same app under its new name. Put <code>ByteHole.exe</code> where <code>GreedyTorrent.exe</code> was and your downloads carry over. Turn Overdrive off and on once afterwards.
 </details>
 
 <details>
 <summary><b>ByteHole opened in my web browser instead of its own window.</b></summary>
 <br>
 ByteHole uses a part of Windows called WebView2, which Windows 11 and nearly every Windows 10 PC already have. If yours doesn't, ByteHole still works in your browser. Install the free WebView2 Runtime from Microsoft to get the regular window.
+</details>
+
+<details>
+<summary><b>What does ChatGPT get to see?</b></summary>
+<br>
+Nothing until you connect it. After that, when the assistant is needed, it gets the names, file lists and speeds of your downloads, your ByteHole settings, and basics about your PC and connection, such as the type of drive and the Wi-Fi signal. It doesn't get your files, your folder paths or anyone's internet address. Without ChatGPT, ByteHole still tells you when something is wrong.
 </details>
 
 <details>
@@ -116,16 +125,14 @@ Not yet. ByteHole is for Windows.
 <br>
 
 ```sh
-./build.sh          # writes dist/ByteHole-Setup.exe; needs JDK 25, Maven, Go, Python 3 with pip, zip and unzip
+./build.sh          # writes dist/ByteHole.exe; needs JDK 25, Maven, Go, Python 3 with pip, zip and unzip
 ```
 
-Builds on Linux, macOS or WSL. The transfer test needs Linux on x64; elsewhere use `SKIP_TESTS=1 ./build.sh`. Copy `dist/ByteHole-Setup.exe` to the repo root to publish it, because the download links point there.
+Builds on Linux, macOS or WSL. The transfer test needs Linux on x64; elsewhere use `SKIP_TESTS=1 ./build.sh`. Copy `dist/ByteHole.exe` to the repo root to publish it, because the download links point there.
 
-The installer, the uninstaller and the app's window are one Go program in `launcher/`; `ByteHole-Setup.exe` is that program carrying the finished app. Its screens are in `launcher/setup/setup.html`. Add `--quiet` to install or uninstall without a window, and `--dir` to choose the folder.
+To work on the interface without downloading anything, serve `src/main/resources/web` with any static server and open `index.html?demo`. Add `&wifi=1`, `&wizard=1`, `&empty=1`, `&signedout=1`, `&asks=1` or `&count=3` for other states.
 
-To work on the interface without downloading anything, serve `src/main/resources/web` with any static server and open `index.html?demo`. Add `&wifi=1`, `&wizard=1`, `&empty=1` or `&count=3` for other states.
-
-ByteHole includes libtorrent, libtorrent4j, go-webview2, qrcode-generator, Eclipse Temurin and the Barlow and Michroma fonts. Their licenses are in `licenses/`.
+ByteHole includes libtorrent, libtorrent4j, Apache Commons Compress, go-webview2, qrcode-generator, Eclipse Temurin and the Barlow and Michroma fonts. Their licenses are in `licenses/`.
 
 </details>
 

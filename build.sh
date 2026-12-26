@@ -24,7 +24,8 @@ for jar in "$stage"/jars/*.jar; do
   esac
 done
 cp -r licenses "$stage/app/"
-cp src/main/resources/overdrive.ps1 "$stage/app/"   # the uninstaller puts the Windows settings back with it
+# What the uninstaller takes the changes in Windows back with.
+cp src/main/resources/overdrive.ps1 src/main/resources/security.ps1 launcher/undo.ps1 "$stage/app/"
 cp src/main/resources/web/fonts/*.ttf launcher/setup/
 
 # A ready-made Windows Java runtime, so no Windows machine is needed to build.

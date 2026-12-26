@@ -70,25 +70,78 @@ func TestBrowse(t *testing.T) {
 	}
 }
 
-func TestCarryOverAndForgetLeaveOtherFilesAlone(t *testing.T) {
+func TestTakeOverAndForgetLeaveOtherFilesAlone(t *testing.T) {
 	portable, local := t.TempDir(), t.TempDir()
-	p := places{local: local}
-	put(t, portable, `ByteHoleData\Film\film.mkv`, `ByteHoleData\running.lock`, `ByteHoleData\settings.properties`, `ByteHoleData\song.mp3`,
-		`ByteHoleData\torrents\deep\b.resume`, `ByteHoleData\windows-before.json`)
-	if err := p.carryOver(portable); err != nil {
+	p, data := places{local: local}, filepath.Join(portable, dataName)
+	put(t, data, `Film\film.mkv`, `running.lock`, `settings.properties`, `song.mp3`, `torrents\deep\b.resume`, `windows-before.json`, `chatgpt.dat`, `voice\model\voice.bin`)
+	if err := p.replacePortable(`C:\Elsewhere`, []string{portable}); err != nil {
 		t.Fatal(err)
 	}
-	expectFiles(t, local, `ByteHoleData\settings.properties`, `ByteHoleData\torrents\deep\b.resume`, `ByteHoleData\windows-before.json`)
-	if err := forget(portableData(portable)); err != nil {
+	expectFiles(t, p.data(), `chatgpt.dat`, `settings.properties`, `torrents\deep\b.resume`, `voice\model\voice.bin`, `windows-before.json`)
+	expectFiles(t, data, `Film\film.mkv`, `song.mp3`)
+	if err := forget(p.data(), "windows-before.json"); err != nil {
 		t.Fatal(err)
 	}
-	expectFiles(t, portable, `ByteHoleData\Film\film.mkv`, `ByteHoleData\song.mp3`)
-	if err := forget(p.data(), snapshotName); err != nil {
-		t.Fatal(err)
-	}
-	expectFiles(t, local, `ByteHoleData\windows-before.json`)
+	expectFiles(t, p.data(), `windows-before.json`)
 	if err := forget(p.data()); err != nil || isDir(p.data()) {
 		t.Fatal("the empty data folder is still there", err)
+	}
+}
+
+// With downloads in the installed app and in a portable copy, none may be lost.
+func TestTakeOverJoinsTwoLists(t *testing.T) {
+	portable := t.TempDir()
+	p, data := places{local: t.TempDir()}, filepath.Join(portable, dataName)
+	put(t, p.data(), `settings.properties`, `torrents\a`, `both.txt`, `windows-before.json`, blockedName)
+	put(t, data, `settings.properties`, `torrents\b`, `both.txt`, `windows-before.json`, blockedName)
+	write := func(dir, name, text string) { os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644) }
+	write(data, "both.txt", "portable")
+	write(data, "windows-before.json", "portable")
+	write(data, blockedName, "D:\\My films\nE:\\Two\n")
+	write(p.data(), blockedName, "C:\\One\r\nD:\\My films\r\n")
+	long := time.Now().Add(-time.Hour)
+	os.Chtimes(filepath.Join(p.data(), "settings.properties"), long, long)
+	if err := p.replacePortable(`C:\Elsewhere`, []string{portable}); err != nil {
+		t.Fatal(err)
+	}
+	expectFiles(t, p.data(), blockedName, `both.txt`, `settings.properties`, `torrents\a`, `torrents\b`, `windows-before.json`)
+	read := func(name string) string { text, _ := os.ReadFile(filepath.Join(p.data(), name)); return string(text) }
+	if read("both.txt") != "portable" || read("windows-before.json") != "windows-before.json" {
+		t.Fatal("the wrong file was kept")
+	}
+	if got := strings.Join(readLines(filepath.Join(p.data(), blockedName)), "|"); got != `C:\One|D:\My films|E:\Two` {
+		t.Fatal(got)
+	}
+	if isDir(data) {
+		t.Fatal("the portable data is still there")
+	}
+}
+
+func TestDownloadsFolderIsRefused(t *testing.T) {
+	local := t.TempDir()
+	p := places{local: local}
+	put(t, p.data(), "settings.properties")
+	for value, want := range map[string]string{`D\:\\Users\\Zo\u00eb\\Downloads`: `D:\Users\Zoë\Downloads\ByteHole`, `D\:\\bytehole`: `D:\bytehole`, `D\:\\`: `D:\ByteHole`} {
+		os.WriteFile(filepath.Join(p.data(), "settings.properties"), []byte("#x\r\nother=1\r\ndownloadDir="+value+"\r\n"), 0o644)
+		if got := p.downloads(); got != want {
+			t.Errorf("%s gives %s, want %s", value, got, want)
+		}
+	}
+}
+
+func TestLeftInPlace(t *testing.T) {
+	p := places{local: t.TempDir()}
+	put(t, p.data(), blockedName)
+	if p.needsPermission() {
+		t.Fatal("the program block needs no administrator")
+	}
+	put(t, p.data(), "windows-before.json", "security-scripts.json")
+	if _, names := p.inPlace(); !p.needsPermission() || names.Error() != "ByteHole couldn't undo Overdrive, the block on scripts and installers and the block on programs in your downloads folder, so nothing was removed yet." {
+		t.Fatal(names)
+	}
+	os.WriteFile(filepath.Join(p.data(), blockedName), []byte("Q:\\Gone\r\n"), 0o644)
+	if p.unblockFolders(); isFile(filepath.Join(p.data(), blockedName)) {
+		t.Fatal("a folder that no longer exists still counts as blocked")
 	}
 }
 

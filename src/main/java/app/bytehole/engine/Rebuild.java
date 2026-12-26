@@ -39,12 +39,20 @@ final class Rebuild {
     private boolean cancelled, started;
     private Thread thread;
 
-    Rebuild(List<Part> parts) {
+    /** On the same drive a file only has to change its folder, which takes no time and no room. */
+    private final boolean rename;
+
+    Rebuild(List<Part> parts) { this(parts, false); }
+
+    Rebuild(List<Part> parts, boolean rename) {
+        this.rename = rename;
         this.parts = List.copyOf(parts);
         this.total = parts.stream().mapToLong(Part::size).sum();
     }
 
     static Path copyOf(Path file) { return file.resolveSibling(file.getFileName() + SUFFIX); }
+
+    boolean renames() { return rename; }
 
     double fraction() { return total == 0 ? 0 : (double) written / total; }
 
@@ -63,7 +71,8 @@ final class Rebuild {
         thread = Thread.ofPlatform().name("rebuild").daemon().start(() -> {
             IOException problem = null;
             try {
-                for (Part part : parts) write(part);
+                if (rename) renameAll();
+                else for (Part part : parts) write(part);
             } catch (CancellationException e) {
                 return;
             } catch (IOException e) {
@@ -81,6 +90,21 @@ final class Rebuild {
         Thread running;
         synchronized (this) { running = thread; }
         if (running != null) running.join(millis);
+    }
+
+    /** Moves every file, or none. */
+    private void renameAll() throws IOException {
+        java.util.Deque<Part> moved = new java.util.ArrayDeque<>();
+        try {
+            for (Part part : parts) {
+                Files.createDirectories(part.to.toAbsolutePath().getParent());
+                swap(part.from, part.to);
+                moved.push(part);
+            }
+        } catch (IOException | CancellationException e) {
+            for (Part part : moved) Files.move(part.to, part.from);
+            throw e;
+        }
     }
 
     private void write(Part part) throws IOException {

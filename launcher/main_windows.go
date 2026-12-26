@@ -77,6 +77,7 @@ func run() error {
 		"--enable-native-access=ALL-UNNAMED",
 		"--sun-misc-unsafe-memory-access=allow",
 		"-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8",
+		"-Dbytehole.program=" + filepath.Dir(exe),
 		"-Dlibtorrent4j.jni.path=" + filepath.Join(app, "native", "libtorrent4j.dll"),
 		"-cp", filepath.Join(app, "lib", "*"),
 		"app.bytehole.Main",

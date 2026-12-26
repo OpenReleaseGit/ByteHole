@@ -18,7 +18,7 @@ import (
 )
 
 // Installing, updating and removing ByteHole. It installs for the current user, so none of it needs an administrator;
-// only undoing Overdrive does, because Overdrive changed settings for the whole PC.
+// only undoing Overdrive and some of the security settings does, because they apply to the whole PC.
 
 const (
 	uninstallKey = `Software\Microsoft\Windows\CurrentVersion\Uninstall\` + appName
@@ -27,8 +27,17 @@ const (
 	oldDataName  = "GreedyTorrentData" // from the app's first name
 	exeName      = appName + ".exe"
 	oldExeName   = "GreedyTorrent.exe"
-	snapshotName = "windows-before.json" // exists exactly while Overdrive is on
+	blockedName  = "blocked-folders.txt" // the folders programs can't run from
 )
+
+// The records of what the app changed in Windows. Each exists exactly while its change is in place, and the last one is
+// the only one that can be undone without an administrator.
+var changes = []struct{ record, name string }{
+	{"windows-before.json", "Overdrive"},
+	{"security-scripts.json", "the block on scripts and installers"},
+	{"security-unscanned.json", "the Defender exception"},
+	{blockedName, "the block on programs in your downloads folder"},
+}
 
 // What the installer puts in its folder. Removing ByteHole deletes these and nothing else there.
 var installed = []string{exeName, "app", "runtime"}
@@ -36,8 +45,8 @@ var installed = []string{exeName, "app", "runtime"}
 // What the app keeps in its data folder: these folders, and files of these kinds next to them. Copying and removing
 // go by this list, so a download someone saved in there is never touched. Add to it when the app stores something new.
 var (
-	dataFolders = []string{"torrents", "inbox"}
-	dataKinds   = []string{".properties", ".state", ".txt", ".json", ".ps1", ".log", ".lock"}
+	dataFolders = []string{"torrents", "inbox", "voice"}
+	dataKinds   = []string{".properties", ".state", ".txt", ".json", ".ps1", ".log", ".lock", ".dat", ".tmp"}
 )
 
 var version = "0.0.0" // set by build.sh
@@ -87,6 +96,12 @@ func checkDir(picked string) (string, error) {
 			if _, err := os.Lstat(filepath.Join(dir, name)); err == nil {
 				return "", errors.New("That folder already holds other files. Pick a different one.")
 			}
+		}
+	}
+	if p, err := findPlaces(); err == nil {
+		// Programs are blocked from running in there, ByteHole's own included.
+		if downloads := p.downloads(); strings.EqualFold(dir, downloads) || within(dir, downloads) {
+			return "", errors.New("Your downloads go in that folder. Pick a different one for the program.")
 		}
 	}
 	existing := dir
@@ -210,45 +225,7 @@ func (p places) closeRunning(dir string) error {
 	return nil
 }
 
-// ---- The portable version ----
-
-// findPortable looks for a portable ByteHole whose downloads should carry over and returns its folder, or "".
-func (p places) findPortable() string {
-	if isDir(p.data()) {
-		return "" // an installed ByteHole has been here and its own downloads come first
-	}
-	var candidates []string
-	for _, command := range []string{getValue(runKey, appName), getValue(classesKey+torrentType+`\shell\open\command`, "")} {
-		if parts := strings.Split(command, `"`); len(parts) > 1 {
-			candidates = append(candidates, filepath.Dir(parts[1]))
-		}
-	}
-	for _, one := range launchers() {
-		candidates = append(candidates, filepath.Dir(one.path))
-	}
-	if exe, err := os.Executable(); err == nil {
-		candidates = append(candidates, filepath.Dir(exe)) // the installer may have been saved next to it
-	}
-	for _, id := range []*windows.KNOWNFOLDERID{windows.FOLDERID_Downloads, windows.FOLDERID_Desktop, windows.FOLDERID_Documents} {
-		if dir, err := windows.KnownFolderPath(id, 0); err == nil {
-			candidates = append(candidates, dir, filepath.Join(dir, appName))
-		}
-	}
-	best, newest := "", time.Time{}
-	for _, dir := range candidates {
-		if info, err := os.Stat(filepath.Join(portableData(dir), "settings.properties")); err == nil && info.ModTime().After(newest) {
-			best, newest = dir, info.ModTime()
-		}
-	}
-	return best
-}
-
-func portableData(dir string) string {
-	if old := filepath.Join(dir, oldDataName); !isDir(filepath.Join(dir, dataName)) && isDir(old) {
-		return old
-	}
-	return filepath.Join(dir, dataName)
-}
+// ---- The data folder ----
 
 // dataFiles lists what the app itself keeps in a data folder, relative to it.
 func dataFiles(data string) (files []string, err error) {
@@ -270,31 +247,6 @@ func dataFiles(data string) (files []string, err error) {
 		return nil
 	})
 	return files, err
-}
-
-// carryOver copies the portable version's downloads and settings into the user profile. The copy only gets its final
-// name once it is complete.
-func (p places) carryOver(portable string) error {
-	from, draft := portableData(portable), p.data()+"-moving"
-	files, err := dataFiles(from)
-	if err != nil {
-		return err
-	}
-	os.RemoveAll(draft)
-	defer os.RemoveAll(draft)
-	for _, name := range files {
-		if name == "running.lock" {
-			continue
-		}
-		to := filepath.Join(draft, name)
-		if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
-			return err
-		}
-		if err := copyFile(filepath.Join(from, name), to); err != nil {
-			return err
-		}
-	}
-	return retry(func() error { return os.Rename(draft, p.data()) })
 }
 
 // forget deletes the app's own files from a data folder, and the folder too if that leaves it empty.
@@ -330,10 +282,10 @@ func removeEmpty(dir string) {
 // ---- Installing ----
 
 type installOptions struct {
-	Dir            string `json:"dir"`
-	Desktop        bool   `json:"desktop"`
-	Portable       string `json:"portable"`       // carry its downloads over
-	RemovePortable bool   `json:"removePortable"` // and delete it afterwards
+	Dir     string `json:"dir"`
+	Desktop bool   `json:"desktop"`
+
+	portables func() []string // the older copies to replace
 }
 
 // report tells the window what is happening and how far along it is, from 0 to 1.
@@ -346,6 +298,7 @@ func (p places) install(options installOptions, say report) error {
 	if err != nil {
 		return err
 	}
+	portables := options.portables() // before closing them, since a running copy gives away where it is
 	if err := p.closeRunning(previous); err != nil {
 		return err
 	}
@@ -395,19 +348,9 @@ func (p places) install(options installOptions, say report) error {
 		return errors.New("Windows did not let ByteHole add itself to the list of installed apps")
 	}
 	refreshRegistration(exe) // the torrent app and startup entries may still point at the portable version
-	if options.Portable != "" {
-		say("Bringing your downloads over", 0.92)
-		if err := p.carryOver(options.Portable); err != nil {
-			return fmt.Errorf("your downloads could not be copied from %s: %w", options.Portable, err)
-		}
-		if options.RemovePortable {
-			forget(portableData(options.Portable))
-			for _, name := range []string{exeName, oldExeName} {
-				if old := filepath.Join(options.Portable, name); !strings.EqualFold(old, exe) {
-					retry(func() error { return os.Remove(old) })
-				}
-			}
-		}
+	say("Bringing your downloads over", 0.92)
+	if err := p.replacePortable(dir, portables); err != nil {
+		return fmt.Errorf("the downloads of your older ByteHole could not be brought over: %w", err)
 	}
 	p.removeUnpacked()
 	say("Done", 1)
@@ -470,26 +413,55 @@ func retry(try func() error) (err error) {
 
 // ---- Removing ----
 
-// errOverdrive means the administrator prompt was declined, so Overdrive's settings are still in place.
-var errOverdrive = errors.New("Windows wasn't allowed to undo Overdrive, so nothing was removed yet.")
+// leftInPlace means Windows still has changes that ByteHole made, because the administrator prompt was declined or
+// something refused to be undone. Nothing has been removed at that point.
+type leftInPlace []string
 
-type removeOptions struct {
-	Forget        bool `json:"forget"`        // also delete the download list and settings
-	KeepOverdrive bool `json:"keepOverdrive"` // leave the Windows tuning in place
+func (names leftInPlace) Error() string {
+	text := names[0]
+	if last := len(names) - 1; last > 0 {
+		text = strings.Join(names[:last], ", ") + " and " + names[last]
+	}
+	return "ByteHole couldn't undo " + text + ", so nothing was removed yet."
 }
 
-func (p places) overdriveOn() bool { return isFile(filepath.Join(p.data(), snapshotName)) }
+type removeOptions struct {
+	Forget bool `json:"forget"` // also delete the download list and settings
+	Leave  bool `json:"leave"`  // remove ByteHole even if some of its changes in Windows can't be undone
+}
+
+// inPlace lists the records of the changes ByteHole made in Windows that are still there, and what they are called.
+func (p places) inPlace() (records []string, names leftInPlace) {
+	for _, change := range changes {
+		if isFile(filepath.Join(p.data(), change.record)) {
+			records, names = append(records, change.record), append(names, change.name)
+		}
+	}
+	return records, names
+}
+
+// needsPermission reports whether undoing the changes brings up the administrator prompt.
+func (p places) needsPermission() bool {
+	records, _ := p.inPlace()
+	return len(records) > 0 && records[0] != blockedName
+}
 
 func (p places) uninstall(dir string, options removeOptions, say report) error {
 	say("Closing ByteHole", 0.05)
 	if err := p.closeRunning(dir); err != nil {
 		return err
 	}
-	if p.overdriveOn() && !options.KeepOverdrive {
-		say("Putting your Windows settings back", 0.2)
-		if !p.undoOverdrive(dir) {
-			return errOverdrive
+	// Before anything is deleted, because undoing needs the app's own scripts and records.
+	if records, _ := p.inPlace(); len(records) > 0 {
+		say("Taking back ByteHole's changes in Windows", 0.2)
+		p.unblockFolders()
+		if records, _ = p.inPlace(); len(records) > 0 && !options.Leave {
+			p.undoAsAdministrator(dir)
 		}
+	}
+	keep, names := p.inPlace()
+	if len(names) > 0 && !options.Leave {
+		return names
 	}
 	say("Removing ByteHole from Windows", 0.5)
 	unregister(filepath.Join(dir, exeName))
@@ -503,10 +475,7 @@ func (p places) uninstall(dir string, options removeOptions, say report) error {
 	retry(func() error { return os.RemoveAll(p.cache()) })
 	if options.Forget {
 		say("Forgetting your list and settings", 0.85)
-		var keep []string
-		if p.overdriveOn() { // the only record of the original Windows settings
-			keep = []string{snapshotName}
-		}
+		// Whatever stays in place in Windows keeps its record, the only way to undo it later.
 		if err := forget(p.data(), keep...); err != nil {
 			return fmt.Errorf("some settings could not be deleted: %w", err)
 		}
@@ -525,17 +494,34 @@ func removeProgram(dir string) error {
 	return errors.Join(problems...)
 }
 
-// undoOverdrive runs the app's own tuning script after the administrator prompt. The saved settings disappear once
-// they are back in place, which is what tells it worked.
-func (p places) undoOverdrive(dir string) bool {
-	quote := func(text string) string { return strings.ReplaceAll(text, "'", "''") }
-	arguments := fmt.Sprintf(`-NoProfile -ExecutionPolicy Bypass -File "%s" -Mode restore -Snapshot "%s" -Program "%s"`,
-		filepath.Join(dir, "app", "overdrive.ps1"), filepath.Join(p.data(), snapshotName), filepath.Join(dir, "runtime", "bin", "javaw.exe"))
-	command := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
-		"try { Start-Process powershell.exe -Verb RunAs -WindowStyle Hidden -Wait -ArgumentList '"+quote(arguments)+"' } catch { exit 5 }")
+// unblockFolders lets programs run again in the folders where the app stopped them, and forgets those that worked.
+func (p places) unblockFolders() {
+	list := filepath.Join(p.data(), blockedName)
+	var left []string
+	for _, folder := range readLines(list) {
+		if isDir(folder) && hiddenCommand("icacls.exe", folder, "/remove:d", "*S-1-1-0", "/q").Run() != nil {
+			left = append(left, folder)
+		}
+	}
+	if len(left) == 0 {
+		os.Remove(list)
+	} else {
+		writeLines(list, left)
+	}
+}
+
+// undoAsAdministrator runs undo.ps1, which takes back the rest after a single administrator prompt.
+func (p places) undoAsAdministrator(dir string) {
+	arguments := fmt.Sprintf(`-NoProfile -ExecutionPolicy Bypass -File "%s" -Data "%s" -Program "%s"`,
+		filepath.Join(dir, "app", "undo.ps1"), p.data(), filepath.Join(dir, "runtime", "bin", "javaw.exe"))
+	hiddenCommand("powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+		"try { Start-Process powershell.exe -Verb RunAs -WindowStyle Hidden -Wait -ArgumentList '"+strings.ReplaceAll(arguments, "'", "''")+"' } catch { exit 5 }").Run()
+}
+
+func hiddenCommand(program string, arguments ...string) *exec.Cmd {
+	command := exec.Command(program, arguments...)
 	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	command.Run()
-	return !p.overdriveOn()
+	return command
 }
 
 // unregister takes back everything register and the startup switch wrote, unless it now belongs to another copy.

@@ -12,10 +12,12 @@ public final class Settings {
 
     static {
         for (String on : new String[] {"seedAfter", "extraTrackers", "keepAwake", "guardUplink", "dht", "lsd", "portMapping", "closeToTray",
-                "reviewAdds", "notifyDone", "topDock"}) flag(on, true);
+                "reviewAdds", "folderGuard", "fileLock", "programBlock", "internetMark", "defenderAlerts", "notifyDone", "topDock", "aiWatch", "aiActs"}) flag(on, true);
         for (String off : new String[] {"sequential", "preallocate", "antivirusSkip", "setupDone",
-                "vpnGuard", "autoSort", "defenderScan", "watchFolder", "clipboard", "phoneRemote"}) flag(off, false);
+                "vpnGuard", "autoSort", "defenderScan", "watchFolder", "clipboard", "phoneRemote", "voice", "aiWelcomed"}) flag(off, false);
         range("maxConnections", 1500, 50, 5000);
+        range("requestQueue", 2000, 250, 5000);
+        range("connectRate", 150, 20, 400);
         range("downLimitKb", 0, 0, 10_000_000);
         range("upLimitKb", 0, 0, 10_000_000);
         range("seedRatioPercent", 0, 0, 10_000);
@@ -23,15 +25,20 @@ public final class Settings {
         range("activeDownloads", 5, 0, 100);
         range("gentleDownKb", 2000, 0, 10_000_000);
         range("gentleUpKb", 200, 0, 10_000_000);
+        range("providerSeconds", 45, 5, 120);
+        range("providerCacheMinutes", 15, 0, 1440);
+        range("providerGapMs", 500, 0, 60_000);
         time("gentleFrom", "08:00");
         time("gentleTo", "23:00");
         text("vpnName", 80);
         text("watchDir", 400);
+        text("aiModel", 80);
         choice("gentle", "off", "hours", "using");
         choice("view", "orbit", "list");
         choice("dockShows", "cycle", "overall");
         choice("whenDone", "nothing", "sleep", "shutdown");
         choice("encryption", "allow", "require", "off");
+        choice("voiceName", "clara", "mia", "grace", "ruby", "lily", "leo", "marcus", "james", "noah", "henry");
         choice("utp", "auto", "on", "off");
     }
 
