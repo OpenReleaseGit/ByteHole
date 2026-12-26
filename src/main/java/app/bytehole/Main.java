@@ -88,6 +88,7 @@ public final class Main {
                 }
                 autopilot.tick();
                 server.assistant().tick();
+                server.scout().tick();
                 Thread.sleep(500);
             }
         } catch (InterruptedException e) {

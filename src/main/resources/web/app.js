@@ -247,6 +247,7 @@ function renderDetail() {
     ['Peers', `${t.connected} connected, ${t.offering} sending`], ['Seeds', `${t.seeds} here, ${t.swarmSeeds} known`],
     ['Uploading', rateText(t.up)], ['Uploaded', size(t.uploaded)],
     ['Time spent', duration(t.active) || '—'], ['Wasted data', size(t.wasted)],
+    ['Matching torrents', t.helping ? t.helping + ' helping' : t.matching ? 'checking ' + t.matching : 'none in use'], ['Came from them', size(t.merged)],
   ];
   const dl = $('d-stats');
   if (!dl.children.length) dl.innerHTML = stats.map(() => '<div><dt></dt><dd></dd></div>').join('');
@@ -272,6 +273,7 @@ function renderDetail() {
   text($('d-where'), 'Saved in ' + t.saveDir);
   $('d-old').hidden = !t.oldCopy;
   text($('d-old').firstChild, t.oldCopy ? `Moved and checked. The old copy in ${t.oldCopy} is no longer needed by ByteHole. Keep it if another torrent app still uses it.` : '');
+  $('d-match').hidden = !t.mergeable || t.phase !== 'downloading';
   $('d-relocate').hidden = !t.outside;
   $('d-first').hidden = state.torrents[0].id === t.id || t.progress >= 1;
   drawSpeeds(t);
@@ -377,6 +379,7 @@ const TABS = {
     ['overdrive'],
     ['antivirusSkip', 'Overdrive: no antivirus scan while writing', 'Faster on quick lines. Windows still scans a file when you open it. Applies the next time Overdrive is turned on.'],
     ['guardUplink', 'Protect downloads from my own uploads', 'Trims uploads when they start to delay incoming data.'],
+    ['swarmMerge', 'Merge swarms when a download is slow', 'Searches your sites for other torrents with exactly the same files and downloads from them too. Every piece is checked against your own torrent. Private torrents are left alone.'],
     ['#', 'Slow down for other things'],
     ['gentle', 'Slow down so the PC stays usable', '', { off: 'Never', using: "While I'm using it", hours: 'At set hours' }],
     ['gentleFrom', 'Slow down from', '', 'time', (s) => s.gentle === 'hours'],
@@ -723,6 +726,7 @@ function openMenu(id, x, y) {
     t.progress < 1 && ['Go first', () => send('move', { id, place: 0 })],
     ['Open folder', () => send('open', { id })],
     t.progress < 1 && ['Find more peers', () => send('hunt', { id })],
+    t.mergeable && t.phase === 'downloading' && ['Find matching torrents', () => send('find-matching', { id })],
     ['Ask about this', () => assistant.ask('How is this download doing, and can it go faster?', id)],
     ['Details', () => select(id)],
   ];

@@ -1,5 +1,6 @@
 package app.bytehole.web;
 
+import app.bytehole.Scout;
 import app.bytehole.Autopilot;
 import app.bytehole.Checks;
 import app.bytehole.ai.Assistant;
@@ -17,6 +18,7 @@ import app.bytehole.net.Feeds;
 import app.bytehole.net.Link;
 import app.bytehole.net.LinkWatch;
 import app.bytehole.net.Search;
+import app.bytehole.net.Web;
 import app.bytehole.search.Provider;
 import app.bytehole.search.Providers;
 import app.bytehole.win.Overdrive;
@@ -36,6 +38,7 @@ import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.util.HashMap;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Executors;
@@ -63,6 +66,7 @@ public final class Server implements AutoCloseable {
     private final Checks checks;
     private final PhoneDoor phone;
     private final Assistant assistant;
+    private final Scout scout;
     private final AtomicInteger arrivals = new AtomicInteger();
 
     public Server(Downloads downloads, Config config, Home home, Autopilot autopilot) throws IOException {
@@ -77,6 +81,10 @@ public final class Server implements AutoCloseable {
         this.checks = new Checks(downloads, config, linkWatch::link, autopilot::say);
         this.assistant = new Assistant(home, Assistant.reach(downloads, config, search, checks, linkWatch::link, overdrive::isApplied,
                 () -> overdrive.run(true, Settings.on(config, "antivirusSkip"), autopilot::say), result -> autopilot.bring(() -> search.fetch(result), result.title(), true)), autopilot::say);
+        this.scout = new Scout(downloads, config, new Scout.Sites() {
+            @Override public List<Search.Result> everything(String query) throws InterruptedException { return search.everything(query); }
+            @Override public Web.Reply fetch(Search.Result result) throws IOException, InterruptedException { return search.fetch(result); }
+        }, autopilot::say);
         byte[] random = new byte[24];
         new SecureRandom().nextBytes(random);
         key = HexFormat.of().formatHex(random);
@@ -91,6 +99,8 @@ public final class Server implements AutoCloseable {
     public String url() { return "http://127.0.0.1:" + http.getAddress().getPort() + "/?k=" + key; }
 
     public Assistant assistant() { return assistant; }
+
+    public Scout scout() { return scout; }
 
     /** Tells the window that torrents arrived from outside it, such as a double-clicked file. */
     public void arrived() { arrivals.incrementAndGet(); }
@@ -231,6 +241,7 @@ public final class Server implements AutoCloseable {
             case "relocate" -> downloads.relocate(id);
             case "delete-old" -> downloads.deleteOldCopy(id);
             case "hunt" -> downloads.hunt(id);
+            case "find-matching" -> scout.lookNow(id);
             case "focus" -> downloads.focus(id);
             case "remove" -> downloads.remove(id, "1".equals(q.get("files")));
             case "want" -> downloads.setFileWanted(id, Integer.parseInt(q.get("index")), "1".equals(q.get("on")));
@@ -441,7 +452,8 @@ public final class Server implements AutoCloseable {
         j.endArray();
         TorrentView.Extra x = t.extra();
         j.put("watch", x.watch()).put("ready", x.ready()).put("plays", x.playable() != null).put("warning", x.warning()).put("speedStep", x.speedStep())
-                .put("uploaded", x.uploaded()).put("shared", x.sharedSeconds()).put("finishedAt", x.finishedAt()).put("oldCopy", x.oldCopy()).put("outside", x.outside());
+                .put("uploaded", x.uploaded()).put("shared", x.sharedSeconds()).put("finishedAt", x.finishedAt()).put("oldCopy", x.oldCopy()).put("outside", x.outside())
+                .put("mergeable", x.merge().able()).put("helping", x.merge().helping()).put("matching", x.merge().checking()).put("merged", x.merge().bytes());
         j.key("speeds").array();
         for (float point : x.speeds()) j.value(Math.round(point));
         j.endArray().endObject();

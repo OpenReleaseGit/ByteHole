@@ -63,6 +63,7 @@ import org.libtorrent4j.alerts.AlertType;
 import org.libtorrent4j.alerts.CacheFlushedAlert;
 import org.libtorrent4j.alerts.FileErrorAlert;
 import org.libtorrent4j.alerts.IncomingConnectionAlert;
+import org.libtorrent4j.alerts.ReadPieceAlert;
 import org.libtorrent4j.alerts.SaveResumeDataAlert;
 import org.libtorrent4j.alerts.SessionStatsAlert;
 import org.libtorrent4j.alerts.TorrentAlert;
@@ -120,6 +121,8 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
         FileKind.Warning warning;
         int playFile = -1, playPiece;       // the file to play, and how many of its pieces are in place from the start
         boolean metadataHandled;
+        /** Other torrents may fill it in. */
+        boolean mergeable;
         boolean stoppedAfterFinish;
         /** Added without a file list, so how to store it is decided when the list arrives. */
         boolean storageOpen;
@@ -170,6 +173,7 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
     private int port;
 
     private SessionHandle session;
+    private final Merger merger;
     private long sessionGained;
     private final Map<String, Long> lastHeld = new LinkedHashMap<>();
     private volatile Map<String, String> trial = Map.of();
@@ -209,6 +213,8 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
         manager.addListener(new Alerts());
         manager.start(restoreSession(settings));
         session = new SessionHandle(manager.swig());
+        merger = new Merger(session, home.data().resolve("merging"), work -> submit(work::run), notices::add, id -> entries.containsKey(id) ? entries.get(id).handle : null,
+                (id, bytes) -> with(id, e -> e.extras.merged += bytes));
         Log.info("Engine started, libtorrent " + LibTorrent.version() + ", port " + port);
 
         worker.execute(guarded(this::applyUserSettings));
@@ -354,6 +360,13 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
     }
 
     @Override
+    public void merge(String id, byte[] source, boolean magnet) {
+        with(id, e -> merger.offer(target(e), source, magnet, entries::containsKey));
+    }
+
+    private Merger.Target target(Entry e) { return new Merger.Target(e.id, e.handle, e.inOneGo || e.extras.watch || Settings.on(config, "sequential")); }
+
+    @Override
     public void settingsChanged() { submit(this::applyUserSettings); }
 
     private void addTorrent(byte[] torrent, String name, boolean ask) throws IOException {
@@ -420,6 +433,7 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
     public void remove(String id, boolean deleteFiles) {
         with(id, e -> {
             removed.add(id);
+            merger.release(id);
             entries.remove(id);
             lastHeld.remove(id);
             if (e.rebuild != null) e.rebuild.cancel();
@@ -443,12 +457,16 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
         with(id, e -> e.handle.swig().connect_peer(new TcpEndpoint(host, peerPort).swig()));
     }
 
+    /** The same for a torrent that is only helping another. */
+    void connectHelper(String id, String host, int peerPort) { submit(() -> merger.connect(id, new TcpEndpoint(host, peerPort))); }
+
     @Override
     public void close() {
         if (closed) return;
         closed = true;
         try {
             worker.submit(guarded(() -> {
+                merger.close();
                 for (Entry e : entries.values()) requestSave(e);
                 for (Entry e : entries.values()) if (e.rebuild != null) e.rebuild.cancel();
                 for (Entry e : entries.values()) if (e.rebuild != null) e.rebuild.join(2000);
@@ -528,6 +546,7 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
             notices.add("Already in your list.");
             return;
         }
+        merger.release(id);
         ErrorCode error = new ErrorCode(new error_code());
         TorrentHandle handle = session.addTorrent(params, error);
         if (error.isError() || !handle.isValid()) {
@@ -563,6 +582,7 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
     private void onMetadata(Entry e, TorrentStatus status) {
         e.metadataHandled = true;
         TorrentInfo info = e.handle.torrentFile();
+        e.mergeable = Merger.able(info);
         if (info == null) return;
         boolean big = largest(info) >= bigFileBytes, claimed = status.storageMode() == StorageMode.STORAGE_MODE_ALLOCATE;
         if (e.storageOpen && big && !claimed) {
@@ -940,7 +960,7 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
             boolean paused = isPaused(s);
             boolean running = !paused && (s.state() == TorrentStatus.State.DOWNLOADING || s.state() == TorrentStatus.State.DOWNLOADING_METADATA);
             if (e.extras.review || e.rebuild != null || e.reopening || s.errorCode().isError() || !(running || paused && e.extras.held)) return;
-            e.slowSeconds = running && s.downloadPayloadRate() < SLOW_BYTES ? e.slowSeconds + 1 : 0;
+            e.slowSeconds = running && s.downloadPayloadRate() + merger.rate(e.id) < SLOW_BYTES ? e.slowSeconds + 1 : 0;
             wanting.add(new Lineup.Slot(e.id, running, e.slowSeconds > SLOW_AFTER_SECONDS));
         });
         Set<String> chosen = Lineup.choose(wanting, Settings.number(config, "activeDownloads"));
@@ -1046,12 +1066,13 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
         boolean anyDownloading = false;
         record Row(Entry entry, TorrentStatus status, List<PeerInfo> peers) {}
         List<Row> rows = new ArrayList<>();
+        Map<String, Merger.Target> merging = new HashMap<>();
 
         for (Entry e : entries.values()) {
             if (!e.handle.isValid()) continue;
             TorrentStatus s = e.handle.status(STATUS_FIELDS);
             if (s.hasMetadata() && !e.metadataHandled) onMetadata(e, s);
-            live += s.downloadPayloadRate();
+            live += s.downloadPayloadRate() + merger.rate(e.id);
             up += s.uploadPayloadRate();
             connected += s.numPeers();
             if (s.totalWanted() > 0) e.settling = false;
@@ -1065,8 +1086,9 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
             if (complete && !e.finished && e.downloaded) onFinished(e, s);
             e.finished = complete;
             e.downloaded = downloading || e.downloaded && !complete;
-            if (downloading) e.extras.speeds.add(s.downloadPayloadRate());
+            if (downloading) e.extras.speeds.add(s.downloadPayloadRate() + merger.rate(e.id));
             anyDownloading |= downloading;
+            if (downloading && e.mergeable && !e.reopening) merging.put(e.id, target(e));
             if (downloading) {
                 e.trueSpeed.add(now, s.totalWantedDone());
                 Long before = lastHeld.put(e.id, s.totalWantedDone());
@@ -1098,6 +1120,7 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
             rows.add(new Row(e, s, paused ? List.of() : e.handle.peerInfo()));
         }
 
+        merger.tick(ticks, Settings.on(config, "swarmMerge") ? merging : Map.of());
         if (!guarded && !isQuiet()) lineUp(statuses);
         if (ticks % GUARD_EVERY_SECONDS == 1) guardFolder();
         if (ticks % ROOM_EVERY_SECONDS == 1) watchRoom(statuses);
@@ -1126,11 +1149,12 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
             if (p.downSpeed() > 1000) sending++;
         }
         Phase phase = phase(e, s);
-        double live = s.downloadPayloadRate();
+        double live = s.downloadPayloadRate() + merger.rate(e.id);
+        TorrentView.Merge merge = merger.tally(e.id, e.mergeable, e.extras.merged);
         double trueRate = e.trueSpeed.bytesPerSecond();
         long remaining = s.totalWanted() - s.totalWantedDone();
         long downloadSeconds = Math.max(0, (s.activeDuration() - s.finishedDuration()) / 1000);
-        long gained = Math.min(s.totalWantedDone(), s.allTimeDownload());
+        long gained = Math.min(s.totalWantedDone(), s.allTimeDownload() + e.extras.merged);
         double average = downloadSeconds >= 30 ? (double) gained / downloadSeconds : -1;
 
         Verdict verdict = null;
@@ -1149,13 +1173,17 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
                     : new Verdict(Verdict.Level.WAITING, "Repairing the file, " + percent, "Windows stored it in too many small parts to add more. It is being written out in one piece. Your data is kept, and "
                             + after);
         }
+        if (phase == Phase.DOWNLOADING && merge.helping() > 0 && s.distributedCopies() < 1 && !isQuiet()) {
+            verdict = new Verdict(Verdict.Level.LIMITED, "Filled in from " + (merge.helping() == 1 ? "another torrent" : merge.helping() + " other torrents"),
+                    "Nobody in this download's own swarm has all of it, but the same files are shared elsewhere. Every piece is checked before it is used.");
+        }
         String name = s.name() == null || s.name().isBlank() ? "Magnet " + e.id.substring(0, 8) : s.name();
         boolean choosing = phase == Phase.REVIEW;
         TorrentInfo info = s.hasMetadata() ? e.handle.torrentFile() : null;
         TorrentView.Extra extra = new TorrentView.Extra(e.extras.watch, ready(e, s, info),
                 info == null || e.playFile < 0 ? null : Path.of(e.handle.savePath(), info.files().filePath(e.playFile)).toString(),
                 e.warning == null ? null : e.warning.text(), e.extras.speeds.step(), detailed ? e.extras.speeds.points() : new float[0],
-                s.allTimeUpload(), s.finishedDuration() / 1000, Math.max(0, s.completedTime()), oldCopy(e, s), canBringIn(e, phase));
+                s.allTimeUpload(), s.finishedDuration() / 1000, Math.max(0, s.completedTime()), oldCopy(e, s), canBringIn(e, phase), merge);
         return new TorrentView(e.id, name, phase, choosing ? 0 : s.progress(), s.totalWantedDone(),
                 choosing ? info == null ? 0 : info.totalSize() : s.totalWanted(),
                 live, trueRate, average, s.uploadPayloadRate(),
@@ -1352,7 +1380,7 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
         public int[] types() {
             return new int[] {AlertType.SESSION_STATS.swig(), AlertType.SAVE_RESUME_DATA.swig(),
                     AlertType.SAVE_RESUME_DATA_FAILED.swig(), AlertType.PORTMAP.swig(), AlertType.FILE_ERROR.swig(), AlertType.CACHE_FLUSHED.swig(),
-                    AlertType.TORRENT_FINISHED.swig(), AlertType.LISTEN_FAILED.swig(), AlertType.PERFORMANCE.swig(), AlertType.INCOMING_CONNECTION.swig()};
+                    AlertType.TORRENT_FINISHED.swig(), AlertType.LISTEN_FAILED.swig(), AlertType.PERFORMANCE.swig(), AlertType.READ_PIECE.swig(), AlertType.INCOMING_CONNECTION.swig()};
         }
 
         @Override
@@ -1390,9 +1418,11 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
                     if (isPublic(((IncomingConnectionAlert) alert).endpoint().address().toString())) reachable = true;
                 }
                 case PORTMAP -> portMapped = true;
+                case READ_PIECE -> merger.read((ReadPieceAlert) alert);
                 case FILE_ERROR -> {
                     FileErrorAlert failure = (FileErrorAlert) alert;
                     Log.info(alert.message());
+                    if (merger.owns(Path.of(failure.handle().savePath()))) return;       // it notices by itself
                     if (tooManyParts(failure.error())) {
                         rebuild(failure.handle().status().getInfoHashes().getBest().toHex(), failure.filename());
                         return;

@@ -36,6 +36,7 @@ ByteHole connects to more of the people sharing your file, and is honest about t
 
 - **Real numbers.** The speed and time left come from what has actually arrived on your drive.
 - **Straight answers.** One sentence tells you whether the people sharing, your Wi-Fi, your drive or your internet plan is holding you back.
+- **Merged swarms.** When a download is slow or stuck, ByteHole searches your sites for other torrents with exactly the same files and downloads from those too.
 - **One-click tests** for your internet, Wi-Fi and port that don't break a download.
 - **Overdrive.** One switch tunes Windows for faster downloads, and one click puts everything back.
 - **Gentle hours.** Slow down at set times, or whenever you're using the PC.

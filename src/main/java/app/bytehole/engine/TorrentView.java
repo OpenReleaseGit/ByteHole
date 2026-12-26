@@ -22,10 +22,14 @@ public record TorrentView(
      * @param sharedSeconds time spent sharing since it finished
      * @param oldCopy the folder that still holds the files from before a move, once they are no longer needed, or null
      * @param outside saved outside the download folder, and can be moved into it now
+     * @param merge the other torrents with the same files that are helping, and what they brought
      * @param finishedAt when it finished, in milliseconds since 1970, or 0
      */
     public record Extra(boolean watch, float ready, String playable, String warning, int speedStep, float[] speeds,
-                        long uploaded, long sharedSeconds, long finishedAt, String oldCopy, boolean outside) {}
+                        long uploaded, long sharedSeconds, long finishedAt, String oldCopy, boolean outside, Merge merge) {}
+
+    /** Whether other torrents may help at all, how many are helping a download, how many are being checked, and the bytes they brought so far. */
+    public record Merge(boolean able, int helping, int checking, long bytes) {}
 
     public enum Phase {
         CHECKING("Checking files"), REBUILDING("Rebuilding its file"), METADATA("Fetching file list"), DOWNLOADING("Downloading"),

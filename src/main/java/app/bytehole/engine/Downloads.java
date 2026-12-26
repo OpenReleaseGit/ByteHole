@@ -47,6 +47,9 @@ public interface Downloads {
     /** Asks every tracker, the DHT and the local network for more peers right now. */
     void hunt(String id);
 
+    /** Offers another torrent that may hold the same files as this download: the contents of a torrent file, or a magnet link. */
+    void merge(String id, byte[] source, boolean magnet);
+
     /** Call after a setting changes, so the engine picks it up. */
     void settingsChanged();
 
