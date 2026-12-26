@@ -20,7 +20,6 @@ public final class Settings {
         range("listenPort", 0, 1024, 65535);
         choice("encryption", "allow", "require", "off");
         choice("utp", "auto", "on", "off");
-        choice("quality", "auto", "high", "low");
     }
 
     private Settings() {}

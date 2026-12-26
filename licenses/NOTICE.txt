@@ -2,7 +2,6 @@ ByteHole includes:
 
 libtorrent (Arvid Norberg), BSD 3-Clause            https://libtorrent.org
 libtorrent4j (Alden Torres), MIT                    https://github.com/aldenml/libtorrent4j
-three.js, MIT                                       see three-LICENSE.txt
 go-webview2 (John Chadwick), MIT                    https://github.com/jchv/go-webview2
 Eclipse Temurin OpenJDK 25, GPLv2 with Classpath
   Exception; its notices are in runtime/legal       https://adoptium.net
