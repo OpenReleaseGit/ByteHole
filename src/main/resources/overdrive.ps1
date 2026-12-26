@@ -1,13 +1,17 @@
-# Greedy Torrent - Windows network tuning.
+# ByteHole - Windows network tuning.
 # Runs as administrator. "apply" records the current values first; "restore" puts exactly those back.
 param(
     [Parameter(Mandatory)][ValidateSet('apply', 'restore')][string]$Mode,
     [Parameter(Mandatory)][string]$Snapshot,
-    [Parameter(Mandatory)][string]$Program
+    [Parameter(Mandatory)][string]$Program,
+    [switch]$SkipScan
 )
 $ErrorActionPreference = 'Stop'
 
-$RuleName = 'Greedy Torrent (incoming peers)'
+$RuleName = 'ByteHole (incoming peers)'
+$OldRuleName = 'Greedy Torrent (incoming peers)'
+$HighPerformance = '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c'
+$Guid = '[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}'
 $Multimedia = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile'
 $WifiGroup = '19cbb8fa-5279-450e-9fac-8a3d5fedd0c1'
 $WifiPowerSaving = '12bbebe6-58d6-4636-95bb-3217ef867c1a'
@@ -51,11 +55,13 @@ if ($Mode -eq 'apply') {
             rss        = "$((Get-NetOffloadGlobalSetting).ReceiveSideScaling)"
             throttling = (Get-ItemProperty -Path $Multimedia -Name NetworkThrottlingIndex -ErrorAction SilentlyContinue).NetworkThrottlingIndex
             wifi       = Get-WifiPowerSaving
+            power      = [regex]::Match((& powercfg /getactivescheme | Out-String), $Guid).Value
+            scan       = $(if ($SkipScan) { $Program } else { '' })
         }
         $before | ConvertTo-Json | Set-Content -LiteralPath $Snapshot -Encoding UTF8
     }
     Step 'Firewall: let peers connect in' {
-        Remove-NetFirewallRule -DisplayName $RuleName -ErrorAction SilentlyContinue
+        Remove-NetFirewallRule -DisplayName $RuleName, $OldRuleName -ErrorAction SilentlyContinue
         New-NetFirewallRule -DisplayName $RuleName -Direction Inbound -Action Allow -Program $Program -Profile Any | Out-Null
     }
     Step 'TCP receive window auto-tuning' {
@@ -66,11 +72,19 @@ if ($Mode -eq 'apply') {
     Step 'No packet throttling while media plays' {
         Set-Throttling 'ffffffff'
     }
+    Step 'High performance power plan' {
+        # Some laptops only have the Balanced plan; that is not a failure.
+        & powercfg /setactive $HighPerformance 2>$null | Out-Null
+    }
     if ($null -ne (Get-WifiPowerSaving)) { Step 'Wi-Fi at full power when plugged in' { Set-WifiPowerSaving 0 } }
+    if ($SkipScan) {
+        # Only this program's own writes go unscanned. Windows still scans every file when you open it.
+        Step 'No antivirus scan while writing' { Add-MpPreference -ExclusionProcess $Program }
+    }
 }
 else {
     $before = Get-Content -LiteralPath $Snapshot -Raw | ConvertFrom-Json
-    Step 'Firewall' { Remove-NetFirewallRule -DisplayName $RuleName -ErrorAction SilentlyContinue }
+    Step 'Firewall' { Remove-NetFirewallRule -DisplayName $RuleName, $OldRuleName -ErrorAction SilentlyContinue }
     # The snapshot sits in a user-writable folder, so only known values are passed on.
     if ($before.autoTuning -in 'Disabled', 'HighlyRestricted', 'Restricted', 'Normal', 'Experimental') {
         Step 'TCP auto-tuning' { Invoke-Tool netsh @('int', 'tcp', 'set', 'global', "autotuninglevel=$($before.autoTuning.ToLowerInvariant())") }
@@ -90,7 +104,9 @@ else {
             Set-Throttling ('{0:x8}' -f ([long]$before.throttling -band 4294967295L))
         }
     }
+    if ("$($before.power)" -match "^$Guid$") { Step 'Power plan' { Invoke-Tool powercfg @('/setactive', "$($before.power)") } }
     if ($null -ne $before.wifi) { Step 'Wi-Fi power saving' { Set-WifiPowerSaving ([int]$before.wifi) } }
+    if ("$($before.scan)" -like '*\javaw.exe') { Step 'Antivirus scan' { Remove-MpPreference -ExclusionProcess "$($before.scan)" } }
     if ($script:failed.Count -eq 0) { Remove-Item -LiteralPath $Snapshot }
 }
 

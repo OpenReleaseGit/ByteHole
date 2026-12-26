@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ByteHole</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="space"></canvas>
+<div id="labels"></div>
+
+<header id="brand">
+  <svg viewBox="0 0 32 32" aria-hidden="true"><ellipse cx="16" cy="16" rx="14.5" ry="4.2" fill="none" stroke="url(#g)" stroke-width="1.6" transform="rotate(-14 16 16)"/><circle cx="16" cy="16" r="6.4" fill="#000" stroke="url(#g)" stroke-width="2.2"/><defs><linearGradient id="g" x1="0" x2="1"><stop offset="0" stop-color="#ffb4ec"/><stop offset="1" stop-color="#a678ff"/></linearGradient></defs></svg>
+  <span>BYTEHOLE</span>
+</header>
+
+<button id="link" class="chip" aria-expanded="false"><i class="dot"></i><span id="link-label">Connection</span></button>
+<section id="link-card" class="glass card" hidden>
+  <h3 id="link-title"></h3>
+  <p id="link-adapter" class="faint"></p>
+  <ul id="link-tips"></ul>
+  <div class="row"><span id="line-result" class="faint"></span><button id="line-test" class="ghost">Test my line</button></div>
+  <p id="port-status" class="faint"></p>
+</section>
+
+<section id="readout">
+  <p id="hint">Drop a torrent here, or paste a magnet link</p>
+  <div id="speed"><span id="speed-value">0</span><span id="speed-unit">KB/s</span></div>
+  <p id="speed-caption">TRUE SPEED</p>
+  <canvas id="spark" width="520" height="56"></canvas>
+  <p id="speed-detail"></p>
+</section>
+
+<nav id="dock" class="glass">
+  <button data-act="add" data-tip="Add torrent file  ·  Ctrl+O"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+  <button data-act="magnet" data-tip="Paste magnet link  ·  Ctrl+V"><svg viewBox="0 0 24 24"><path d="M6 4v8a6 6 0 0 0 12 0V4M6 8h4M14 8h4M10 4v8a2 2 0 0 0 4 0V4"/></svg></button>
+  <button data-act="list" data-tip="Everything in orbit"><svg viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg></button>
+  <i></i>
+  <button data-act="overdrive" data-tip="Overdrive: tune Windows for speed"><svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></button>
+  <button data-act="settings" data-tip="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></button>
+</nav>
+
+<aside id="list" class="glass drawer left" hidden>
+  <header><h2>In orbit</h2><button class="x" data-close>×</button></header>
+  <div id="list-rows"></div>
+</aside>
+
+<aside id="detail" class="glass drawer right" hidden>
+  <header><span id="d-phase" class="badge"></span><button class="x" data-close>×</button></header>
+  <h2 id="d-name"></h2>
+  <div class="bar"><i id="d-bar"></i></div>
+  <p class="row"><b id="d-percent"></b><span id="d-size" class="faint"></span></p>
+  <dl id="d-stats"></dl>
+  <div id="d-verdict"><i class="dot"></i><div><b id="d-headline"></b><p id="d-why" class="faint"></p></div></div>
+  <div id="d-actions">
+    <button data-op="toggle" id="d-toggle"></button>
+    <button data-op="open">Open folder</button>
+    <button data-op="hunt">Find peers</button>
+    <button data-op="recheck">Recheck</button>
+    <button data-op="remove" class="danger">Remove</button>
+  </div>
+  <div id="d-confirm" hidden>
+    <span>Remove it from ByteHole?</span>
+    <button data-op="remove-keep">Keep the files</button>
+    <button data-op="remove-all" class="danger">Delete the files too</button>
+    <button data-op="remove-cancel" class="ghost">Cancel</button>
+  </div>
+  <h3 id="d-files-title">Files</h3>
+  <div id="d-files"></div>
+</aside>
+
+<form id="magnet" class="glass pop" hidden>
+  <input id="magnet-input" placeholder="magnet:?xt=urn:btih:…" spellcheck="false" autocomplete="off">
+  <button>Feed it</button>
+</form>
+
+<section id="settings" class="veil" hidden>
+  <div class="glass sheet">
+    <header>
+      <div class="tabs"><button data-tab="easy" class="on">Easy</button><button data-tab="advanced">Advanced</button></div>
+      <button class="x" data-close>×</button>
+    </header>
+    <div id="settings-body"></div>
+  </div>
+</section>
+
+<section id="wizard" class="veil" hidden>
+  <div class="glass sheet wizard">
+    <div id="wizard-step"></div>
+    <footer><div id="wizard-dots"></div><button id="wizard-back" class="ghost">Back</button><button id="wizard-next" class="primary">Next</button></footer>
+  </div>
+</section>
+
+<div id="drop"><p>Release to feed the hole</p></div>
+<div id="toasts"></div>
+<div id="tip"></div>
+<input id="file" type="file" accept=".torrent" multiple hidden>
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds dist/GreedyTorrent.exe on Linux, macOS or WSL.
+# Builds dist/ByteHole.exe on Linux, macOS or WSL.
 # Needs JDK 25, Maven, Go, Python 3 with pip, zip and unzip.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -16,10 +16,10 @@ rm -rf "$stage"
 mkdir -p "$stage/app/lib" "$stage/app/native" "$stage/unpacked" dist
 
 mvn -q -Pwindows dependency:copy-dependencies -DincludeScope=runtime -DoutputDirectory="$PWD/$stage/jars"
-cp target/greedy-torrent.jar "$stage/app/lib/"
+cp target/bytehole.jar "$stage/app/lib/"
 for jar in "$stage"/jars/*.jar; do
   case "$jar" in
-    *natives-windows.jar|*libtorrent4j-windows*) unzip -qoj "$jar" '*.dll' -d "$stage/app/native" ;;
+    *libtorrent4j-windows*) unzip -qoj "$jar" '*.dll' -d "$stage/app/native" ;;
     *) cp "$jar" "$stage/app/lib/" ;;
   esac
 done
@@ -37,19 +37,19 @@ if [ ! -f target/runtime.zip ]; then
 fi
 cp target/runtime.zip launcher/runtime.zip
 
-java -cp target/classes src/build/WriteIcon.java "$stage/icon.png"
+cp launcher/icons/app.ico launcher/icons/file.ico "$stage/"
 cat > "$stage/winres.json" <<JSON
 {
-  "RT_GROUP_ICON": { "APP": { "0000": "icon.png" } },
+  "RT_GROUP_ICON": { "#1": { "0000": "app.ico" }, "#2": { "0000": "file.ico" } },
   "RT_MANIFEST": { "#1": { "0409": {
-    "identity": { "name": "GreedyTorrent", "version": "$VERSION.0" }, "description": "Greedy Torrent",
-    "minimum-os": "win10", "execution-level": "as invoker", "dpi-awareness": "per monitor v2" } } },
+    "identity": { "name": "ByteHole", "version": "$VERSION.0" }, "description": "ByteHole",
+    "minimum-os": "win10", "execution-level": "as invoker", "dpi-awareness": "per monitor v2", "long-path-aware": true } } },
   "RT_VERSION": { "#1": { "0000": {
     "fixed": { "file_version": "$VERSION.0", "product_version": "$VERSION.0" },
-    "info": { "0409": { "FileDescription": "Greedy Torrent", "ProductName": "Greedy Torrent", "FileVersion": "$VERSION",
-      "ProductVersion": "$VERSION", "OriginalFilename": "GreedyTorrent.exe" } } } } }
+    "info": { "0409": { "FileDescription": "ByteHole", "ProductName": "ByteHole", "FileVersion": "$VERSION",
+      "ProductVersion": "$VERSION", "OriginalFilename": "ByteHole.exe" } } } } }
 }
 JSON
 go run "$WINRES" make --in "$stage/winres.json" --out launcher/rsrc --arch amd64
-(cd launcher && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w -H windowsgui" -o ../dist/GreedyTorrent.exe .)
-ls -lh dist/GreedyTorrent.exe
+(cd launcher && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w -H windowsgui" -o ../dist/ByteHole.exe .)
+ls -lh dist/ByteHole.exe

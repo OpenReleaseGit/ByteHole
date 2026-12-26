@@ -1,21 +1,22 @@
-// Greedy Torrent launcher: one exe that carries the Java runtime and the app.
-// It unpacks both to %LOCALAPPDATA%\GreedyTorrent on first use, then starts the app and exits.
+// ByteHole launcher: one exe that carries the Java runtime and the app. It unpacks both to %LOCALAPPDATA%\ByteHole on
+// first use, starts the download service, and shows its interface in a native WebView2 window with a tray icon.
 package main
 
 import (
-	"archive/zip"
-	"bytes"
-	"crypto/sha256"
+	"bufio"
 	_ "embed"
-	"encoding/hex"
+	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 	"unsafe"
+
+	web "github.com/jchv/go-webview2"
+	"golang.org/x/sys/windows"
 )
 
 // The runtime is kept apart from the app so an update leaves javaw.exe, and the firewall rule that names it, in place.
@@ -26,17 +27,32 @@ var runtimeZip []byte
 //go:embed app.zip
 var appZip []byte
 
+const (
+	appName     = "ByteHole"
+	windowClass = "webview" // the class go-webview2 registers for its window
+	appIcon     = 1         // icon resources in the exe
+	fileIcon    = 2
+)
+
+var (
+	user32     = windows.NewLazySystemDLL("user32.dll")
+	messageBox = user32.NewProc("MessageBoxW")
+)
+
 func main() {
-	if err := launch(); err != nil {
-		title, _ := syscall.UTF16PtrFromString("Greedy Torrent")
-		text, _ := syscall.UTF16PtrFromString("Greedy Torrent could not start.\n\n" + err.Error())
-		const iconError = 0x10
-		syscall.NewLazyDLL("user32.dll").NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(text)), uintptr(unsafe.Pointer(title)), iconError)
+	if err := run(); err != nil {
+		alert(appName+" could not start.\n\n"+err.Error(), 0x10)
 		os.Exit(1)
 	}
 }
 
-func launch() error {
+func alert(text string, flags uintptr) {
+	title, _ := syscall.UTF16PtrFromString(appName)
+	body, _ := syscall.UTF16PtrFromString(text)
+	messageBox.Call(0, uintptr(unsafe.Pointer(body)), uintptr(unsafe.Pointer(title)), flags)
+}
+
+func run() error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -45,7 +61,7 @@ func launch() error {
 	if err != nil {
 		return err
 	}
-	base := filepath.Join(cache, "GreedyTorrent")
+	base := filepath.Join(cache, appName)
 	runtime, err := unpack(base, "runtime", runtimeZip)
 	if err != nil {
 		return err
@@ -54,108 +70,114 @@ func launch() error {
 	if err != nil {
 		return err
 	}
+	go os.RemoveAll(filepath.Join(cache, "GreedyTorrent")) // the unpacked files of the app's first name
+	refreshRegistration(exe)
+
+	startHidden := false
+	var items []string
+	for _, arg := range os.Args[1:] {
+		if arg == "--tray" {
+			startHidden = true
+		} else {
+			items = append(items, arg)
+		}
+	}
 
 	args := []string{
 		"-Xms64m", "-Xmx512m", "-XX:+UseSerialGC",
 		"--enable-native-access=ALL-UNNAMED",
 		"--sun-misc-unsafe-memory-access=allow",
-		"-Dfile.encoding=UTF-8",
-		"-Dgreedy.home=" + filepath.Dir(exe),
-		"-Dorg.lwjgl.librarypath=" + filepath.Join(app, "native"),
+		"-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8",
+		"-Dbytehole.home=" + filepath.Dir(exe),
 		"-Dlibtorrent4j.jni.path=" + filepath.Join(app, "native", "libtorrent4j.dll"),
 		"-cp", filepath.Join(app, "lib", "*"),
-		"app.greedy.Main",
+		"app.bytehole.Main",
 	}
-	cmd := exec.Command(filepath.Join(runtime, "bin", "javaw.exe"), append(args, os.Args[1:]...)...)
+	service := exec.Command(filepath.Join(runtime, "bin", "javaw.exe"), append(args, items...)...)
+	service.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	// Options meant for other Java programs on this PC must not reach ours.
 	for _, entry := range os.Environ() {
 		name, _, _ := strings.Cut(entry, "=")
 		switch strings.ToUpper(name) {
 		case "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS", "CLASSPATH":
 		default:
-			cmd.Env = append(cmd.Env, entry)
+			service.Env = append(service.Env, entry)
 		}
 	}
-	return cmd.Start()
-}
-
-// unpack extracts an archive once into a folder named after its contents and returns that folder.
-func unpack(base, name string, archive []byte) (string, error) {
-	sum := sha256.Sum256(archive)
-	target := filepath.Join(base, name+"-"+hex.EncodeToString(sum[:6]))
-	if isDir(target) {
-		return target, nil
-	}
-	if err := os.MkdirAll(base, 0o755); err != nil {
-		return "", err
-	}
-	// Extract beside the target and rename, so an interrupted first run never looks finished.
-	temp, err := os.MkdirTemp(base, "unpacking-")
-	if err != nil {
-		return "", err
-	}
-	defer os.RemoveAll(temp)
-	if err := extract(archive, temp); err != nil {
-		return "", fmt.Errorf("unpacking %s: %w", name, err)
-	}
-	if err := os.Rename(temp, target); err != nil && !isDir(target) {
-		return "", err
-	}
-	removeOld(base, name, target)
-	return target, nil
-}
-
-func extract(archive []byte, into string) error {
-	reader, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
+	stdin, err := service.StdinPipe()
 	if err != nil {
 		return err
 	}
-	for _, entry := range reader.File {
-		if !filepath.IsLocal(entry.Name) {
-			return fmt.Errorf("unexpected path %q", entry.Name)
-		}
-		path := filepath.Join(into, entry.Name)
-		if entry.FileInfo().IsDir() {
-			continue
-		}
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			return err
-		}
-		if err := writeEntry(entry, path); err != nil {
-			return err
-		}
+	stdout, err := service.StdoutPipe()
+	if err != nil {
+		return err
 	}
+	if err := service.Start(); err != nil {
+		return err
+	}
+	// Closing its input tells the service to save everything and leave.
+	defer func() {
+		stdin.Close()
+		done := make(chan struct{})
+		go func() { service.Wait(); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(15 * time.Second):
+			service.Process.Kill()
+		}
+	}()
+
+	first := make(chan string, 1)
+	go func() {
+		lines := bufio.NewScanner(stdout)
+		for lines.Scan() {
+			if strings.HasPrefix(lines.Text(), "BYTEHOLE_") {
+				select {
+				case first <- lines.Text():
+				default:
+				}
+			}
+		}
+		close(first)
+	}()
+	var line string
+	select {
+	case line = <-first:
+	case <-time.After(90 * time.Second):
+	}
+	switch {
+	case line == "BYTEHOLE_HANDED":
+		// ByteHole is already running and has taken the torrents; bring its window forward.
+		showRunningWindow()
+		return nil
+	case strings.HasPrefix(line, "BYTEHOLE_URL "):
+		return showWindow(strings.TrimPrefix(line, "BYTEHOLE_URL "), filepath.Join(base, "WebView"), exe, startHidden)
+	case strings.HasPrefix(line, "BYTEHOLE_ERROR "):
+		return errors.New(strings.TrimPrefix(line, "BYTEHOLE_ERROR "))
+	default:
+		return fmt.Errorf("the download service did not start. Details are in ByteHoleData\\bytehole.log")
+	}
+}
+
+func showWindow(url, profile, exe string, startHidden bool) error {
+	// Paint black from the first frame instead of a white flash (AARRGGBB).
+	os.Setenv("WEBVIEW2_DEFAULT_BACKGROUND_COLOR", "FF000000")
+	w := web.NewWithOptions(web.WebViewOptions{AutoFocus: true, DataPath: profile,
+		WindowOptions: web.WindowOptions{Title: appName, Width: 1360, Height: 860, Center: true, IconId: appIcon}})
+	if w == nil {
+		// Windows 10 PCs that never got the WebView2 runtime can still use the interface in their browser.
+		openURL(url)
+		alert(appName+" is running in your web browser, because this PC lacks the Microsoft Edge WebView2 Runtime "+
+			"(free from microsoft.com/edge/webview2).\n\nPress OK to quit ByteHole.", 0x40)
+		return nil
+	}
+	defer w.Destroy()
+	w.SetSize(940, 620, web.HintMin)
+	shell := newShell(w, exe)
+	shell.install(startHidden)
+	defer shell.remove()
+	w.Bind("bhShell", shell.command)
+	w.Navigate(url)
+	w.Run()
 	return nil
-}
-
-func writeEntry(entry *zip.File, path string) error {
-	in, err := entry.Open()
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	out, err := os.Create(path)
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
-		return err
-	}
-	return out.Close()
-}
-
-// removeOld clears earlier versions. A version that is still running keeps its files locked and is left alone.
-func removeOld(base, name, keep string) {
-	old, _ := filepath.Glob(filepath.Join(base, name+"-*"))
-	for _, dir := range old {
-		if dir != keep {
-			os.RemoveAll(dir)
-		}
-	}
-}
-
-func isDir(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && info.IsDir()
 }

@@ -1,19 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0">
   <modelVersion>4.0.0</modelVersion>
-  <groupId>app.greedy</groupId>
-  <artifactId>greedy-torrent</artifactId>
-  <version>1.0.0</version>
+  <groupId>app.bytehole</groupId>
+  <artifactId>bytehole</artifactId>
+  <version>2.0.0</version>
   <packaging>jar</packaging>
 
   <properties>
     <maven.compiler.release>25</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-    <lwjgl.version>3.4.3</lwjgl.version>
     <libtorrent4j.version>2.1.0-39</libtorrent4j.version>
     <junit.version>5.13.4</junit.version>
     <!-- Overridden by -Pwindows when assembling the portable build. -->
-    <lwjgl.natives>natives-linux</lwjgl.natives>
     <libtorrent4j.native>libtorrent4j-linux</libtorrent4j.native>
   </properties>
 
@@ -21,7 +19,6 @@
     <profile>
       <id>windows</id>
       <properties>
-        <lwjgl.natives>natives-windows</lwjgl.natives>
         <libtorrent4j.native>libtorrent4j-windows</libtorrent4j.native>
       </properties>
     </profile>
@@ -30,21 +27,11 @@
   <dependencies>
     <dependency><groupId>org.libtorrent4j</groupId><artifactId>libtorrent4j</artifactId><version>${libtorrent4j.version}</version></dependency>
     <dependency><groupId>org.libtorrent4j</groupId><artifactId>${libtorrent4j.native}</artifactId><version>${libtorrent4j.version}</version><scope>runtime</scope></dependency>
-    <dependency><groupId>org.lwjgl</groupId><artifactId>lwjgl</artifactId><version>${lwjgl.version}</version></dependency>
-    <dependency><groupId>org.lwjgl</groupId><artifactId>lwjgl-glfw</artifactId><version>${lwjgl.version}</version></dependency>
-    <dependency><groupId>org.lwjgl</groupId><artifactId>lwjgl-opengl</artifactId><version>${lwjgl.version}</version></dependency>
-    <dependency><groupId>org.lwjgl</groupId><artifactId>lwjgl-nanovg</artifactId><version>${lwjgl.version}</version></dependency>
-    <dependency><groupId>org.lwjgl</groupId><artifactId>lwjgl-tinyfd</artifactId><version>${lwjgl.version}</version></dependency>
-    <dependency><groupId>org.lwjgl</groupId><artifactId>lwjgl</artifactId><version>${lwjgl.version}</version><classifier>${lwjgl.natives}</classifier><scope>runtime</scope></dependency>
-    <dependency><groupId>org.lwjgl</groupId><artifactId>lwjgl-glfw</artifactId><version>${lwjgl.version}</version><classifier>${lwjgl.natives}</classifier><scope>runtime</scope></dependency>
-    <dependency><groupId>org.lwjgl</groupId><artifactId>lwjgl-opengl</artifactId><version>${lwjgl.version}</version><classifier>${lwjgl.natives}</classifier><scope>runtime</scope></dependency>
-    <dependency><groupId>org.lwjgl</groupId><artifactId>lwjgl-nanovg</artifactId><version>${lwjgl.version}</version><classifier>${lwjgl.natives}</classifier><scope>runtime</scope></dependency>
-    <dependency><groupId>org.lwjgl</groupId><artifactId>lwjgl-tinyfd</artifactId><version>${lwjgl.version}</version><classifier>${lwjgl.natives}</classifier><scope>runtime</scope></dependency>
     <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><version>${junit.version}</version><scope>test</scope></dependency>
   </dependencies>
 
   <build>
-    <finalName>greedy-torrent</finalName>
+    <finalName>bytehole</finalName>
     <plugins>
       <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-compiler-plugin</artifactId><version>3.14.0</version></plugin>
       <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-dependency-plugin</artifactId><version>3.8.1</version>

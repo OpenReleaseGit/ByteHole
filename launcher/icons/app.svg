@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <radialGradient id="sky" cx=".5" cy=".5" r=".75"><stop offset="0" stop-color="#2a1238"/><stop offset=".6" stop-color="#0d0616"/><stop offset="1" stop-color="#050208"/></radialGradient>
+    <linearGradient id="disc" x1="0" x2="1"><stop offset="0" stop-color="#ff9a4d" stop-opacity="0"/><stop offset=".2" stop-color="#ff9a6a"/><stop offset=".5" stop-color="#fff"/><stop offset=".8" stop-color="#c58cff"/><stop offset="1" stop-color="#8d6bff" stop-opacity="0"/></linearGradient>
+    <linearGradient id="ring" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff"/><stop offset=".5" stop-color="#ffb0ec"/><stop offset="1" stop-color="#a678ff"/></linearGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="9"/></filter>
+    <filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.2"/></filter>
+    <clipPath id="tile"><rect x="8" y="8" width="240" height="240" rx="56"/></clipPath>
+    <clipPath id="front"><rect x="0" y="128" width="256" height="128"/></clipPath>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#sky)"/>
+  <g clip-path="url(#tile)">
+    <circle cx="128" cy="126" r="62" fill="none" stroke="#ff9be8" stroke-width="26" filter="url(#glow)" opacity=".9"/>
+    <ellipse cx="128" cy="134" rx="124" ry="22" fill="none" stroke="url(#disc)" stroke-width="13" filter="url(#soft)" opacity=".75"/>
+    <circle cx="128" cy="126" r="62" fill="none" stroke="url(#ring)" stroke-width="15"/>
+    <circle cx="128" cy="126" r="54" fill="#000"/>
+    <g clip-path="url(#front)">
+      <ellipse cx="128" cy="134" rx="124" ry="22" fill="none" stroke="url(#disc)" stroke-width="12"/>
+      <ellipse cx="128" cy="134" rx="124" ry="22" fill="none" stroke="#fff" stroke-width="3.5" opacity=".9"/>
+    </g>
+  </g>
+  <rect x="8.75" y="8.75" width="238.5" height="238.5" rx="55.25" fill="none" stroke="#fff" stroke-opacity=".14" stroke-width="1.5"/>
+</svg>
