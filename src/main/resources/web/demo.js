@@ -19,8 +19,8 @@ export function demoState(seconds, options = {}) {
       id: 'demo' + i, name, phase, phaseLabel: asking ? 'Choose files' : phase[0].toUpperCase() + phase.slice(1), progress: asking ? 0 : progress, done: size * progress, size,
       live, true: live * 0.96, average: live * 0.9, up: phase === 'seeding' ? 2.1e6 : live * 0.04,
       eta: live ? size * (1 - progress) / live : -1, etaLive: live ? size * (1 - progress) / live : -1, active: 600 + seconds, wasted: 3e5,
-      uploaded: size * progress * 0.18, shared: phase === 'seeding' ? 4200 : 0, finishedAt: phase === 'seeding' ? Date.now() - 42e5 : 0,
-      connected: 40 + i * 23, seeds: 12 + i * 9, offering: 9 + i * 4, swarmSeeds: 300 + i * 120, error: null, saveDir: 'C:\\Users\\you\\Downloads\\ByteHole',
+      uploaded: size * progress * 0.18, shared: phase === 'seeding' ? 4200 : 0, oldCopy: options.moved && i === 1 ? 'C:\\Users\\you\\Downloads\\ByteHole' : null, finishedAt: phase === 'seeding' ? Date.now() - 42e5 : 0,
+      connected: 40 + i * 23, seeds: 12 + i * 9, offering: 9 + i * 4, swarmSeeds: 300 + i * 120, error: null, saveDir: options.moved && i === 1 ? 'D:\\Downloads\\Torrents' : 'C:\\Users\\you\\Downloads\\ByteHole',
       verdict: phase === 'downloading' ? [
         { level: 'good', headline: 'At full pull', detail: 'Within 10% of the fastest this connection has gone this session.' },
         { level: 'limited', headline: 'The swarm is the bottleneck', detail: '13 of 63 peers will send to you, averaging 1.6 MB/s each. More seeds are the only thing that raises this.' },
@@ -42,7 +42,7 @@ export function demoState(seconds, options = {}) {
       history: Array.from({ length: 180 }, (_, i) => live * (0.55 + 0.4 * Math.sin((i + seconds) * 0.11) * Math.sin(i * 0.031) + 0.25 * i / 180)) },
     torrents, notices: [], alerts: [], portCheck: 'open', phone: 'http://192.168.1.20:41088/?k=0123456789abcdef0123456789abcdef',
     ending: { action: options.ending ? 'shutdown' : '', seconds: 42 }, link, testing: options.testing || '', line: { state: 'done', mbps: 940 }, wifi: options.wifi === '2' ? { state: 'good', text: 'Steady. Router answers in 3 ms, nothing lost.' } : { state: 'idle', text: '' }, overdrive: { on: !!options.overdrive, busy: false },
-    settings: { view: options.list ? 'list' : 'orbit', topDock: 'true', dockShows: options.shows ?? 'cycle', downloadDir: 'C:\\Users\\you\\Downloads\\ByteHole', seedAfter: 'true', extraTrackers: 'true', keepAwake: 'true', guardUplink: 'true', dht: 'true', lsd: 'true', portMapping: 'true', closeToTray: 'true', sequential: 'false', preallocate: 'false', antivirusSkip: 'false', setupDone: options.wizard ? 'false' : 'true', maxConnections: '1500', downLimitKb: '0', upLimitKb: '0', seedRatioPercent: '0', listenPort: '41872', encryption: 'allow', utp: 'auto',
+    settings: { view: options.list ? 'list' : 'orbit', topDock: 'true', folderGuard: 'true', chosenDir: 'D:\\Downloads', dockShows: options.shows ?? 'cycle', downloadDir: options.moved ? 'D:\\Downloads\\Torrents' : 'C:\\Users\\you\\Downloads\\ByteHole', seedAfter: 'true', extraTrackers: 'true', keepAwake: 'true', guardUplink: 'true', dht: 'true', lsd: 'true', portMapping: 'true', closeToTray: 'true', sequential: 'false', preallocate: 'false', antivirusSkip: 'false', setupDone: options.wizard ? 'false' : 'true', maxConnections: '1500', downLimitKb: '0', upLimitKb: '0', seedRatioPercent: '0', listenPort: '41872', encryption: 'allow', utp: 'auto',
       reviewAdds: 'true', notifyDone: 'true', autoSort: 'false', whenDone: 'nothing', gentle: 'hours', gentleFrom: '08:00', gentleTo: '23:00', gentleDownKb: '2000', gentleUpKb: '200',
       activeDownloads: '5', vpnGuard: 'false', vpnName: '', defenderScan: 'false', watchDir: '', watchFolder: 'false', clipboard: 'false', phoneRemote: options.phone ? 'true' : 'false' },
   };

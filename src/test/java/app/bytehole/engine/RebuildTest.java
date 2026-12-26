@@ -24,7 +24,7 @@ class RebuildTest {
         Path file = Files.write(temp.resolve("part.bin"), data);
         int full = 20 << 20;
         CompletableFuture<IOException> done = new CompletableFuture<>();
-        Rebuild rebuild = new Rebuild(file, full);
+        Rebuild rebuild = new Rebuild(java.util.List.of(new Rebuild.Part(file, file, full)));
         rebuild.start(done::complete);
         assertEquals(null, done.get(20, TimeUnit.SECONDS));
         assertArrayEquals(Arrays.copyOf(data, full), Files.readAllBytes(file));
@@ -36,7 +36,7 @@ class RebuildTest {
     @Test
     void cancellingLeavesTheOriginalAlone() throws Exception {
         Path file = Files.write(temp.resolve("part.bin"), new byte[] {1, 2, 3});
-        Rebuild rebuild = new Rebuild(file, 8L << 30);
+        Rebuild rebuild = new Rebuild(java.util.List.of(new Rebuild.Part(file, file, 8L << 30)));
         rebuild.start(problem -> { throw new AssertionError("not called after a cancel"); });
         Thread.sleep(50);
         rebuild.cancel();
