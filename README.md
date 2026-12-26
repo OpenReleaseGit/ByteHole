@@ -98,3 +98,11 @@ To work on the interface without downloading anything, serve `src/main/resources
 ByteHole includes libtorrent, libtorrent4j, go-webview2, Eclipse Temurin and the Barlow and Michroma fonts. Their licenses are in `licenses/`.
 
 </details>
+
+## How it compares
+
+<img src="docs/race.webp" width="100%" alt="Time to download 10 GB in our lab test. ByteHole 2:14, Deluge about 2:44, qBittorrent about 5:06, Transmission about 8:46.">
+
+ByteHole pulls ahead when plenty of people share a file, because it connects to more of them at once. When only a few people share it, they set the pace, so expect every app to land closer together.
+
+<sub>Tested on Linux in a simulated network with ByteHole 2.0, Deluge 2.1.2, qBittorrent 4.6.3 and Transmission 4.0.5. Not affiliated with those projects.</sub>
