@@ -24,7 +24,7 @@ Every download is a planet circling a black hole. As it runs it spirals inward, 
 - **Or bring your own.** Drop a torrent file on the window, or copy a magnet link and press **Ctrl+V**.
 - **Pick your files first.** See what's inside before anything downloads, and take only what you want.
 - **Watch while it downloads.** Start the video before the rest has arrived.
-- **See it all at a glance.** The downloads list shows speed, upload, and what time each one will be done.
+- **Two views.** Watch your planets in orbit, or switch to the list for every download's speed, upload, size and the time it will be done.
 - **Right-click a planet** to pause it, move it to the front, open its folder or remove it.
 
 ## Built to be fast

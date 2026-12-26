@@ -4,10 +4,10 @@ import { $, duration, rateText, text } from './util.js';
 import { allDoneIn, isStopped, percentText, secondsLeft, speedOf } from './downloads.js';
 
 const TURN = 5000;   // how long each download is shown before the next one
-const VIEWS = { full: 'full', mini: 'mini', dock: 'bare', tuck: 'bare' };
+const VIEWS = { mini: 'mini', dock: 'bare', tuck: 'bare' };
 const CLASSES = { mini: 'mini', dock: 'strip', tuck: 'tucked' };
 
-export function createStrip({ send, shell, scene, demo, set }) {
+export function createStrip({ send, shell, scene, fullView, set }) {
   let shape = 'full', state = null, shown = '', turnedAt = 0;
 
   /** Draws the page for a window that has just taken this shape. */
@@ -16,7 +16,7 @@ export function createStrip({ send, shell, scene, demo, set }) {
     shape = next;
     document.body.classList.remove('falling', ...Object.values(CLASSES));
     if (CLASSES[next]) document.body.classList.add(CLASSES[next]);
-    scene.setView(VIEWS[next]);
+    scene.setView(VIEWS[next] || fullView());
     if (back) scene.burst();
     if (state) render(state);
   }
@@ -29,7 +29,7 @@ export function createStrip({ send, shell, scene, demo, set }) {
   /** The planets fall into the hole, the window closes in around it, and what is left flies to the top of the screen. */
   function dock() {
     if (shape !== 'full') return;
-    const { x, y } = scene.center(), r = window.devicePixelRatio || 1;
+    const at = scene.center(), box = $('space').getBoundingClientRect(), x = box.left + at.x, y = box.top + at.y, r = window.devicePixelRatio || 1;
     document.body.classList.add('falling');
     scene.fall();
     if (window.bhShell) shell(`dock:${Math.round(x * r)},${Math.round(y * r)}`);
