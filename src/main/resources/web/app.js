@@ -98,7 +98,8 @@ function render() {
   $('link').dataset.level = link.level;
   text($('link-label'), link.label);
   text($('link-title'), link.label);
-  text($('link-adapter'), [link.adapter, link.radio, link.signal ? 'signal ' + link.signal + '%' : ''].filter(Boolean).join('  ·  '));
+  text($('link-adapter'), link.signal ? `${link.signal}% signal` : link.adapter);
+  $('link-title').title = [link.adapter, link.radio].filter(Boolean).join('  ·  ');
   const tips = $('link-tips');
   if (tips.dataset.key !== link.tips.join('|')) {
     tips.dataset.key = link.tips.join('|');
@@ -106,16 +107,7 @@ function render() {
   }
   // Say it once when the connection is holding downloads back; the chip keeps the details.
   if (link.level !== 'good' && link.kind !== warnedLink && !demo) { warnedLink = link.kind; toast(link.tips[0]); }
-  const line = state.line;
-  text($('line-result'), line.state === 'running' ? 'Measuring your line…' : line.mbps > 0 ? `Your line: ${Math.round(line.mbps)} Mbps (${(line.mbps / 8).toFixed(0)} MB/s)` : 'Line speed not measured yet');
-  $('line-test').disabled = line.state === 'running';
-  const check = state.portCheck, open = s.reachable || check === 'open';
-  text($('port-status'), check === 'running' ? 'Asking a server to knock on your port…'
-    : open ? `Port ${s.port} is open. Peers can connect to you.`
-    : check === 'closed' ? `Port ${s.port} is closed. Turn on Overdrive to open the Windows firewall. If that is not enough, forward port ${s.port} (TCP and UDP) to this PC in your router${link.vpn ? ', or turn on port forwarding in your VPN' : ''}.`
-    : check === 'failed' ? 'The port test did not answer. Try again in a minute.'
-    : `Port ${s.port}: nobody has connected in yet. Test it to be sure.`);
-  $('port-test').disabled = check === 'running';
+  renderChecks();
 
   const od = document.querySelector('[data-act=overdrive]');
   od.classList.toggle('on', state.overdrive.on);
@@ -134,6 +126,40 @@ function render() {
   renderDetail();
   if (!$('settings').hidden) renderSettings(false);
   if (wizardStep < 0 && state.settings.setupDone !== 'true') openWizard();
+}
+
+/** The three connection tests: what each one looks at, its last result as [level, words], and how to run it. */
+const CHECKS = [
+  { kind: 'line', op: 'linetest', name: 'Internet speed', about: 'How fast your plan delivers', busy: 'Measuring your internet speed…',
+    result: ({ line }) => line.mbps > 0 ? ['good', `${Math.round(line.mbps)} Mbps, up to ${(line.mbps / 8).toFixed(line.mbps < 80 ? 1 : 0)} MB/s`]
+      : line.state === 'failed' ? ['bad', 'No answer. Try again in a minute.'] : null },
+  { kind: 'wifi', op: 'wifitest', name: 'Wi-Fi', about: 'How steady it is between this PC and your router', busy: 'Checking the link to your router…',
+    result: ({ wifi }) => wifi.text ? [{ good: 'good', fair: 'warn', poor: 'bad' }[wifi.state] || '', wifi.text] : null },
+  { kind: 'port', op: 'portcheck', name: 'Incoming peers', about: 'Whether other people can connect to you', busy: 'Asking a server to knock on your door…',
+    result: ({ portCheck, session: { reachable, port }, link }) => reachable || portCheck === 'open' ? ['good', `They can reach you on port ${port}`]
+      : portCheck === 'closed' ? ['bad', `Port ${port} is closed. ` + (link.vpn ? 'Turn on port forwarding in your VPN app.' : `Turn on Overdrive, or forward port ${port} in your router.`)]
+      : portCheck === 'failed' ? ['', 'No answer. Try again in a minute.'] : null },
+];
+
+function renderChecks() {
+  const box = $('checks'), shown = CHECKS.filter((c) => c.kind !== 'wifi' || state.link.kind === 'wifi');
+  if (!box.children.length) {
+    box.append(...CHECKS.map((c) => {
+      const row = make('div', 'check', '', make('i', 'dot'), make('div', '', '', make('b', '', c.name), make('p', 'faint')), action('Test', () => send(c.op), 'ghost'));
+      row.lastChild.setAttribute('aria-label', 'Test ' + c.name);
+      return row;
+    }));
+  }
+  CHECKS.forEach((c, i) => {
+    const row = box.children[i], busy = state.testing === c.kind, [level, words] = c.result(state) || ['', c.about];
+    row.hidden = !shown.includes(c);
+    row.dataset.level = busy ? 'busy' : level || 'none';
+    text(row.querySelector('p'), busy ? c.busy : words);
+    text(row.lastChild, busy ? 'Testing' : 'Test');
+    row.lastChild.disabled = !!state.testing;
+  });
+  text($('checks-note'), state.testing === 'line' || state.testing === 'wifi' ? 'Downloads are on hold. They continue in a few seconds.'
+    : `Safe while downloading. ${state.link.kind === 'wifi' ? 'The speed and Wi-Fi tests hold' : 'The speed test holds'} downloads for a few seconds, then ${state.link.kind === 'wifi' ? 'let' : 'lets'} them continue.`);
 }
 
 /** The one line that needs attention now, if any. */
@@ -612,8 +638,6 @@ $('dock').addEventListener('pointerover', (e) => {
 });
 $('dock').addEventListener('pointerout', () => { $('tip').style.opacity = 0; });
 $('link').addEventListener('click', () => { $('link-card').hidden = !$('link-card').hidden; });
-$('port-test').addEventListener('click', () => send('portcheck'));
-$('line-test').addEventListener('click', () => send('linetest'));
 scene.onPick((id) => { if (strip.current() === 'full') id === selectedId ? select(null) : id ? pick(id) : select(null); });
 document.addEventListener('click', (e) => {
   const close = e.target.closest('[data-close]');

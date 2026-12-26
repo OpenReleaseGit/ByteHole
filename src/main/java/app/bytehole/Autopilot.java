@@ -31,7 +31,7 @@ public final class Autopilot implements AutoCloseable {
     private static final int FOLDER_EVERY = 10, CLIPBOARD_EVERY = 2;      // in ticks of half a second
     /** Time for Windows to move a sorted download into place before it is scanned. */
     private static final long SETTLE_MILLIS = 10_000;
-    private static final Set<Phase> UNFINISHED = Set.of(Phase.CHECKING, Phase.METADATA, Phase.DOWNLOADING, Phase.QUEUED);
+    private static final Set<Phase> UNFINISHED = Set.of(Phase.CHECKING, Phase.REBUILDING, Phase.METADATA, Phase.DOWNLOADING, Phase.QUEUED);
 
     private final Config config;
     private final Downloads downloads;

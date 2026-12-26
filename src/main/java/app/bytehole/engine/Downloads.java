@@ -39,6 +39,9 @@ public interface Downloads {
     /** Tells the engine what it is connected through, so it can say when that is the limit. */
     void network(Link link, double lineMbps);
 
+    /** Holds all transfers to a trickle for a connection test, without dropping peers. Ends by itself after a while. */
+    void quiet(boolean on);
+
     /** Asks every tracker, the DHT and the local network for more peers right now. */
     void hunt(String id);
 

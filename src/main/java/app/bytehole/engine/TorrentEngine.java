@@ -56,6 +56,7 @@ import org.libtorrent4j.TorrentInfo;
 import org.libtorrent4j.TorrentStatus;
 import org.libtorrent4j.alerts.Alert;
 import org.libtorrent4j.alerts.AlertType;
+import org.libtorrent4j.alerts.CacheFlushedAlert;
 import org.libtorrent4j.alerts.FileErrorAlert;
 import org.libtorrent4j.alerts.IncomingConnectionAlert;
 import org.libtorrent4j.alerts.SaveResumeDataAlert;
@@ -87,6 +88,11 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
     private static final int SLOW_BYTES = 2000, SLOW_AFTER_SECONDS = 90;
     private static final int ROOM_EVERY_SECONDS = 15;
     private static final long KEEP_FREE_BYTES = 300L << 20;
+    /** What is left of each direction while a connection test runs, and how long that may last at most. */
+    private static final int QUIET_BYTES = 8 << 10, QUIET_SECONDS = 40;
+    private static final int FLUSH_SECONDS = 20;
+    /** From this file size on, a download that arrives in random order can hit the Windows limit {@link Rebuild} explains. */
+    static long bigFileBytes = 32L << 30;
     private static final InetSocketAddress LATENCY_TARGET = new InetSocketAddress("1.1.1.1", 443);
     private static final status_flags_t STATUS_FIELDS = TorrentHandle.QUERY_NAME
             .or_(TorrentHandle.QUERY_DISTRIBUTED_COPIES).or_(TorrentHandle.QUERY_ACCURATE_DOWNLOAD_COUNTERS);
@@ -108,6 +114,15 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
         int playFile = -1, playPiece;       // the file to play, and how many of its pieces are in place from the start
         boolean metadataHandled;
         boolean stoppedAfterFinish;
+        /** Added without a file list, so how to store it is decided when the list arrives. */
+        boolean storageOpen;
+        /** To be added again, claiming its files in full, as soon as its state is saved. */
+        boolean reopening;
+        /** Its files were just chosen, and libtorrent has yet to act on that. */
+        boolean settling;
+        /** Holds a huge file that is claimed in full, so it is filled from start to end. */
+        boolean inOneGo;
+        Rebuild rebuild;
 
         Entry(String id, TorrentHandle handle, Extras extras) {
             this.id = id;
@@ -144,6 +159,7 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
     private boolean gentle, guarded;
     private String boundTo = "";
     private long freeBytes = -1;
+    private long quietUntil;
 
     private volatile SessionView view = SessionView.EMPTY;
     private volatile String focusedId;
@@ -194,6 +210,16 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
         this.link = link;
         this.lineMbps = lineMbps;
     }
+
+    @Override
+    public void quiet(boolean on) {
+        submit(() -> {
+            quietUntil = on ? ticks + QUIET_SECONDS : 0;
+            limitDownload();
+        });
+    }
+
+    private boolean isQuiet() { return ticks < quietUntil; }
 
     @Override
     public void addMagnet(String uri, boolean ask) {
@@ -300,6 +326,7 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
     public void pause(String id) {
         with(id, e -> {
             e.extras.held = false;
+            if (e.rebuild != null) return;      // it stays paused when the rebuild is done
             e.handle.unsetFlags(TorrentFlags.AUTO_MANAGED);
             e.handle.pause();
             e.trueSpeed.reset();
@@ -311,8 +338,10 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
     public void resume(String id) {
         with(id, e -> {
             e.stoppedAfterFinish = false;
-            e.extras.held = false;
+            e.extras.held = e.rebuild != null;
             e.slowSeconds = 0;
+            if (e.rebuild != null) return;      // it starts by itself when the rebuild is done
+            e.handle.swig().clear_error();
             e.handle.resume();
             requestSave(e);
         });
@@ -321,6 +350,7 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
     @Override
     public void recheck(String id) {
         with(id, e -> {
+            if (e.rebuild != null) return;
             e.trueSpeed.reset();
             e.handle.forceRecheck();
         });
@@ -341,6 +371,7 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
             removed.add(id);
             entries.remove(id);
             lastHeld.remove(id);
+            if (e.rebuild != null) e.rebuild.cancel();
             if (deleteFiles) session.removeTorrent(e.handle, SessionHandle.DELETE_FILES);
             else session.removeTorrent(e.handle);
             Files.deleteIfExists(resumeFile(id));
@@ -360,6 +391,8 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
         try {
             worker.submit(guarded(() -> {
                 for (Entry e : entries.values()) requestSave(e);
+                for (Entry e : entries.values()) if (e.rebuild != null) e.rebuild.cancel();
+                for (Entry e : entries.values()) if (e.rebuild != null) e.rebuild.join(2000);
             })).get(5, TimeUnit.SECONDS);
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
             while (!pendingSaves.isEmpty() && System.nanoTime() < deadline) Thread.sleep(25);
@@ -400,11 +433,7 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
         files.sort(Comparator.comparing(order::get));
         for (Path file : files) {
             try {
-                error_code error = new error_code();
-                add_torrent_params raw = libtorrent.read_resume_data_ex(
-                        org.libtorrent4j.Vectors.bytes2byte_vector(Files.readAllBytes(file)), error);
-                if (error.value() != 0) throw new IOException(error.message());
-                start(new AddTorrentParams(raw), false, false);
+                start(readResume(file), false, false);
             } catch (IOException | RuntimeException e) {
                 Log.error("Skipping saved torrent " + file.getFileName(), e);
                 notices.add("One saved torrent could not be restored. Details are in bytehole.log.");
@@ -412,18 +441,25 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
         }
     }
 
+    private static AddTorrentParams readResume(Path file) throws IOException {
+        error_code error = new error_code();
+        add_torrent_params raw = libtorrent.read_resume_data_ex(org.libtorrent4j.Vectors.bytes2byte_vector(Files.readAllBytes(file)), error);
+        if (error.value() != 0) throw new IOException(error.message());
+        return new AddTorrentParams(raw);
+    }
+
     private void start(AddTorrentParams params, boolean isNew, boolean ask) throws IOException {
-        boolean review = isNew && ask && Settings.on(config, "reviewAdds");
+        boolean review = isNew && ask && Settings.on(config, "reviewAdds"), listed = params.getTorrentInfo() != null;
         if (isNew) {
             Path dir = config.downloadDir();
             Files.createDirectories(dir);
             params.setSavePath(dir.toString());
             params.setFlags(params.getFlags().and_(TorrentFlags.PAUSED.inv()));
             // Only the file list is fetched until the user has chosen.
-            if (review) params.setFlags(params.getFlags().or_(TorrentFlags.DEFAULT_DONT_DOWNLOAD));
+            if (review || !listed) params.setFlags(params.getFlags().or_(TorrentFlags.DEFAULT_DONT_DOWNLOAD));
             if (Settings.on(config, "sequential")) params.setFlags(params.getFlags().or_(TorrentFlags.SEQUENTIAL_DOWNLOAD));
             // Claiming the whole file up front keeps it in one piece on a hard drive, at the cost of a slower start.
-            if (Settings.on(config, "preallocate")) params.setStorageMode(StorageMode.STORAGE_MODE_ALLOCATE);
+            if (Settings.on(config, "preallocate") || listed && largest(params.getTorrentInfo()) >= bigFileBytes) params.setStorageMode(StorageMode.STORAGE_MODE_ALLOCATE);
         }
         params.setFlags(params.getFlags().and_(TorrentFlags.AUTO_MANAGED.inv()));
 
@@ -441,8 +477,10 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
         removed.remove(id);
         Entry entry = new Entry(id, handle, isNew ? new Extras() : Extras.load(extrasFile(id)));
         entries.put(id, entry);
+        entry.storageOpen = !listed;
         if (isNew) {
             entry.extras.review = review;
+            entry.extras.takeAll = !review && !listed;
             entry.extras.order = entries.values().stream().mapToLong(e -> e.extras.order).max().orElse(0) + 1;
             requestSave(entry);
             handle.forceDHTAnnounce();
@@ -466,6 +504,15 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
         e.metadataHandled = true;
         TorrentInfo info = e.handle.torrentFile();
         if (info == null) return;
+        boolean big = largest(info) >= bigFileBytes, claimed = status.storageMode() == StorageMode.STORAGE_MODE_ALLOCATE;
+        if (e.storageOpen && big && !claimed) {
+            // Nothing is written yet: until this method picks the files, a torrent without a list takes none.
+            e.reopening = true;
+            requestSave(e);
+            return;
+        }
+        e.inOneGo = big && claimed;
+        if (big) deleteLeftovers(e, info);
         if (!info.isPrivate() && config.extraTrackers()) {
             Set<String> known = new LinkedHashSet<>();
             for (AnnounceEntry t : e.handle.trackers()) known.add(t.url());
@@ -476,11 +523,12 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
         files.stream().filter(f -> FileKind.of(f.name()).plays()).max(Comparator.comparingLong(FileView::size)).ifPresent(f -> e.playFile = f.index());
         if (e.extras.takeAll) {
             e.extras.takeAll = false;
+            e.settling = true;
             Priority[] all = new Priority[info.numFiles()];
             java.util.Arrays.fill(all, Priority.DEFAULT);
             e.handle.prioritizeFiles(all);
         }
-        if (e.extras.watch) applyWatch(e);
+        if (e.extras.watch || e.inOneGo) applyWatch(e);
         if (!e.extras.review) {
             long missing = status.totalWanted() - status.totalWantedDone();
             warnIfFull(e, missing > 0 ? missing : status.isFinished() ? 0 : info.totalSize());
@@ -508,16 +556,96 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
 
     /** In-order downloading, with the ends of the video first: players read the index there before they show a picture. */
     private void applyWatch(Entry e) {
-        if (!e.extras.watch && !Settings.on(config, "sequential")) {
+        if (!e.extras.watch && !e.inOneGo && !Settings.on(config, "sequential")) {
             e.handle.unsetFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD);
             return;
         }
         e.handle.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD);
         TorrentInfo info = e.handle.torrentFile();
-        if (!e.extras.watch || info == null || e.playFile < 0 || e.handle.filePriority(e.playFile) == Priority.IGNORE) return;
+        // Writing the end of a file that is claimed in full makes Windows fill everything before it first.
+        if (!e.extras.watch || e.inOneGo || info == null || e.playFile < 0 || e.handle.filePriority(e.playFile) == Priority.IGNORE) return;
         int first = info.files().pieceIndexAtFile(e.playFile), last = info.files().lastPieceIndexAtFile(e.playFile);
         for (int piece : new int[] {first, first + 1, last - 1, last}) {
             if (piece >= first && piece <= last) e.handle.piecePriority(piece, Priority.TOP_PRIORITY);
+        }
+    }
+
+    private static long largest(TorrentInfo info) {
+        long largest = 0;
+        for (int i = 0; i < info.numFiles(); i++) largest = Math.max(largest, info.files().fileSize(i));
+        return largest;
+    }
+
+    /** Adds a torrent again from its saved state, this time claiming its files in full. */
+    private void reopen(Entry e) throws IOException {
+        AddTorrentParams params = readResume(resumeFile(e.id));
+        params.setStorageMode(StorageMode.STORAGE_MODE_ALLOCATE);
+        List<String> order = List.copyOf(entries.keySet());
+        session.removeTorrent(e.handle);
+        entries.remove(e.id);
+        start(params, false, false);
+        for (String id : order) if (entries.containsKey(id)) entries.put(id, entries.remove(id));
+    }
+
+    // ---- Files that Windows refuses to extend ----
+
+    /** Called when a write failed because the file lies in too many parts. Repairs it if the drive has room for a copy. */
+    void rebuild(String id, String filename) {
+        with(id, e -> {
+            TorrentInfo info = e.handle.torrentFile();
+            if (e.rebuild != null || info == null) return;
+            Path file = Path.of(e.handle.savePath()).resolve(filename);
+            long size = -1;
+            for (int i = 0; i < info.numFiles(); i++) {
+                if (Path.of(info.files().filePath(i, e.handle.savePath())).equals(file)) size = info.files().fileSize(i);
+            }
+            if (size < 0) {
+                notices.add("Cannot write " + file.getFileName() + ": it lies in too many parts on the drive.");
+                return;
+            }
+            long room = room(file.getParent());
+            if (room >= 0 && room < size + KEEP_FREE_BYTES) {
+                notices.add(file.getFileName() + " needs repair, which takes " + Format.size(size + KEEP_FREE_BYTES) + " of free space on its drive. It has "
+                        + Format.size(room) + ". Free some space, then press Resume.");
+                return;
+            }
+            Rebuild rebuild = e.rebuild = new Rebuild(file, size);
+            e.extras.held = true;       // so it carries on by itself, also after a restart
+            e.handle.pause();
+            requestSave(e);
+            e.handle.flushCache();
+            notices.add("Repairing " + file.getFileName() + ". Nothing you downloaded is lost, and it carries on by itself.");
+            // Normally the flush reports back. If it does not, the result is verified to be safe.
+            worker.schedule(guarded(() -> copy(e, rebuild, true)), FLUSH_SECONDS, TimeUnit.SECONDS);
+        });
+    }
+
+    private void copy(Entry e, Rebuild rebuild, boolean verify) {
+        rebuild.start(problem -> submit(() -> {
+            if (rebuild.isCancelled() || !e.handle.isValid()) return;
+            e.rebuild = null;
+            e.handle.swig().clear_error();
+            if (problem != null) {
+                e.extras.held = false;
+                notices.add("The file could not be repaired: " + problem.getMessage() + ". Press Resume to try again.");
+            } else {
+                if (verify || rebuild.originalChanged()) e.handle.forceRecheck();
+                notices.add("The file is repaired. " + (e.extras.held ? "The download carries on." : "Press Resume to carry on."));
+            }
+            requestSave(e);
+        }));
+    }
+
+    /** A crash during a rebuild leaves the unfinished copy behind. */
+    private static void deleteLeftovers(Entry e, TorrentInfo info) {
+        for (int i = 0; i < info.numFiles(); i++) {
+            if (info.files().fileSize(i) < bigFileBytes) continue;
+            Path copy = Rebuild.copyOf(Path.of(info.files().filePath(i, e.handle.savePath())));
+            try {
+                Files.deleteIfExists(copy);
+            } catch (IOException problem) {
+                Log.error("Could not delete " + copy, problem);
+            }
         }
     }
 
@@ -539,7 +667,7 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
         statuses.forEach((e, s) -> {
             boolean paused = isPaused(s);
             boolean running = !paused && (s.state() == TorrentStatus.State.DOWNLOADING || s.state() == TorrentStatus.State.DOWNLOADING_METADATA);
-            if (e.extras.review || s.errorCode().isError() || !(running || paused && e.extras.held)) return;
+            if (e.extras.review || e.rebuild != null || s.errorCode().isError() || !(running || paused && e.extras.held)) return;
             e.slowSeconds = running && s.downloadPayloadRate() < SLOW_BYTES ? e.slowSeconds + 1 : 0;
             wanting.add(new Lineup.Slot(e.id, running, e.slowSeconds > SLOW_AFTER_SECONDS));
         });
@@ -564,6 +692,7 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
     private void limitDownload() {
         gentle = Schedule.isGentle(config, LocalTime.now(), Windows.idleSeconds());
         int wanted = limit("downLimitKb", "gentleDownKb");
+        if (isQuiet()) wanted = Schedule.tighter(wanted, QUIET_BYTES);
         if (wanted == downloadCap) return;
         downloadCap = wanted;
         SettingsPack change = new SettingsPack();
@@ -653,6 +782,7 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
             live += s.downloadPayloadRate();
             up += s.uploadPayloadRate();
             connected += s.numPeers();
+            if (s.totalWanted() > 0) e.settling = false;
             statuses.put(e, s);
             boolean paused = isPaused(s), choosing = e.extras.review;
 
@@ -694,7 +824,7 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
             rows.add(new Row(e, s, paused ? List.of() : e.handle.peerInfo()));
         }
 
-        if (!guarded) lineUp(statuses);
+        if (!guarded && !isQuiet()) lineUp(statuses);
         if (ticks % ROOM_EVERY_SECONDS == 1) watchRoom(statuses);
         if (anyDownloading) sessionSpeed.add(now, sessionGained);
         else sessionSpeed.reset();
@@ -735,6 +865,13 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
                     (double) queuedWriteBytes / diskQueueLimit, reachable, (System.nanoTime() - e.addedNanos) / 1_000_000_000L,
                     new Verdict.Line(link, lineMbps, downloadCap, gentle)));
         }
+        if (phase == Phase.DOWNLOADING && isQuiet()) {
+            verdict = new Verdict(Verdict.Level.WAITING, "Holding for a connection test", "Every peer stays connected. Full speed returns in a few seconds.");
+        } else if (phase == Phase.REBUILDING) {
+            verdict = new Verdict(Verdict.Level.WAITING, "Repairing the file, " + (int) (e.rebuild.fraction() * 100) + "%",
+                    "Windows stored it in too many small parts to add more. It is being written out in one piece. Your data is kept, and "
+                            + (e.extras.held ? "the download carries on by itself." : "the download stays paused afterwards."));
+        }
         String name = s.name() == null || s.name().isBlank() ? "Magnet " + e.id.substring(0, 8) : s.name();
         boolean choosing = phase == Phase.REVIEW;
         TorrentInfo info = s.hasMetadata() ? e.handle.torrentFile() : null;
@@ -748,7 +885,7 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
                 TrueSpeed.secondsLeft(remaining, trueRate), TrueSpeed.secondsLeft(remaining, live), downloadSeconds,
                 s.totalFailedBytes() + s.totalRedundantBytes(),
                 connected, s.numSeeds(), offering, Math.max(s.numComplete(), s.listSeeds()),
-                verdict, s.errorCode().isError() ? s.errorCode().getMessage() : null, e.handle.savePath(),
+                verdict, phase == Phase.FAILED ? problem(s.errorCode()) : null, e.handle.savePath(),
                 detailed || choosing ? files(e, s) : List.of(), peerViews(peers), extra);
     }
 
@@ -762,11 +899,23 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
         return (float) e.playPiece / count;
     }
 
+    private static String problem(ErrorCode error) {
+        return tooManyParts(error) ? "Windows cannot add to this file, because it lies in too many parts on the drive. Free up as much space as the file takes, then press Resume to repair it."
+                : error.getMessage();
+    }
+
+    private static boolean tooManyParts(ErrorCode error) {
+        return Windows.PRESENT && error.getValue() == Rebuild.WINDOWS_ERROR;
+    }
+
     private static Phase phase(Entry e, TorrentStatus s) {
+        if (e.rebuild != null) return Phase.REBUILDING;
         if (s.errorCode().isError()) return Phase.FAILED;
         boolean paused = isPaused(s);
         if (e.extras.review) return Phase.REVIEW;
         if (paused && e.extras.held) return Phase.QUEUED;
+        // Without a chosen file a torrent counts as finished, which it is not.
+        if (s.isFinished() && !paused && (e.extras.takeAll || e.settling)) return Phase.METADATA;
         return switch (s.state()) {
             case CHECKING_FILES, CHECKING_RESUME_DATA -> paused ? Phase.PAUSED : Phase.CHECKING;
             case DOWNLOADING_METADATA -> paused ? Phase.PAUSED : Phase.METADATA;
@@ -861,6 +1010,7 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
         }
         governedCap = wanted;
         wanted = Schedule.tighter(wanted, limit("upLimitKb", "gentleUpKb"));
+        if (isQuiet()) wanted = Schedule.tighter(wanted, QUIET_BYTES);
         if (wanted != uploadCap) {
             uploadCap = wanted;
             SettingsPack change = new SettingsPack();
@@ -913,7 +1063,7 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
         @Override
         public int[] types() {
             return new int[] {AlertType.SESSION_STATS.swig(), AlertType.SAVE_RESUME_DATA.swig(),
-                    AlertType.SAVE_RESUME_DATA_FAILED.swig(), AlertType.PORTMAP.swig(), AlertType.FILE_ERROR.swig(),
+                    AlertType.SAVE_RESUME_DATA_FAILED.swig(), AlertType.PORTMAP.swig(), AlertType.FILE_ERROR.swig(), AlertType.CACHE_FLUSHED.swig(),
                     AlertType.TORRENT_FINISHED.swig(), AlertType.LISTEN_FAILED.swig(), AlertType.PERFORMANCE.swig(), AlertType.INCOMING_CONNECTION.swig()};
         }
 
@@ -939,6 +1089,9 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
                     String id = params.getInfoHashes().getBest().toHex();
                     if (!removed.contains(id)) write(resumeFile(id), AddTorrentParams.writeResumeDataBuf(params));
                     pendingSaves.remove(id);
+                    with(id, e -> {
+                        if (e.reopening) reopen(e);
+                    });
                 }
                 case SAVE_RESUME_DATA_FAILED -> {
                     TorrentHandle handle = ((TorrentAlert<?>) alert).handle();
@@ -952,8 +1105,15 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
                 case FILE_ERROR -> {
                     FileErrorAlert failure = (FileErrorAlert) alert;
                     Log.info(alert.message());
+                    if (tooManyParts(failure.error())) {
+                        rebuild(failure.handle().status().getInfoHashes().getBest().toHex(), failure.filename());
+                        return;
+                    }
                     notices.add("Cannot write " + Path.of(failure.filename()).getFileName() + ": " + failure.error().getMessage());
                 }
+                case CACHE_FLUSHED -> with(((CacheFlushedAlert) alert).handle().status().getInfoHashes().getBest().toHex(), e -> {
+                    if (e.rebuild != null) copy(e, e.rebuild, false);
+                });
                 case TORRENT_FINISHED -> {
                     // Read everything now: the alert's memory is reused once this method returns.
                     String id = ((TorrentAlert<?>) alert).handle().status().getInfoHashes().getBest().toHex();

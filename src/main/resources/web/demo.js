@@ -34,14 +34,14 @@ export function demoState(seconds, options = {}) {
   });
   const live = torrents.reduce((sum, t) => sum + t.live, 0);
   const link = options.wifi
-    ? { kind: 'wifi', level: 'bad', label: 'Wi-Fi · 2.4 GHz · 72 Mbps', adapter: 'Intel Wi-Fi 6 AX201', mbps: 72, signal: 41, radio: '802.11n', vpn: false, tips: ['Wi-Fi shares the air and resends lost packets, which costs speed. A network cable is faster and steadier, and this PC has a port for one.', 'The signal is only 41%. Move closer to the router.', 'You are on the crowded 2.4 GHz band. Join the 5 GHz network if your router has one.'] }
+    ? { kind: 'wifi', level: 'bad', label: 'Wi-Fi · 2.4 GHz · 72 Mbps', adapter: 'Intel Wi-Fi 6 AX201', mbps: 72, signal: 41, radio: '802.11n', vpn: false, tips: ['A network cable would be faster and steadier, and this PC has a port for one.', 'The signal is only 41%. Move closer to the router.', 'You are on the crowded 2.4 GHz band. Join the 5 GHz network if your router has one.'] }
     : { kind: 'ethernet', level: 'good', label: 'Ethernet · 1 Gbps', adapter: 'Intel Ethernet Controller I226-V', mbps: 1000, signal: 0, radio: '', vpn: false, tips: ['Wired is the best case for downloads.'] };
   return {
     windows: true, arrivals: 0,
     session: { live, true: live * 0.96, up: 2.9e6, connected: torrents.reduce((sum, t) => sum + t.connected, 0), dht: 412, reachable: true, portMapped: true, port: 41872, uploadCap: 0, peak: 9e7, free: 412e9, gentle: false, guarded: !!options.guarded,
       history: Array.from({ length: 180 }, (_, i) => live * (0.55 + 0.4 * Math.sin((i + seconds) * 0.11) * Math.sin(i * 0.031) + 0.25 * i / 180)) },
     torrents, notices: [], alerts: [], portCheck: 'open', phone: 'http://192.168.1.20:41088/?k=0123456789abcdef0123456789abcdef',
-    ending: { action: options.ending ? 'shutdown' : '', seconds: 42 }, link, line: { state: 'done', mbps: 940 }, overdrive: { on: !!options.overdrive, busy: false },
+    ending: { action: options.ending ? 'shutdown' : '', seconds: 42 }, link, testing: options.testing || '', line: { state: 'done', mbps: 940 }, wifi: options.wifi === '2' ? { state: 'good', text: 'Steady. Router answers in 3 ms, nothing lost.' } : { state: 'idle', text: '' }, overdrive: { on: !!options.overdrive, busy: false },
     settings: { view: options.list ? 'list' : 'orbit', topDock: 'true', dockShows: options.shows ?? 'cycle', downloadDir: 'C:\\Users\\you\\Downloads\\ByteHole', seedAfter: 'true', extraTrackers: 'true', keepAwake: 'true', guardUplink: 'true', dht: 'true', lsd: 'true', portMapping: 'true', closeToTray: 'true', sequential: 'false', preallocate: 'false', antivirusSkip: 'false', setupDone: options.wizard ? 'false' : 'true', maxConnections: '1500', downLimitKb: '0', upLimitKb: '0', seedRatioPercent: '0', listenPort: '41872', encryption: 'allow', utp: 'auto',
       reviewAdds: 'true', notifyDone: 'true', autoSort: 'false', whenDone: 'nothing', gentle: 'hours', gentleFrom: '08:00', gentleTo: '23:00', gentleDownKb: '2000', gentleUpKb: '200',
       activeDownloads: '5', vpnGuard: 'false', vpnName: '', defenderScan: 'false', watchDir: '', watchFolder: 'false', clipboard: 'false', phoneRemote: options.phone ? 'true' : 'false' },

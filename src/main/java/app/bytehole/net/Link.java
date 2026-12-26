@@ -2,12 +2,12 @@ package app.bytehole.net;
 
 import java.util.Map;
 
-/** The network connection that carries this PC's internet traffic. Zero or empty means unknown. */
+/** The network connection that carries this PC's internet traffic. Zero or empty means unknown. {@code gateway} is the router. */
 public record Link(Kind kind, String adapter, long mbps, int signalPercent, String radio, String band,
-                   boolean vpn, boolean hasEthernetPort) {
+                   boolean vpn, boolean hasEthernetPort, String gateway) {
     public enum Kind { ETHERNET, WIFI, MOBILE, UNKNOWN }
 
-    public static final Link UNKNOWN = new Link(Kind.UNKNOWN, "", 0, 0, "", "", false, false);
+    public static final Link UNKNOWN = new Link(Kind.UNKNOWN, "", 0, 0, "", "", false, false, "");
 
     /** Reads the name=value lines that netinfo.ps1 prints. */
     public static Link parse(Map<String, String> v) {
@@ -21,7 +21,7 @@ public record Link(Kind kind, String adapter, long mbps, int signalPercent, Stri
                 || description.matches("(?i).*(WireGuard|Wintun|TAP-|OpenVPN|NordLynx|VPN|Tunnel).*");
         return new Link(kind, description, number(v.get("speed")) / 1_000_000, (int) number(v.get("signal")),
                 v.getOrDefault("radio", ""), v.getOrDefault("band", "").replace(',', '.'),
-                tunnelled || Boolean.parseBoolean(v.get("tunnel")), Boolean.parseBoolean(v.get("port")));
+                tunnelled || Boolean.parseBoolean(v.get("tunnel")), Boolean.parseBoolean(v.get("port")), v.getOrDefault("gateway", "").replace("0.0.0.0", ""));
     }
 
     private static long number(String text) {

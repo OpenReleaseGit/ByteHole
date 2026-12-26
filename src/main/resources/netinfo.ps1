@@ -10,6 +10,7 @@ $a = $adapters | Where-Object ifIndex -eq $route.ifIndex | Select-Object -First 
 "media=$($a.PhysicalMediaType)"
 "type=$($a.InterfaceType)"
 "speed=$($a.ReceiveLinkSpeed)"
+"gateway=$($route.NextHop)"
 "port=$([bool](Get-NetAdapter -Physical | Where-Object PhysicalMediaType -eq '802.3'))"
 "tunnel=$([bool]($adapters | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -match 'WireGuard|Wintun|TAP-|OpenVPN|NordLynx|VPN|Tunnel' }))"
 if ($a.PhysicalMediaType -match '802\.11' -or $a.InterfaceType -eq 71) {
