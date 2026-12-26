@@ -8,7 +8,7 @@
 
 The torrent app for Windows that downloads as fast as your connection allows, and is actually fun to look at.
 
-## [Download ByteHole for Windows](https://github.com/zodyking/bytehole/raw/main/ByteHole.exe)
+<a href="https://github.com/zodyking/bytehole/raw/main/ByteHole.exe"><img src="docs/download.webp" width="450" alt="Download ByteHole for Windows"></a>
 
 Free · Windows 10 and 11 · One file, nothing to install
 
