@@ -8,7 +8,7 @@
 
 <a href="https://github.com/zodyking/bytehole/raw/main/ByteHole-Setup.exe"><img src="docs/download.webp" width="450" alt="Download ByteHole for Windows"></a>
 
-Free · Windows 10 and 11 · Installs in seconds, no administrator needed
+Free · Windows 10 and 11 · Installs in seconds
 
 </div>
 
@@ -17,7 +17,7 @@ Free · Windows 10 and 11 · Installs in seconds, no administrator needed
 <table>
 <tr>
 <td width="33%" valign="top"><h3>Fast</h3>Reaches more of the people sharing your file at once, and tells you in one sentence what's holding a download back.</td>
-<td width="33%" valign="top"><h3>Guarded</h3>Programs can't run from your download folder, finished files are locked, and fakes stand out before you download them.</td>
+<td width="33%" valign="top"><h3>Guarded</h3>Programs can't run from your download folder, only ByteHole can change what's in it, and fakes stand out before you download them.</td>
 <td width="33%" valign="top"><h3>Clever</h3>Search, ask for help and fix problems from one bar. The assistant even tests its own fixes.</td>
 </tr>
 </table>
@@ -63,8 +63,7 @@ Open a section to see more.
 | On from the start | What it does |
 | --- | --- |
 | **Program block** | Windows refuses to run programs from the ByteHole folder, even while ByteHole is closed. |
-| **Folder protection** | While ByteHole runs, downloads can be copied out but not deleted, renamed or moved by accident. |
-| **Locked files** | While ByteHole runs, no other program can change a finished download. |
+| **Locked folder** | Only ByteHole can add, change or delete files in its folder, even while it's closed. You can still open and copy everything. |
 | **Fake warning** | If a program is hiding in with a movie, you hear about it before you download it. |
 | **Internet mark** | Windows warns you before it opens an unknown program, as it does for browser downloads. |
 | **Defender alerts** | If Windows Defender removes a download, ByteHole tells you which one and what you can do. |
@@ -127,7 +126,7 @@ Windows shows this for new apps it hasn't seen much yet. If you downloaded ByteH
 <details>
 <summary><b>How do I install it?</b></summary>
 <br>
-Download <code>ByteHole-Setup.exe</code>, open it and press <b>Install</b>. You can choose which drive and folder it goes in. When it's done, ByteHole is in your Start menu.
+Download <code>ByteHole-Setup.exe</code>, open it and press <b>Install</b>. Windows asks for your permission once. You can choose which drive and folder it goes in. When it's done, ByteHole is in your Start menu.
 </details>
 
 <details>
@@ -151,7 +150,7 @@ Closing the window keeps ByteHole downloading in the background. To quit, click 
 <details>
 <summary><b>How do I remove it?</b></summary>
 <br>
-Open Windows <b>Settings</b>, then <b>Apps</b>, <b>Installed apps</b>, and uninstall ByteHole. Before it deletes anything, it takes back everything it changed in Windows: Overdrive, the block on programs in your ByteHole folder, and any other protection you switched on. If you used Overdrive or the extra protection, Windows asks for your permission. You can also have it forget your download list and settings. Files you have downloaded always stay.
+Open Windows <b>Settings</b>, then <b>Apps</b>, <b>Installed apps</b>, and uninstall ByteHole. Before it deletes anything, it takes back everything it changed in Windows: Overdrive, the block on programs in your ByteHole folder, and any other protection you switched on. Windows asks for your permission first. You can also have it forget your download list and settings. Files you have downloaded always stay.
 </details>
 
 <details>
