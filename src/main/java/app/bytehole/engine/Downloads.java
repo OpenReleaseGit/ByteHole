@@ -56,5 +56,14 @@ public interface Downloads {
 
     void setFileWanted(String id, int index, boolean wanted);
 
+    /** Copies a download to the folder new ones go to, checks it there, and carries on from there. */
+    void relocate(String id);
+
+    /** Deletes what a finished {@link #relocate} left in the old folder. */
+    void deleteOldCopy(String id);
+
+    /** Stops protecting these files against deletion, because the antivirus wants them gone. */
+    void letGo(Set<Path> files);
+
     void remove(String id, boolean deleteFiles);
 }

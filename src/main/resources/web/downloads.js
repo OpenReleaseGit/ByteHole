@@ -35,9 +35,19 @@ function when(t, waiting) {
   }
 }
 
+/** What a download needs from you: the button, what it explains, and the command it sends. Without a command it opens the details. */
+function needed(t, settings, threats) {
+  if (threats.some((a) => a.torrent === t.id)) return ['Review alert', 'Defender stepped in on one of its files.', null];
+  if (t.outside) return ['Move', `Saved in ${t.saveDir}. Moves it to ${settings.downloadDir} without downloading anything again.`, 'relocate'];
+  if (t.oldCopy) return ['Delete old copy', `It was moved here. The old files are still in ${t.oldCopy}.`, null];
+  if (t.phase === 'review') return ['Choose files', 'It starts once you choose what to download.', null];
+  if (t.phase === 'failed') return ['Try again', t.error || 'It was stopped by an error.', 'resume'];
+  return null;
+}
+
 export function createDownloads({ send, pick }) {
   const rows = $('list-rows');
-  let dragged = null, torrents = [];
+  let dragged = null, torrents = [], settings = {}, threats = [];
 
   /** One download. Dragging it changes its place in the queue. */
   function row(t) {
@@ -47,11 +57,17 @@ export function createDownloads({ send, pick }) {
     el.style.setProperty('--color', color);
     el.style.setProperty('--light', light);
     el.innerHTML = '<div class="name"><i class="planet"></i><b></b></div><div class="done"><strong></strong><div class="bar"><i></i></div></div>'
-      + '<div class="when"><span></span><small></small></div><span></span><span></span><span class="extra"></span><span class="extra"></span>';
+      + '<div class="when"><span></span><small></small></div><span></span><span></span><span class="extra"></span><span class="extra"></span><div class="act"></div>';
     el.append(action('', (e) => {
       e.stopPropagation();
       send(isStopped(torrents.find((x) => x.id === t.id)) ? 'resume' : 'pause', { id: t.id });
     }, 'quick'));
+    el.querySelector('.act').append(action('', (e) => {
+      e.stopPropagation();
+      const need = needed(torrents.find((x) => x.id === t.id), settings, threats);
+      if (need?.[2]) send(need[2], { id: t.id });
+      else pick(t.id);
+    }));
     el.addEventListener('click', () => pick(t.id));
     el.addEventListener('dragstart', (e) => { dragged = el; el.classList.add('dragged'); e.dataTransfer.effectAllowed = 'move'; });
     el.addEventListener('dragover', (e) => {
@@ -78,7 +94,7 @@ export function createDownloads({ send, pick }) {
   return {
     dragging: () => !!dragged,
     render(state, selectedId) {
-      torrents = state.torrents;
+      ({ torrents, settings, threats } = state);
       if (dragged || $('list').hidden) return;
       const key = torrents.map((t) => t.id).join(), left = allDoneIn(state), totals = $('totals').querySelectorAll('dd');
       text(totals[0], rateText(state.session.true > 0 ? state.session.true : state.session.live));
@@ -89,6 +105,7 @@ export function createDownloads({ send, pick }) {
         rows.dataset.key = key;
         rows.replaceChildren(...torrents.map(row));
       }
+      $('list').classList.toggle('acting', torrents.some((t) => needed(t, settings, threats)));
       let waiting = 0;
       torrents.forEach((t, i) => {
         const el = rows.children[i], stopped = isStopped(t), quick = el.querySelector('.quick');
@@ -96,6 +113,12 @@ export function createDownloads({ send, pick }) {
         el.dataset.phase = t.phase;
         text(el.querySelector('b'), t.name);
         el.title = t.name;
+        const need = needed(t, settings, threats), button = el.querySelector('.act button');
+        button.hidden = !need;
+        if (need) {
+          text(button, need[0]);
+          button.title = need[1];
+        }
         text(el.querySelector('strong'), t.phase === 'metadata' || t.phase === 'review' ? '' : percentText(t));
         const [answer, detail] = when(t, t.phase === 'queued' ? ++waiting : 0), figures = el.querySelectorAll(':scope > span');
         text(el.querySelector('.when span'), answer);

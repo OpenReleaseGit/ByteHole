@@ -67,13 +67,16 @@
     <dl id="totals"><div><dt>Down</dt><dd></dd></div><div><dt>Up</dt><dd></dd></div><div><dt>All done</dt><dd></dd></div><div><dt>Downloads</dt><dd></dd></div></dl>
     <button id="pause-all" class="ghost"></button>
   </header>
-  <div class="columns"><span>Name</span><span>Progress</span><span>Finishes</span><span>Download</span><span>Upload</span><span class="extra">Size</span><span class="extra">Uploaded</span><span></span></div>
+  <div class="columns"><span>Name</span><span>Progress</span><span>Finishes</span><span>Download</span><span>Upload</span><span class="extra">Size</span><span class="extra">Uploaded</span><span class="act">Actions</span><span></span></div>
   <div id="list-rows"></div>
 </main>
 
 <aside id="detail" class="glass drawer right" hidden>
   <header><span id="d-phase" class="badge"></span><button class="x" data-close>×</button></header>
   <h2 id="d-name"></h2>
+  <div id="d-alert" class="warning confirm" hidden><p></p>
+    <p>Leave it if you do not know the file. If you are sure it is safe, restore it in Windows Security, then check the files again. Checking without restoring downloads it again.</p>
+    <span class="pair"><button data-op="defender">Open Windows Security</button><button data-op="recheck">Check files again</button><button data-op="alert-dismiss">Dismiss</button></span></div>
   <div class="bar"><i id="d-bar"></i></div>
   <p class="row"><b id="d-percent"></b><span id="d-size" class="faint"></span></p>
   <dl id="d-stats"></dl>
@@ -85,6 +88,7 @@
     <button data-op="toggle" id="d-toggle"></button>
     <button data-op="open">Open folder</button>
     <button data-op="first" id="d-first">Go first</button>
+    <button data-op="relocate" id="d-relocate">Move to ByteHole folder</button>
     <button data-op="hunt">Find peers</button>
     <button data-op="recheck">Recheck</button>
     <button data-op="remove" class="danger">Remove</button>
@@ -95,6 +99,8 @@
     <button data-op="remove-all" class="danger">Delete the files too</button>
     <button data-op="remove-cancel" class="ghost">Cancel</button>
   </div>
+  <div id="d-old" hidden><p class="faint"></p><button data-op="delete-old" class="ghost">Delete old copy</button></div>
+  <p id="d-where" class="faint"></p>
   <h3 id="d-files-title">Files</h3>
   <div id="d-files"></div>
 </aside>
@@ -112,11 +118,11 @@
 
 <section id="settings" class="veil" hidden>
   <div class="glass sheet">
-    <header>
-      <div class="tabs"><button data-tab="easy" class="on">Easy</button><button data-tab="advanced">Advanced</button></div>
-      <button class="x" data-close>×</button>
-    </header>
-    <div id="settings-body"></div>
+    <nav id="settings-tabs"></nav>
+    <div>
+      <header><h2 id="settings-title"></h2><button class="x" data-close>×</button></header>
+      <div id="settings-body"></div>
+    </div>
   </div>
 </section>
 
@@ -124,6 +130,17 @@
   <div class="glass sheet wizard">
     <div id="wizard-step"></div>
     <footer><div id="wizard-dots"></div><button id="wizard-back" class="ghost">Back</button><button id="wizard-next" class="primary">Next</button></footer>
+  </div>
+</section>
+
+<section id="picker" class="veil" hidden>
+  <div class="glass sheet">
+    <header><h2 id="p-title"></h2><button class="x" data-close>×</button></header>
+    <div id="p-bar"><button id="p-up" class="ghost" title="One folder up">↑</button><input id="p-path" aria-label="Folder" spellcheck="false" autocomplete="off"></div>
+    <div id="p-body"><nav id="p-places"></nav><div id="p-folders"></div></div>
+    <button id="p-new" class="ghost">New folder</button>
+    <form id="p-new-row" hidden><input id="p-name" placeholder="Name of the new folder" aria-label="Name of the new folder" autocomplete="off"><button class="ghost">Create</button></form>
+    <footer><span id="p-result"></span><button id="p-cancel" class="ghost">Cancel</button><button id="p-use" class="primary">Use this folder</button></footer>
   </div>
 </section>
 

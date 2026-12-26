@@ -20,7 +20,7 @@ Free · Windows 10 and 11 · One file, nothing to install
 
 Every download is a planet circling a black hole. As it runs it spirals inward, and the faster it goes the more of it streams into the hole. The number in the middle is your speed.
 
-- **Search from the app.** Type what you want in the bar at the top. The Internet Archive's free library is built in, and you can connect your own Prowlarr, Jackett or Torznab search.
+- **Search from the app.** Type what you want in the bar at the top. It looks through free films, music, books, Linux systems, open-source apps and research data all at once and puts the best match first. You can also connect your own Prowlarr, Jackett or Torznab search.
 - **Or bring your own.** Drop a torrent file on the window, or copy a magnet link and press **Ctrl+V**.
 - **Pick your files first.** See what's inside before anything downloads, and take only what you want.
 - **Watch while it downloads.** Start the video before the rest has arrived.
@@ -42,6 +42,7 @@ Every download is a planet circling a black hole. As it runs it spirals inward, 
 - **VPN guard.** Turn it on and everything pauses the moment your VPN drops.
 - **Checks for space** before a download fills your drive.
 - **Virus scan.** ByteHole can have Windows Defender scan each finished download. It's off until you switch it on.
+- **Safer downloads.** Programs can't run from the ByteHole folder, finished files are locked while ByteHole runs, and you hear about it when Defender removes one.
 
 ## It does the chores
 
@@ -83,7 +84,7 @@ Closing the window keeps ByteHole downloading in the background. To quit, click 
 <details>
 <summary><b>How do I remove it?</b></summary>
 <br>
-In Settings, turn off <b>Overdrive</b> and <b>Start with Windows</b>, then quit ByteHole. Delete <code>ByteHole.exe</code>, the <code>ByteHoleData</code> folder next to it, and the <code>ByteHole</code> folder in <code>%LOCALAPPDATA%</code>.
+In Settings, turn off <b>Overdrive</b>, <b>Start with Windows</b> and, under Security, <b>Block programs in the ByteHole folder</b> and anything else you switched on there. Then quit ByteHole. Delete <code>ByteHole.exe</code>, the <code>ByteHoleData</code> folder next to it, and the <code>ByteHole</code> folder in <code>%LOCALAPPDATA%</code>.
 </details>
 
 <details>
