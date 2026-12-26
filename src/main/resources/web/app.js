@@ -5,7 +5,7 @@ import { demoState } from './demo.js';
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const demo = params.has('demo') ? Object.fromEntries(params) : null;
-const scene = createScene($('space'), $('labels'));
+const scene = createScene($('space'));
 window.bytehole = { scene };
 
 let state = null, selectedId = null, settingsTab = 'easy', lastArrivals = 0, wizardStep = -1, started = performance.now();
@@ -92,7 +92,6 @@ function toast(message) {
 function render() {
   const s = state.session, torrents = state.torrents;
   scene.update(state, labelFor);
-  scene.setQuality(state.settings.quality);
   state.notices.forEach(toast);
   if (state.arrivals !== lastArrivals) { lastArrivals = state.arrivals; scene.wave(); }
   if (selectedId && !torrents.some((t) => t.id === selectedId)) select(null);
@@ -101,11 +100,8 @@ function render() {
   document.body.classList.toggle('empty', torrents.length === 0);
   const shown = downloading && s.true > 0 ? s.true : s.live;
   const [value, unit] = rate(shown);
-  text($('speed-value'), value);
-  text($('speed-unit'), unit);
-  text($('speed-caption'), !downloading ? (torrents.length ? 'IDLE' : '') : s.true > 0 ? 'TRUE SPEED' : 'LIVE SPEED');
+  scene.setReadout(value, unit, !downloading ? (torrents.length ? 'IDLE' : 'READY') : s.true > 0 ? 'TRUE SPEED' : 'LIVE SPEED');
   $('speed-detail').innerHTML = `live <b>${rateText(s.live)}</b>  ·  up <b>${rateText(s.up)}</b>  ·  <b>${s.connected}</b> peers  ·  <b>${s.dht}</b> DHT nodes`;
-  spark(s.history);
 
   const link = state.link;
   $('link').dataset.level = link.level;
@@ -141,21 +137,14 @@ function render() {
   if (wizardStep < 0 && state.settings.setupDone !== 'true') openWizard();
 }
 
-function spark(history) {
-  const canvas = $('spark'), g = canvas.getContext('2d'), w = canvas.width, h = canvas.height;
-  const samples = history.slice(-90), top = Math.max(1, ...samples);
-  g.clearRect(0, 0, w, h);
-  if (samples.length < 2) return;
-  g.beginPath();
-  samples.forEach((v, i) => g[i ? 'lineTo' : 'moveTo'](i / (samples.length - 1) * w, h - 3 - v / top * (h - 8)));
-  const stroke = g.createLinearGradient(0, 0, w, 0);
-  stroke.addColorStop(0, 'rgba(166,120,255,0)');
-  stroke.addColorStop(1, '#ffb4ec');
-  g.strokeStyle = stroke;
-  g.lineWidth = 2.5;
-  g.lineJoin = 'round';
-  g.stroke();
+/** Keeps the hole centred in the space the side panels leave free. */
+function layout() {
+  const wide = innerWidth >= 1000, left = wide && !$('list').hidden ? 362 : 0, right = wide && !$('detail').hidden ? 362 : 0;
+  scene.setInsets(left, right);
+  $('readout').style.left = left + 'px';
+  $('readout').style.right = right + 'px';
 }
+addEventListener('resize', layout);
 
 function renderList() {
   const rows = $('list-rows'), key = state.torrents.map((t) => t.id).join();
@@ -185,6 +174,7 @@ function select(id) {
   selectedId = id;
   scene.select(id);
   $('detail').hidden = !id;
+  layout();
   $('d-confirm').hidden = true;
   $('d-actions').hidden = false;
   $('d-files').dataset.key = '';
@@ -260,7 +250,6 @@ const EASY = [
   ['startup'],
   ['default'],
   ['overdrive'],
-  ['quality', 'Graphics', '', { auto: 'Automatic', high: 'Full detail', low: 'Light' }],
   ['wizard'],
 ];
 const ADVANCED = [
@@ -467,7 +456,7 @@ addEventListener('drop', (e) => {
 const ACTIONS = {
   add: () => $('file').click(),
   magnet: openMagnet,
-  list: () => { $('list').hidden = !$('list').hidden; },
+  list: () => { $('list').hidden = !$('list').hidden; layout(); },
   overdrive: () => send('overdrive'),
   settings: openSettings,
 };
@@ -477,7 +466,7 @@ $('dock').addEventListener('pointerover', (e) => {
   if (!button) return;
   const box = button.getBoundingClientRect(), tip = $('tip');
   tip.textContent = button.dataset.tip;
-  tip.style.left = box.left + box.width / 2 + 'px';
+  tip.style.left = Math.min(innerWidth - tip.offsetWidth / 2 - 8, Math.max(tip.offsetWidth / 2 + 8, box.left + box.width / 2)) + 'px';
   tip.style.top = box.top - 10 + 'px';
   tip.style.opacity = 1;
 });
@@ -491,20 +480,21 @@ document.addEventListener('click', (e) => {
     const panel = close.closest('aside, section');
     if (panel.id === 'detail') select(null);
     else panel.hidden = true;
+    layout();
   }
   if (e.target.classList.contains('veil') && e.target.id === 'settings') e.target.hidden = true;
   if (!e.target.closest('#magnet, [data-act=magnet]')) $('magnet').hidden = true;
   if (!e.target.closest('#link-card, #link')) $('link-card').hidden = true;
 });
 addEventListener('keydown', (e) => {
-  const typing = e.target.matches?.('input, select');
+  const typing = e.target.matches?.('input, select') && e.target.offsetParent !== null;   // a field in a closed panel does not count
   const current = state && state.torrents.find((t) => t.id === selectedId);
   if (e.key === 'Escape') {
     if (!$('magnet').hidden) $('magnet').hidden = true;
     else if (!$('settings').hidden) $('settings').hidden = true;
     else if (!$('link-card').hidden) $('link-card').hidden = true;
     else if (selectedId) select(null);
-    else $('list').hidden = true;
+    else { $('list').hidden = true; layout(); }
   } else if (e.ctrlKey && e.key.toLowerCase() === 'o') { e.preventDefault(); ACTIONS.add(); }
   else if (typing || !$('wizard').hidden) return;
   else if (e.key === ' ' && current) { e.preventDefault(); send(current.phase === 'paused' || current.phase === 'done' ? 'resume' : 'pause', { id: current.id }); }
