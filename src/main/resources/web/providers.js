@@ -6,6 +6,7 @@ const SERVERS = { prowlarr: ['Prowlarr', 'http://localhost:9696'], jackett: ['Ja
 
 export function createProviders({ send, demo }) {
   const open = new Set(), busy = new Set();
+  let address = '', making = false; // the site being added, kept while the list is drawn again
 
   const read = async () => (demo ? demoProviders() : (await fetch('/api/providers')).json());
 
@@ -16,6 +17,7 @@ export function createProviders({ send, demo }) {
     const again = () => container.isConnected && draw(container);
     container.className = 'providers';
     container.replaceChildren(
+      maker(again),
       ...state.providers.map((p) => site(p, again)),
       extras(state, again),
       make('h3', '', 'Search servers you run'), ...servers(state.servers, again));
@@ -90,6 +92,28 @@ export function createProviders({ send, demo }) {
     return box;
   }
 
+  /** Adds a site from its address alone. */
+  function maker(again) {
+    const input = make('input'), add = make('button', 'primary', making ? 'Working it out…' : 'Add site');
+    input.placeholder = 'Address of a site, such as example.org';
+    input.setAttribute('aria-label', 'Address of the site to add');
+    input.spellcheck = false;
+    input.value = address;
+    input.disabled = add.disabled = making;
+    input.addEventListener('input', () => { address = input.value; });
+    const box = make('form', 'adder', '', input, add);
+    box.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!address.trim()) return;
+      making = true;
+      again();
+      if (await send('provider-make', {}, address.trim())) address = '';
+      making = false;
+      again();
+    });
+    return make('div', 'maker', '', box, make('p', 'faint', making ? 'Trying real searches on the site. This can take a minute.' : 'ByteHole works out how to search it, and adds it only if a real search finds torrents.'));
+  }
+
   function extras(state, again) {
     const file = make('input');
     file.type = 'file';
@@ -100,7 +124,7 @@ export function createProviders({ send, demo }) {
       again();
     });
     const update = action('Check for new sites', async () => { update.disabled = true; await send('providers-update'); again(); }, 'ghost');
-    return make('div', 'row', '', make('p', 'faint', 'Sites update by themselves once a day. You can also add a site file in the Jackett (Cardigann) YAML layout.'),
+    return make('div', 'row', '', make('p', 'faint', 'The included sites update by themselves once a day. If you have a site file (Jackett or Cardigann YAML), you can add it too.'),
       make('span', 'pair', '', update, action('Add a site file', () => file.click(), 'ghost'), file));
   }
 

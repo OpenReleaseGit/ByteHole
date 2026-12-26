@@ -25,6 +25,7 @@ Open <code>ByteHole-Setup.exe</code>, press <b>Install</b>, and you're ready.
 Everything begins in one bar at the top of the window.
 
 - **Search many sites at once** for free films, music, books, Linux systems, open-source apps and research data. The best match comes first.
+- **Add a site by its address.** ByteHole works out how to search it, and keeps it only if a real search finds torrents.
 - **Add torrents your way.** Paste a magnet link, drop in a file, or follow a feed that downloads new releases for you.
 - **See what's inside first** and take only the files you want.
 - **Watch while it downloads.** Press play before the rest has arrived.

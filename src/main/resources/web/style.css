@@ -262,6 +262,7 @@ mark { background: none; color: var(--pink); }
 .feed { padding: 10px 12px; border-radius: 12px; background: var(--raised); }
 .feed small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .adder { display: flex; gap: 8px; }
+.maker { display: grid; gap: 6px; margin-bottom: 6px; }
 .adder select { width: 130px; }
 .adder button { height: 36px; }
 .ghost.on { background: var(--hover); }
