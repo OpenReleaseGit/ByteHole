@@ -20,7 +20,7 @@ Free · Windows 10 and 11 · One file, nothing to install
 
 Every download is a planet circling a black hole. As it runs it spirals inward, and the faster it goes the more of it streams into the hole. The number in the middle is your speed.
 
-- **Search from the app.** Type what you want in the bar at the top. The Internet Archive's free library is built in, and you can connect your own Prowlarr, Jackett or Torznab search.
+- **Search from the app.** Type what you want in the bar at the top. It looks through free films, music, books, Linux systems, open-source apps and research data all at once and puts the best match first. You can also connect your own Prowlarr, Jackett or Torznab search.
 - **Or bring your own.** Drop a torrent file on the window, or copy a magnet link and press **Ctrl+V**.
 - **Pick your files first.** See what's inside before anything downloads, and take only what you want.
 - **Watch while it downloads.** Start the video before the rest has arrived.
@@ -38,12 +38,12 @@ Every download is a planet circling a black hole. As it runs it spirals inward, 
 
 ## An assistant that knows your downloads
 
-- **It steps in when something breaks.** ByteHole watches for about twenty kinds of trouble, from a sudden drop in speed to a weak Wi-Fi signal or a full drive. When one shows up, the assistant finds the cause, fixes what it safely can and tells you in a sentence or two.
+- **It steps in when something breaks.** ByteHole watches for about twenty kinds of trouble, from a sudden drop in speed to a weak Wi-Fi signal or a full drive. When one shows up, the assistant finds the cause and fixes what it safely can, all in the background. You get one short alert, spoken if the voice is on.
 - **It tests its own fixes.** New connection settings only stay if your downloads really get faster. Otherwise the old ones come back.
-- **Just ask.** "I need this by 8 tonight." "Keep my games lag-free." "Is this one safe?" "Find me the newest Ubuntu."
+- **Just ask, in the same bar you search with.** "I need this by 8 tonight." "Keep my games lag-free." "Is this one safe?" "Find me the newest Ubuntu."
 - **You stay in charge.** It asks before it removes anything, starts a new download or changes Windows.
 - **Uses your ChatGPT plan.** Connect it in Settings with one click. There's no key to copy, and ByteHole charges nothing.
-- **It can talk.** Turn on a natural voice that runs on your PC. It's off until you want it.
+- **It can talk.** Pick from ten natural voices that run on your PC and answer in about a second. It's off until you want it.
 
 ## It looks out for you
 
@@ -129,7 +129,7 @@ Not yet. ByteHole is for Windows.
 
 Builds on Linux, macOS or WSL. The transfer test needs Linux on x64; elsewhere use `SKIP_TESTS=1 ./build.sh`. Copy `dist/ByteHole.exe` to the repo root to publish it, because the download links point there.
 
-To work on the interface without downloading anything, serve `src/main/resources/web` with any static server and open `index.html?demo`. Add `&wifi=1`, `&wizard=1`, `&empty=1`, `&signedout=1` or `&count=3` for other states.
+To work on the interface without downloading anything, serve `src/main/resources/web` with any static server and open `index.html?demo`. Add `&wifi=1`, `&wizard=1`, `&empty=1`, `&signedout=1`, `&asks=1` or `&count=3` for other states.
 
 ByteHole includes libtorrent, libtorrent4j, Apache Commons Compress, go-webview2, qrcode-generator, Eclipse Temurin and the Barlow and Michroma fonts. Their licenses are in `licenses/`.
 

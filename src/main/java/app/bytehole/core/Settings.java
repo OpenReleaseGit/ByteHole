@@ -12,7 +12,7 @@ public final class Settings {
 
     static {
         for (String on : new String[] {"seedAfter", "extraTrackers", "keepAwake", "guardUplink", "dht", "lsd", "portMapping", "closeToTray",
-                "reviewAdds", "notifyDone", "topDock", "aiWatch", "aiActs"}) flag(on, true);
+                "reviewAdds", "folderGuard", "notifyDone", "topDock", "aiWatch", "aiActs"}) flag(on, true);
         for (String off : new String[] {"sequential", "preallocate", "antivirusSkip", "setupDone",
                 "vpnGuard", "autoSort", "defenderScan", "watchFolder", "clipboard", "phoneRemote", "voice", "aiWelcomed"}) flag(off, false);
         range("maxConnections", 1500, 50, 5000);
@@ -35,7 +35,7 @@ public final class Settings {
         choice("dockShows", "cycle", "overall");
         choice("whenDone", "nothing", "sleep", "shutdown");
         choice("encryption", "allow", "require", "off");
-        choice("voiceName", "bella", "nicole", "sarah", "sky", "adam", "michael", "emma", "isabella", "george", "lewis");
+        choice("voiceName", "clara", "mia", "grace", "ruby", "lily", "leo", "marcus", "james", "noah", "henry");
         choice("utp", "auto", "on", "off");
     }
 

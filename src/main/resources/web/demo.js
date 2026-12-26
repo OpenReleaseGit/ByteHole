@@ -19,8 +19,8 @@ export function demoState(seconds, options = {}) {
       id: 'demo' + i, name, phase, phaseLabel: asking ? 'Choose files' : phase[0].toUpperCase() + phase.slice(1), progress: asking ? 0 : progress, done: size * progress, size,
       live, true: live * 0.96, average: live * 0.9, up: phase === 'seeding' ? 2.1e6 : live * 0.04,
       eta: live ? size * (1 - progress) / live : -1, etaLive: live ? size * (1 - progress) / live : -1, active: 600 + seconds, wasted: 3e5,
-      uploaded: size * progress * 0.18, shared: phase === 'seeding' ? 4200 : 0, finishedAt: phase === 'seeding' ? Date.now() - 42e5 : 0,
-      connected: 40 + i * 23, seeds: 12 + i * 9, offering: 9 + i * 4, swarmSeeds: 300 + i * 120, error: null, saveDir: 'C:\\Users\\you\\Downloads\\ByteHole',
+      uploaded: size * progress * 0.18, shared: phase === 'seeding' ? 4200 : 0, outside: !!options.moved && (i === 2 || i === 5), oldCopy: options.moved && i === 1 ? 'C:\\Users\\you\\Downloads\\ByteHole' : null, finishedAt: phase === 'seeding' ? Date.now() - 42e5 : 0,
+      connected: 40 + i * 23, seeds: 12 + i * 9, offering: 9 + i * 4, swarmSeeds: 300 + i * 120, error: null, saveDir: options.moved && i === 1 ? 'D:\\Downloads\\Torrents' : 'C:\\Users\\you\\Downloads\\ByteHole',
       verdict: phase === 'downloading' ? [
         { level: 'good', headline: 'At full pull', detail: 'Within 10% of the fastest this connection has gone this session.' },
         { level: 'limited', headline: 'The swarm is the bottleneck', detail: '13 of 63 peers will send to you, averaging 1.6 MB/s each. More seeds are the only thing that raises this.' },
@@ -42,28 +42,32 @@ export function demoState(seconds, options = {}) {
       history: Array.from({ length: 180 }, (_, i) => live * (0.55 + 0.4 * Math.sin((i + seconds) * 0.11) * Math.sin(i * 0.031) + 0.25 * i / 180)) },
     torrents, notices: [], alerts: [], portCheck: 'open', phone: 'http://192.168.1.20:41088/?k=0123456789abcdef0123456789abcdef',
     ending: { action: options.ending ? 'shutdown' : '', seconds: 42 }, link, testing: options.testing || '', line: { state: 'done', mbps: 940 }, wifi: options.wifi === '2' ? { state: 'good', text: 'Steady. Router answers in 3 ms, nothing lost.' } : { state: 'idle', text: '' }, overdrive: { on: !!options.overdrive, busy: false },
-    assistant: { connected: !options.signedout, waiting: false, email: 'you@example.com', problem: '', limit: false, thinking: options.thinking ? 'Testing your connection' : '', version: 1, last: 3, voice: 'ready', voiceProgress: 1,
+    assistant: { connected: !options.signedout, waiting: false, email: 'you@example.com', problem: '', limit: false, thinking: options.thinking ? 'Testing your connection' : '', version: 1, voice: 'ready', voiceProgress: 1,
+      asks: options.asks ? [{ id: 4, text: 'Your Debian download has had no seeds for an hour.', label: 'Get Debian 14.2 netinst amd64', why: '390 seeds, same size as yours', state: 'open' }] : [],
       models: [{ id: 'a', name: 'Standard' }, { id: 'b', name: 'Large' }] },
-    settings: { aiWatch: 'true', aiActs: 'true', aiModel: '', aiWelcomed: options.welcome ? 'false' : 'true', voice: 'false', voiceName: 'bella', view: options.list ? 'list' : 'orbit', topDock: 'true', dockShows: options.shows ?? 'cycle', downloadDir: 'C:\\Users\\you\\Downloads\\ByteHole', seedAfter: 'true', extraTrackers: 'true', keepAwake: 'true', guardUplink: 'true', dht: 'true', lsd: 'true', portMapping: 'true', closeToTray: 'true', sequential: 'false', preallocate: 'false', antivirusSkip: 'false', setupDone: options.wizard ? 'false' : 'true', maxConnections: '1500', downLimitKb: '0', upLimitKb: '0', seedRatioPercent: '0', listenPort: '41872', encryption: 'allow', utp: 'auto',
+    settings: { folderGuard: 'true', chosenDir: 'D:\\Downloads', aiWatch: 'true', aiActs: 'true', aiModel: '', aiWelcomed: options.welcome ? 'false' : 'true', voice: 'false', voiceName: 'clara', view: options.list ? 'list' : 'orbit', topDock: 'true', dockShows: options.shows ?? 'cycle', downloadDir: options.moved ? 'D:\\Downloads\\Torrents' : 'C:\\Users\\you\\Downloads\\ByteHole', seedAfter: 'true', extraTrackers: 'true', keepAwake: 'true', guardUplink: 'true', dht: 'true', lsd: 'true', portMapping: 'true', closeToTray: 'true', sequential: 'false', preallocate: 'false', antivirusSkip: 'false', setupDone: options.wizard ? 'false' : 'true', maxConnections: '1500', downLimitKb: '0', upLimitKb: '0', seedRatioPercent: '0', listenPort: '41872', encryption: 'allow', utp: 'auto',
       reviewAdds: 'true', notifyDone: 'true', autoSort: 'false', whenDone: 'nothing', gentle: 'hours', gentleFrom: '08:00', gentleTo: '23:00', gentleDownKb: '2000', gentleUpKb: '200',
       activeDownloads: '5', vpnGuard: 'false', vpnName: '', defenderScan: 'false', watchDir: '', watchFolder: 'false', clipboard: 'false', phoneRemote: options.phone ? 'true' : 'false' },
   };
 }
 
 export function demoTalk(state) {
-  const at = Date.now(), quiet = state.assistant.connected ? [] : [{ id: 1, at, from: 'app', text: 'OpenStreetMap Planet 2026-12-21 fell from 15.2 MB/s to 1.9 MB/s.', torrent: 'demo4', did: [], cards: [] }];
-  return { notes: !state.assistant.connected ? quiet : [
-    { id: 1, at: at - 9e5, from: 'ai', text: 'OpenStreetMap Planet slowed down because only 2 of its 61 people were sending. I asked for more, and it is back at 15 MB/s.', torrent: 'demo4', did: ['Asked for more peers for OpenStreetMap Planet 2026-12-21'], cards: [] },
-    { id: 2, at: at - 6e4, from: 'you', text: 'I need Ubuntu before 8 tonight', torrent: null, did: [], cards: [] },
-    { id: 3, at, from: 'ai', text: 'Easily. Ubuntu is first in line now and will be done in about 2 minutes. Debian has been stuck without seeds, so here is a healthier copy.', torrent: null, did: ['Moved Ubuntu 26.10 Desktop amd64.iso to the front'],
+  return { notes: !state.assistant.connected ? [] : [
+    { id: 2, from: 'you', text: 'I need Ubuntu before 8 tonight', torrent: null, did: [], cards: [] },
+    { id: 3, from: 'ai', text: 'Easily. Ubuntu is first in line now and will be done in about 2 minutes. Debian has been stuck without seeds, so here is a healthier copy.', torrent: null, did: ['Moved Ubuntu 26.10 Desktop amd64.iso to the front'],
       cards: [{ id: 9, label: 'Get Debian 14.2 netinst amd64', why: '390 seeds, same size as yours', state: 'open' }] }] };
 }
 
 export function demoSearch() {
-  const result = (title, bytes, seeds, source = 'Internet Archive') => ({ title, size: bytes, seeds, peers: 3, source });
-  return { id: 1, query: 'open movies', running: false, problems: [], sources: [{ name: 'Prowlarr', url: 'http://localhost:9696' }], results: [
-    result('Blender Open Movies Collection 4K', 48e9, 214, 'Prowlarr'), result('Sintel 2010 1080p', 1.2e9, 96, 'Prowlarr'), result('Tears of Steel 2160p', 6.7e9, 3, 'Prowlarr'),
-    result('Night of the Living Dead (1968)', 4.1e9, -1), result('Big Buck Bunny', 9.2e8, -1), result('Elephants Dream', 8.5e8, -1), result('Charge (2022) making-of', 2.2e9, 0, 'Prowlarr')] };
+  const result = (title, type, year, bytes, seeds, popularity, source, license = '') => ({ title, type, year, size: bytes, seeds, peers: 3, popularity, source, license });
+  const archive = 'Internet Archive', foss = 'FOSS Torrents';
+  const results = [
+    result('Blender Open Movies Collection 4K', 'VIDEO', 0, 48e9, 214, -1, 'Prowlarr'), result('Blender 5.1.0 - Windows (x86_64)', 'SOFTWARE', 2026, -1, -1, -1, foss),
+    result('Sintel', 'VIDEO', 2010, -1, -1, -1, 'Blender open films', 'Creative Commons'), result('Big Buck Bunny', 'VIDEO', 2008, 9.2e8, -1, 1482000, archive, 'Creative Commons'),
+    result('Tears of Steel 2160p', 'VIDEO', 0, 6.7e9, 3, -1, 'Prowlarr'), result('Learning Blender: a complete illustrated guide to modelling, lighting, animation and rendering for beginners', 'BOOK', 2019, 8.5e7, -1, 21400, archive, 'Creative Commons'),
+    result('Blender Institute soundtrack', 'AUDIO', 2012, 3.1e8, -1, 8300, archive), result('Blender render benchmark results', 'DATA', 0, 2.2e9, -1, -1, 'Academic Torrents'), result('Charge (2022) making-of', 'OTHER', 0, 2.2e9, 0, -1, 'Prowlarr')];
+  return { id: 1, query: 'blender', running: false, problems: [], waiting: [], results: results.map((r, n) => ({ ...r, n })), sources: [{ name: 'Prowlarr', url: 'http://localhost:9696' }],
+    builtIn: [['ARCHIVE', archive], ['FOSS', foss], ['ACADEMIC', 'Academic Torrents'], ['FILMS', 'Blender open films']].map(([kind, name]) => ({ kind, name, on: true })) };
 }
 
 export function demoFeeds() {

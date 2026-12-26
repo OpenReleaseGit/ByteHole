@@ -63,6 +63,7 @@ class AssistantTest {
     private volatile String scope = "openid email chatgpt.tokens.use.direct", wrongNonce;
 
     private final List<String> calls = new CopyOnWriteArrayList<>();
+    private final List<String> shown = new CopyOnWriteArrayList<>();
     private volatile SessionView view = SessionView.EMPTY;
     private volatile List<TorrentView.FileView> files = List.of();
     private Config config;
@@ -103,7 +104,7 @@ class AssistantTest {
         config = new Config(temp.resolve("settings"));
         SignIn signIn = new SignIn(temp, new SignIn.Addresses(base, base + "/authorize", base + "/token", base + "/v1"), this::browser);
         assistant = new Assistant(Home.at(temp), new Toolbox.App(downloads, config, new Search(config), new Checks(downloads, config, () -> Link.UNKNOWN, m -> { }),
-                () -> Link.UNKNOWN, () -> false, () -> calls.add("overdrive"), (link, name) -> calls.add("bring " + name)), signIn);
+                () -> Link.UNKNOWN, () -> false, () -> calls.add("overdrive"), (link, name) -> calls.add("bring " + name)), signIn, shown::add);
     }
 
     @AfterEach
@@ -186,10 +187,10 @@ class AssistantTest {
 
     private void connect() throws InterruptedException {
         assistant.connect();
-        await("signed in: " + assistant.signIn().problem(), () -> assistant.talk().contains("You're connected"));
+        await("signed in: " + assistant.signIn().problem(), () -> assistant.talk(true).contains("You're connected"));
     }
 
-    private List<Map<String, Object>> notes() { return Json.objects(((Map<?, ?>) Json.parse(assistant.talk())).get("notes")); }
+    private List<Map<String, Object>> notes() { return Json.objects(((Map<?, ?>) Json.parse(assistant.talk(true))).get("notes")); }
 
     private Map<String, Object> last() { return notes().getLast(); }
 
@@ -241,10 +242,12 @@ class AssistantTest {
         connect();
         view = FaultWatchTest.session(false, FaultWatchTest.torrent("abc", Phase.DOWNLOADING, 0, 5, 0));
         replies.add(call("find_peers", Map.of("id", "abc")));
-        replies.add(message("Ubuntu ran out of people to download from, so I asked for more."));
+        replies.add(message("Ubuntu ran out of people to download from, , , so I asked for more."));
         assistant.report(Fault.Kind.STALLED, "abc", "Ubuntu has stopped moving.");
         await("answered", () -> last().get("text").toString().startsWith("Ubuntu ran out"));
         assertTrue(calls.contains("hunt[abc]"));
+        assertFalse(assistant.talk().contains("Ubuntu"), "a fault stays out of the chat");
+        await("on screen, because the voice is off", () -> shown.contains("Ubuntu ran out of people to download from, so I asked for more."));
         assertEquals(List.of("Asked for more peers for Ubuntu"), last().get("did"));
         Map<?, ?> request = requests.getFirst();
         assertEquals("gpt-test", request.get("model"));
@@ -315,12 +318,31 @@ class AssistantTest {
     }
 
     @Test
-    void faultsAreShownWithoutASignIn() throws Exception {
+    void faultsAreToldWithoutASignIn() throws Exception {
         assistant.report(Fault.Kind.STALLED, "abc", "Ubuntu has stopped moving.");
         await("shown", () -> !notes().isEmpty());
         assertEquals("Ubuntu has stopped moving.", last().get("text"));
         assertEquals("app", last().get("from"));
+        await("told", () -> shown.contains("Ubuntu has stopped moving."));
+        assertFalse(assistant.talk().contains("Ubuntu"));
         assertTrue(requests.isEmpty());
+    }
+
+    @Test
+    void aFaultLeavesOnlyItsDecisionOnScreen() throws Exception {
+        connect();
+        view = FaultWatchTest.session(false, FaultWatchTest.torrent("abc", Phase.DOWNLOADING, 0, 5, 0));
+        replies.add(call("suggest_action", Map.of("action", "remove", "why", "Nobody has it.", "id", "abc")));
+        replies.add(message("Nobody has this one any more. I put a button on screen."));
+        assistant.report(Fault.Kind.STALLED, "abc", "Ubuntu has stopped moving.");
+        await("card", () -> summary().contains("Nobody has it."));
+        assertFalse(assistant.talk().contains("Nobody"));
+        assertTrue(assistant.decide(((Double) Json.objects(last().get("cards")).getFirst().get("id")).intValue(), false));
+        assertFalse(summary().contains("Nobody has it."));
+        assertEquals(List.of(), calls);
+        // The next question knows about it.
+        assistant.ask("why?", null);
+        await("remembered", () -> Json.write(requests.getLast().get("input")).contains("Nobody has this one"));
     }
 
     @Test
@@ -365,6 +387,24 @@ class AssistantTest {
     @Test
     void speaksWithoutMarksAndNotForever() {
         assertEquals("It runs at 12 megabytes per second.", Voice.spoken("It runs at **12 MB/s**. https://example.com".replace(". https", ". https")));
-        assertTrue(Voice.spoken("This is one sentence of many. ".repeat(40)).length() <= 321);
+        assertTrue(Voice.spoken("This is one sentence of many. ".repeat(40)).length() <= 421);
+    }
+
+    @Test
+    void moreCommasAreALongerPause() {
+        assertEquals(List.of(new Voice.Phrase("Heads up,", 200), new Voice.Phrase("Ubuntu 26.10 slowed down.", 480), new Voice.Phrase("Two people were sending,", 700), new Voice.Phrase("so I asked for more.", 480)),
+                Voice.phrases("Heads up, Ubuntu 26.10 slowed down. Two people were sending, , , so I asked for more."));
+        assertEquals(List.of(new Voice.Phrase("Hi, this is ByteHole.", 480)), Voice.phrases("Hi, this is ByteHole."));
+        assertEquals(List.of(new Voice.Phrase("Ready?", 480), new Voice.Phrase("It is 1,200 megabytes.", 0)), Voice.phrases("Ready? It is 1,200 megabytes"));
+        assertEquals("Two people, so I asked.", Assistant.onScreen("Two people,,, so I asked."));
+    }
+
+    @Test
+    void cutsTheVoicesOwnSilenceAndAddsThePause() {
+        byte[] sound = new byte[2000 * 2];
+        for (int i = 800; i < 1000; i++) sound[2 * i] = 0x20;
+        byte[] out = Voice.trimmed(sound, 1000, 500);
+        assertEquals((25 + 200 + 50 + 500) * 2, out.length);
+        assertEquals(0x20, out[25 * 2 + 1], "lowest byte first");
     }
 }

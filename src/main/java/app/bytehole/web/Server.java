@@ -71,7 +71,7 @@ public final class Server implements AutoCloseable {
         this.linkWatch = new LinkWatch(home.data());
         this.checks = new Checks(downloads, config, linkWatch::link, autopilot::say);
         this.assistant = new Assistant(home, Assistant.reach(downloads, config, search, checks, linkWatch::link, overdrive::isApplied,
-                () -> overdrive.run(true, Settings.on(config, "antivirusSkip"), autopilot::say), (link, name) -> autopilot.bring(link, name, true)));
+                () -> overdrive.run(true, Settings.on(config, "antivirusSkip"), autopilot::say), (link, name) -> autopilot.bring(link, name, true)), autopilot::say);
         byte[] random = new byte[24];
         new SecureRandom().nextBytes(random);
         key = HexFormat.of().formatHex(random);
@@ -126,6 +126,8 @@ public final class Server implements AutoCloseable {
                 send(exchange, 200, "application/json", searchState());
             } else if (path.equals("/api/assistant") && exchange.getRequestMethod().equals("GET")) {
                 send(exchange, 200, "application/json", assistant.talk());
+            } else if (path.equals("/api/folders") && exchange.getRequestMethod().equals("GET")) {
+                send(exchange, 200, "application/json", Folders.list(query.getOrDefault("path", "")));
             } else if (path.equals("/api/feeds") && exchange.getRequestMethod().equals("GET")) {
                 send(exchange, 200, "application/json", feedState());
             } else if (exchange.getRequestMethod().equals("POST") && "1".equals(exchange.getRequestHeaders().getFirst("X-ByteHole"))) {
@@ -216,6 +218,8 @@ public final class Server implements AutoCloseable {
             case "pause" -> downloads.pause(id);
             case "resume" -> downloads.resume(id);
             case "recheck" -> downloads.recheck(id);
+            case "relocate" -> downloads.relocate(id);
+            case "delete-old" -> downloads.deleteOldCopy(id);
             case "hunt" -> downloads.hunt(id);
             case "focus" -> downloads.focus(id);
             case "remove" -> downloads.remove(id, "1".equals(q.get("files")));
@@ -234,11 +238,12 @@ public final class Server implements AutoCloseable {
             case "grab" -> {
                 Search.Status s = search.status();
                 int index = Integer.parseInt(q.get("n"));
-                if (s.id() != Integer.parseInt(q.get("search")) || index < 0 || index >= s.results().size()) return false;
-                Search.Result picked = s.results().get(index);
+                if (s.id() != Integer.parseInt(q.get("search")) || index < 0 || index >= s.arrivals().size()) return false;
+                Search.Result picked = s.arrivals().get(index);
                 autopilot.bring(picked.link(), picked.title(), true);
             }
             case "source-add" -> tell(search.add(q.getOrDefault("kind", ""), q.getOrDefault("url", ""), new String(body, StandardCharsets.UTF_8)), "Search source added.");
+            case "source-turn" -> search.turn(Search.Kind.valueOf(q.get("kind")), "1".equals(q.get("on")));
             case "source-remove" -> search.remove(Integer.parseInt(q.get("n")));
             case "feed-add" -> tell(autopilot.feeds().add(q.getOrDefault("url", ""), q.getOrDefault("words", "")), "Feed added.");
             case "feed-remove" -> autopilot.feeds().remove(Integer.parseInt(q.get("n")));
@@ -263,8 +268,15 @@ public final class Server implements AutoCloseable {
                 if (q.get("key").equals("voice")) assistant.voice().settingChanged();
             }
             case "folder" -> {
-                if (q.containsKey("path")) setFolder(q.get("path"));
-                else Thread.ofVirtual().start(() -> browse("watch".equals(q.get("for"))));
+                if ("watch".equals(q.get("for"))) watchFolder(q.getOrDefault("path", ""));
+                else setFolder(q.getOrDefault("path", ""));
+            }
+            case "folder-new" -> {
+                String problem = Folders.create(q.getOrDefault("path", ""), q.getOrDefault("name", ""));
+                if (problem != null) {
+                    autopilot.say(problem);
+                    return false;
+                }
             }
             case "overdrive" -> overdrive.run(!overdrive.isApplied(), Settings.on(config, "antivirusSkip"), autopilot::say);
             case "linetest" -> checks.start(Checks.Kind.LINE);
@@ -279,41 +291,25 @@ public final class Server implements AutoCloseable {
         try {
             Path dir = Path.of(path);
             if (!dir.isAbsolute()) throw new IOException("not a full path");
-            Files.createDirectories(dir);
+            Path before = config.chosenDir();
             config.downloadDir(dir);
+            try {
+                Files.createDirectories(config.downloadDir());
+                Files.delete(Files.createTempFile(config.downloadDir(), "bytehole", ".tmp"));
+            } catch (IOException e) {
+                config.downloadDir(before);
+                throw e;
+            }
+            downloads.settingsChanged();
+            autopilot.say("Everything is saved in " + config.downloadDir() + " from now on.");
         } catch (IOException | RuntimeException e) {
             autopilot.say("That folder cannot be used: " + e.getMessage());
         }
     }
 
-    /** Shows the Windows folder picker. */
-    private void browse(boolean watched) {
-        if (!Windows.PRESENT) {
-            autopilot.say("The folder picker needs Windows.");
-            return;
-        }
-        String script = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms;"
-                + "$d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = $env:BYTEHOLE_TITLE;"
-                + "$d.SelectedPath = $env:BYTEHOLE_FOLDER; $top = New-Object System.Windows.Forms.Form -Property @{TopMost = $true};"
-                + "if ($d.ShowDialog($top) -eq 'OK') { $d.SelectedPath }";
-        try {
-            ProcessBuilder builder = new ProcessBuilder("powershell.exe", "-NoProfile", "-STA", "-Command", script).redirectErrorStream(true);
-            builder.environment().put("BYTEHOLE_FOLDER", watched ? Settings.get(config, "watchDir") : config.downloadDir().toString());
-            builder.environment().put("BYTEHOLE_TITLE", watched ? "Watch this folder for torrent files" : "Save downloads to");
-            Process process = builder.start();
-            process.getOutputStream().close();
-            String picked = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).strip();
-            process.waitFor(1, TimeUnit.SECONDS);
-            if (!picked.isEmpty() && Files.isDirectory(Path.of(picked))) {
-                if (!watched) config.downloadDir(Path.of(picked));
-                else if (Settings.set(config, "watchDir", picked)) Settings.set(config, "watchFolder", "true");
-            }
-        } catch (IOException | RuntimeException e) {
-            Log.error("Folder picker failed", e);
-            autopilot.say("The folder picker could not open.");
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
+    private void watchFolder(String path) {
+        if (Files.isDirectory(Path.of(path)) && Settings.set(config, "watchDir", path)) Settings.set(config, "watchFolder", "true");
+        else autopilot.say("That folder cannot be watched.");
     }
 
     private void open(String folder) {
@@ -377,7 +373,7 @@ public final class Server implements AutoCloseable {
         j.key("overdrive").object().put("on", overdrive.isApplied()).put("busy", overdrive.isBusy()).endObject();
 
         assistant.summary(j);
-        j.key("settings").object().put("downloadDir", config.downloadDir().toString());
+        j.key("settings").object().put("downloadDir", config.downloadDir().toString()).put("chosenDir", config.chosenDir().toString());
         for (String name : Settings.ALL.keySet()) {
             j.put(name, name.equals("listenPort") ? Integer.toString(config.listenPort()) : Settings.get(config, name));
         }
@@ -406,7 +402,7 @@ public final class Server implements AutoCloseable {
         j.endArray();
         TorrentView.Extra x = t.extra();
         j.put("watch", x.watch()).put("ready", x.ready()).put("plays", x.playable() != null).put("warning", x.warning()).put("speedStep", x.speedStep())
-                .put("uploaded", x.uploaded()).put("shared", x.sharedSeconds()).put("finishedAt", x.finishedAt());
+                .put("uploaded", x.uploaded()).put("shared", x.sharedSeconds()).put("finishedAt", x.finishedAt()).put("oldCopy", x.oldCopy()).put("outside", x.outside());
         j.key("speeds").array();
         for (float point : x.speeds()) j.value(Math.round(point));
         j.endArray().endObject();
@@ -417,9 +413,18 @@ public final class Server implements AutoCloseable {
         Json j = new Json().object().put("id", s.id()).put("query", s.query()).put("running", s.running());
         j.key("results").array();
         // Links stay here: some carry the key of the user's own search server.
-        for (Search.Result r : s.results()) j.object().put("title", r.title()).put("size", r.size()).put("seeds", r.seeds()).put("peers", r.peers()).put("source", r.source()).endObject();
+        Map<Search.Result, Integer> places = new HashMap<>();
+        for (int i = 0; i < s.arrivals().size(); i++) places.putIfAbsent(s.arrivals().get(i), i);
+        for (Search.Result r : s.results()) {
+            j.object().put("n", places.get(r)).put("title", r.title()).put("size", r.size()).put("seeds", r.seeds()).put("peers", r.peers()).put("source", r.source())
+                    .put("type", r.type().name()).put("year", r.year()).put("popularity", r.popularity()).put("license", r.license()).endObject();
+        }
         j.endArray().key("problems").array();
         s.problems().forEach(j::value);
+        j.endArray().key("waiting").array();
+        s.waiting().forEach(j::value);
+        j.endArray().key("builtIn").array();
+        for (Search.Source source : Search.BUILT_IN) j.object().put("kind", source.kind().name()).put("name", source.name()).put("on", search.on(source.kind())).endObject();
         j.endArray().key("sources").array();
         for (Search.Source source : search.sources()) j.object().put("name", source.name()).put("url", source.url()).endObject();
         return j.endArray().endObject().toString();

@@ -5,8 +5,9 @@ import { $, action, duration, make, rate, rateText, size, text, toggle } from '.
 import { createDiscover } from './discover.js';
 import { createReview } from './review.js';
 import { createDownloads, isStopped, percentText as percent, speedOf } from './downloads.js';
+import { createPicker } from './picker.js';
 import { createStrip } from './strip.js';
-import { createAssistant } from './assistant.js';
+import { createAssistant, isQuestion } from './assistant.js';
 import qrcode from './vendor/qrcode.js';
 
 const params = new URLSearchParams(location.search);
@@ -27,14 +28,16 @@ async function send(op, query = {}, body) {
   return !!reply?.ok;
 }
 
-const discover = createDiscover({ send, toast, demo });
+const discover = createDiscover({ send, toast, demo, drawAnswers: (body) => assistant.draw(body) });
 const review = createReview({ send, demo });
+const picker = createPicker({ send, demo });
+const chooseFolder = () => picker.open(state.settings.chosenDir, true, (path) => send('folder', { path }));
+const chooseWatched = () => picker.open(state.settings.watchDir || state.settings.chosenDir, false, (path) => send('folder', { path, for: 'watch' }));
 
 const downloads = createDownloads({ send, pick });
 const strip = createStrip({ send, shell, scene, fullView: () => (view === 'list' ? 'bare' : 'full'), set: (key, value) => set(key, value) });
-const assistant = createAssistant({ send, demo, select: (id) => select(id), set: (key, value) => set(key, value),
-  openSettings: () => { settingsTab = 'assistant'; openSettings(); },
-  moved: (opened) => { if (opened && selectedId) select(null); layout(); } });
+const assistant = createAssistant({ send, demo, select: (id) => { discover.close(); select(id); }, set: (key, value) => set(key, value),
+  show: () => discover.open('answers'), redraw: () => discover.redraw('answers') });
 Object.assign(window.bytehole, { dock: strip.dock, shape: strip.shape });
 
 /** Asks the Windows shell around the page to do something only it can. Resolves to null outside the app's window. */
@@ -185,7 +188,7 @@ $('banner-act').addEventListener('click', () => {
 
 /** Keeps the hole centred in the space the side panels leave free. */
 function layout() {
-  const wide = innerWidth >= 1000, left = 0, right = wide && !($('detail').hidden && $('assistant').hidden) ? 362 : 0;
+  const wide = innerWidth >= 1000, left = 0, right = wide && !$('detail').hidden ? 362 : 0;
   scene.setInsets(left, right);
   $('list').style.right = right ? right + 22 + 'px' : '';
   $('readout').style.left = left + 'px';
@@ -220,7 +223,6 @@ function select(id) {
   selectedId = id;
   scene.select(id);
   $('detail').hidden = !id;
-  if (id && assistant.isOpen()) assistant.close();
   layout();
   $('d-confirm').hidden = true;
   $('d-actions').hidden = false;
@@ -260,6 +262,10 @@ function renderDetail() {
   $('d-play').hidden = !t.plays;
   $('d-play').disabled = watching && !playable;
   text($('d-play'), playable ? 'Play' : watching ? `Ready to play soon (${Math.floor(Math.max(0, t.ready) * 100)}%)` : 'Watch while downloading');
+  text($('d-where'), 'Saved in ' + t.saveDir);
+  $('d-old').hidden = !t.oldCopy;
+  text($('d-old').firstChild, t.oldCopy ? `Moved and checked. The old copy in ${t.oldCopy} is no longer needed by ByteHole. Keep it if another torrent app still uses it.` : '');
+  $('d-relocate').hidden = !t.outside;
   $('d-first').hidden = state.torrents[0].id === t.id || t.progress >= 1;
   drawSpeeds(t);
   text($('d-toggle'), t.phase === 'paused' || t.phase === 'done' || t.phase === 'failed' ? 'Resume' : 'Pause');
@@ -345,6 +351,7 @@ $('detail').addEventListener('click', (e) => {
 const EASY = [
   ['#', 'Downloads'],
   ['folder'],
+  ['folderGuard', 'Protect the ByteHole folder', 'While ByteHole runs, its files can be copied but not deleted, renamed or moved. Remove downloads here instead.'],
   ['reviewAdds', 'Let me choose files first', 'Shows what is inside before anything downloads, and warns about fakes.'],
   ['autoSort', 'Sort finished downloads into folders', 'Videos, Music, Documents and so on, by what is inside.'],
   ['seedAfter', 'Keep sharing when a download finishes', 'Uploading is what makes other peers send to you faster.'],
@@ -421,11 +428,11 @@ function settingRow([key, title, hint, kind, when]) {
   if (key === 'folder') {
     row = field('Save downloads to', s.downloadDir);
     row.querySelector('p').className = 'path';
-    row.append(action('Change', () => send('folder')));
+    row.append(action('Change', chooseFolder));
   } else if (key === 'watchDir') {
     row = field('Watch a folder', s.watchDir || 'Torrent files saved there start by themselves.');
     if (s.watchDir) row.querySelector('p').className = 'path';
-    row.append(make('span', 'pair', '', action(s.watchDir ? 'Change' : 'Choose', () => send('folder', { for: 'watch' })),
+    row.append(make('span', 'pair', '', action(s.watchDir ? 'Change' : 'Choose', chooseWatched),
       ...(s.watchDir ? [toggle(s.watchFolder === 'true', (on, button) => { button.classList.toggle('on', on); set('watchFolder', on); })] : [])));
   } else if (key === 'phoneRemote') {
     row = field('Phone remote', 'Check progress and add torrents from your phone, on the same Wi-Fi.');
@@ -511,7 +518,7 @@ const wizard = { default: true, startup: true, tray: true, overdrive: false };
 const STEPS = [
   () => ['<div class="orb"></div>', '<h1>Welcome to ByteHole</h1>', '<p class="lead">Every download is a planet. The hole eats it at the fastest speed your line and the swarm allow. Four quick choices and you are in.</p>'],
   () => ['<h1>Where should downloads land?</h1>', '<p class="lead">Pick a drive with room to spare. An SSD keeps up with fast lines.</p>',
-    choice('Download folder', state.settings.downloadDir, action('Change', () => send('folder')), 'path')],
+    choice('Download folder', state.settings.downloadDir, action('Change', chooseFolder), 'path')],
   () => ['<h1>Make ByteHole your torrent app</h1>', '<p class="lead">Double-click a torrent file or click a magnet link anywhere, and it lands here.</p>',
     choice('Open torrents and magnet links with ByteHole', 'Windows may ask you to confirm.', wizardToggle('default'))],
   () => ['<h1>Always ready</h1>', '<p class="lead">ByteHole can keep working after you close its window.</p>',
@@ -573,14 +580,50 @@ function addMagnets(textValue) {
   if (links.length) send('magnet', {}, links.join('\n'));
   return links.length > 0;
 }
-$('omni').addEventListener('submit', (e) => {
+
+// One bar for everything. It guesses whether the words are a search or a question, says so on its button, and lists the other choice below.
+let omniChoice = 'search', omniPicked = false;
+const OMNI = {
+  search: { button: 'Search', label: (words) => `Search for \u201c${words}\u201d`, icon: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>', run: (words) => discover.search(words) },
+  ask: { button: 'Ask', label: (words) => `Ask \u201c${words}\u201d`, icon: '<path d="M12 4l1.7 4.8 4.8 1.7-4.8 1.7L12 17l-1.7-4.8-4.8-1.7 4.8-1.7z"/><path d="M18.5 16v4M16.5 18h4"/>',
+    run: (words) => { if (assistant.isConnected()) $('omni-input').value = ''; assistant.ask(words); } },
+};
+function drawOmni() {
+  const words = $('omni-input').value.trim(), picks = $('omni-picks'), magnet = /^magnet:/i.test(words);
+  if (!omniPicked) omniChoice = isQuestion(words) || discover.isOpen('answers') && assistant.isConnected() ? 'ask' : 'search';
+  text($('omni-go'), magnet ? 'Add' : OMNI[omniChoice].button);
+  picks.hidden = !words || magnet;
+  if (picks.hidden) return;
+  picks.replaceChildren(...[omniChoice, omniChoice === 'ask' ? 'search' : 'ask'].map((key, i) => {
+    const row = make('button', i ? '' : 'on');
+    row.type = 'button';
+    row.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${OMNI[key].icon}</svg>`;
+    row.append(make('span', '', OMNI[key].label(words)), make('kbd', 'faint', i ? '\u2193' : 'Enter'));
+    row.addEventListener('mousedown', (e) => e.preventDefault());
+    row.addEventListener('click', () => { omniChoice = key; omniPicked = true; runOmni(); });
+    return row;
+  }));
+}
+function runOmni() {
+  const words = $('omni-input').value.trim();
+  if (!words) return discover.open(discover.isOpen('answers') ? 'answers' : 'results');
+  if (addMagnets(words)) { $('omni-input').value = ''; $('omni-input').blur(); }
+  else OMNI[omniChoice].run(words);
+  omniPicked = false;
+  drawOmni();
+  $('omni-picks').hidden = true;
+}
+$('omni').addEventListener('submit', (e) => { e.preventDefault(); runOmni(); });
+$('omni-input').addEventListener('input', () => { omniPicked = false; drawOmni(); });
+$('omni-input').addEventListener('keydown', (e) => {
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' || $('omni-picks').hidden) return;
   e.preventDefault();
-  const value = $('omni-input').value.trim();
-  if (!value) return discover.open('results');
-  if (addMagnets(value)) { $('omni-input').value = ''; $('omni-input').blur(); }
-  else discover.search(value);
+  omniChoice = omniChoice === 'ask' ? 'search' : 'ask';
+  omniPicked = true;
+  drawOmni();
 });
-$('omni-input').addEventListener('focus', () => { if (discover.hasResults()) discover.open('results'); });
+$('omni-input').addEventListener('blur', () => { $('omni-picks').hidden = true; });
+$('omni-input').addEventListener('focus', () => { if (discover.hasResults() && !discover.isOpen('answers')) discover.open('results'); });
 $('file').addEventListener('change', (e) => { addFiles(e.target.files); e.target.value = ''; });
 document.addEventListener('paste', (e) => {
   if (e.target.matches?.('input')) return;
@@ -614,7 +657,7 @@ function openMenu(id, x, y) {
     t.progress < 1 && ['Go first', () => send('move', { id, place: 0 })],
     ['Open folder', () => send('open', { id })],
     t.progress < 1 && ['Find more peers', () => send('hunt', { id })],
-    ['Ask the assistant', () => assistant.ask('How is this download doing, and can it go faster?', id)],
+    ['Ask about this', () => assistant.ask('How is this download doing, and can it go faster?', id)],
     ['Details', () => select(id)],
   ];
   items.push(['Remove…', () => { select(id); $('d-confirm').hidden = false; $('d-actions').hidden = true; }, 'danger']);
@@ -627,7 +670,6 @@ function openMenu(id, x, y) {
 const ACTIONS = {
   add: () => $('file').click(),
   feeds: () => discover.toggle('feeds'),
-  assistant: () => (assistant.isOpen() ? assistant.close() : assistant.open()),
   mini: () => strip.become('mini'),
   minimise: () => strip.dock(),
   orbit: () => chooseView('orbit'),
@@ -654,13 +696,12 @@ document.addEventListener('click', (e) => {
     const panel = close.closest('aside, section');
     if (panel.id === 'review') review.later();
     if (panel.id === 'detail') select(null);
-    else if (panel.id === 'assistant') assistant.close();
     else panel.hidden = true;
     layout();
   }
   if (e.target.classList.contains('veil') && e.target.id === 'settings') e.target.hidden = true;
   $('menu').hidden = true;
-  if (!e.target.closest('#discover, #omni, [data-act=feeds]') && e.target.isConnected) discover.close();
+  if (!e.target.closest('#discover, #omni, #menu, [data-act=feeds]') && e.target.isConnected) discover.close();
   if (!e.target.closest('#link-card, #link')) $('link-card').hidden = true;
 });
 addEventListener('keydown', (e) => {
@@ -669,14 +710,14 @@ addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (strip.current() !== 'full') strip.become('full');
     else if (!$('menu').hidden) $('menu').hidden = true;
+    else if (!$('picker').hidden) $('picker').hidden = true;
     else if (!$('review').hidden) review.later();
     else if (!$('discover').hidden) { discover.close(); $('omni-input').blur(); }
     else if (!$('settings').hidden) $('settings').hidden = true;
     else if (!$('link-card').hidden) $('link-card').hidden = true;
-    else if (assistant.isOpen()) assistant.close();
     else if (selectedId) select(null);
   } else if (e.ctrlKey && e.key.toLowerCase() === 'o') { e.preventDefault(); ACTIONS.add(); }
-  else if (typing || !$('wizard').hidden || !$('review').hidden) return;
+  else if (typing || !$('wizard').hidden || !$('review').hidden || !$('picker').hidden) return;
   else if (e.key === 'Tab') { e.preventDefault(); chooseView(view === 'list' ? 'orbit' : 'list'); }
   else if (e.key === '/' || e.ctrlKey && e.key.toLowerCase() === 'f') { e.preventDefault(); $('omni-input').focus(); }
   else if (e.key === ' ' && current) { e.preventDefault(); send(current.phase === 'paused' || current.phase === 'done' ? 'resume' : 'pause', { id: current.id }); }

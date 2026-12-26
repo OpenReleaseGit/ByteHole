@@ -5,9 +5,12 @@ import app.bytehole.core.Log;
 import app.bytehole.core.Settings;
 import app.bytehole.win.Windows;
 import java.io.BufferedInputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -18,29 +21,33 @@ import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
-import java.util.Map;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
-import javax.sound.sampled.AudioInputStream;
+import javax.sound.sampled.AudioFormat;
 import javax.sound.sampled.AudioSystem;
-import javax.sound.sampled.Clip;
-import javax.sound.sampled.LineEvent;
 import javax.sound.sampled.LineUnavailableException;
-import javax.sound.sampled.UnsupportedAudioFileException;
+import javax.sound.sampled.SourceDataLine;
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream;
 
 /**
- * Speaks with Kokoro, one of the voices the Voicebox studio uses, entirely on this PC. The voice is large, so it is
- * fetched the first time the user turns speech on. It runs as a program of its own, only while there is something to say.
+ * Speaks with Supertonic, a small and very fast voice, entirely on this PC. The voice is large, so it is fetched the
+ * first time the user turns speech on. {@link Speaker} makes the sound one phrase at a time, and the pauses between
+ * phrases are put in here: a comma is a short breath, more commas in a row a longer one.
  */
 public final class Voice implements AutoCloseable {
     public enum State { MISSING, FETCHING, READY, FAILED, BROKEN }
@@ -48,32 +55,46 @@ public final class Voice implements AutoCloseable {
     /** A file to fetch. A checksum that differs means a damaged or swapped file, and it is not used. */
     private record Part(String url, long size, String sha256) {}
 
-    private static final Part MODEL = new Part("https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-en-v0_19.tar.bz2",
-            103_248_205, "c9f0dd393615805b0bab050c340834d5e684e732aec91c0e860cd30e982c08bd");
-    private static final List<Part> PROGRAM = List.of(
-            new Part("https://files.pythonhosted.org/packages/38/b9/ad8cd468f0adb37f2701c5067d5b19b141bf815c6434a8749b02d688f3b9/sherpa_onnx_bin-1.13.8-py3-none-win_amd64.whl",
-                    18_148_074, "9549d3c1a9ec325fb7315006407ffde5bdeee99f3625c03d0b7967009e869a9a"),
-            new Part("https://files.pythonhosted.org/packages/94/38/64356ad97f68fffcf01fe7545407ad18a2ea86c1ffae5b0950f7fac73638/sherpa_onnx_core-1.13.8-py3-none-win_amd64.whl",
-                    16_903_581, "5579e80196d516e6dae23c8f629292ce3142ab8869925d32b94612fd86f93733"));
-    public static final long DOWNLOAD_BYTES = MODEL.size + PROGRAM.stream().mapToLong(Part::size).sum();
-    private static final String EXE = "sherpa-onnx-offline-tts.exe";
-    /** Where each voice sits in the model. */
-    private static final Map<String, Integer> SPEAKERS = Map.of("bella", 1, "nicole", 2, "sarah", 3, "sky", 4, "adam", 5, "michael", 6,
-            "emma", 7, "isabella", 8, "george", 9, "lewis", 10);
-    private static final int LONGEST = 320, WAITING = 3;
+    /** Words said in one breath, and the silence after them. */
+    record Phrase(String text, int pauseMillis) {}
+
+    /** Takes sound as it is made: 16-bit samples, lowest byte first. */
+    interface Ear { void hear(byte[] sound, int rate) throws LineUnavailableException; }
+
+    private static final Part MODEL = new Part("https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2",
+            128_774_318, "82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427");
+    private static final Part PROGRAM = new Part("https://files.pythonhosted.org/packages/17/1c/c257f40d17c228c627961f7d65fbb2aa4397c7393cb6779b99eeb32f9947/sherpa_onnx_core-2.0.4-py3-none-win_amd64.whl",
+            18_346_926, "c4ae7a06bedc35b52f1278c2dbddd5d33758ae0573a11357bcf87577c8502574");
+    public static final long DOWNLOAD_BYTES = MODEL.size + PROGRAM.size;
+    /** Names the voice that is on this PC, so that a newer app knows to fetch another. */
+    private static final String EDITION = "supertonic-3 sherpa-onnx-2.0.4";
+    /** The voices in the order the model has them. The names are ours. */
+    public static final List<String> SPEAKERS = List.of("clara", "mia", "grace", "ruby", "lily", "leo", "marcus", "james", "noah", "henry");
+    private static final int LONGEST = 420, WAITING = 3, IDLE_SECONDS = 90, SLOWEST_PHRASE_SECONDS = 40;
+    private static final Pattern BREAK = Pattern.compile("(,(?:\\s*,)*|\\.{2,}|\u2026|[.!?]+|[;:]|\\s[\u2013\u2014-])(?=\\s|$)");
 
     private final Path folder;
     private final Config config;
-    private final ExecutorService speaking = Executors.newSingleThreadExecutor(Thread.ofPlatform().daemon().name("voice").factory());
-    private final java.util.concurrent.atomic.AtomicInteger waiting = new java.util.concurrent.atomic.AtomicInteger();
+    private final ScheduledThreadPoolExecutor speaking = new ScheduledThreadPoolExecutor(1, Thread.ofPlatform().daemon().name("voice").factory());
+    private final AtomicInteger waiting = new AtomicInteger(), hushes = new AtomicInteger();
     private volatile State state;
     private volatile long fetched;
-    private volatile Clip playing;
+    private volatile SourceDataLine playing;
+    private volatile Process program;
+    private ScheduledFuture<?> rest;
 
     Voice(Path data, Config config) {
         this.folder = data.resolve("voice");
         this.config = config;
-        this.state = Files.exists(folder.resolve("ready")) ? State.READY : State.MISSING;
+        this.state = isFetched() ? State.READY : State.MISSING;
+    }
+
+    private boolean isFetched() {
+        try {
+            return Files.readString(folder.resolve("ready")).equals(EDITION);
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     public State state() { return state; }
@@ -104,37 +125,42 @@ public final class Voice implements AutoCloseable {
         });
     }
 
-    /** Speaks when the user wants that. Returns at once; when a lot is waiting, the rest stays text only. */
-    public void say(String text) {
-        if (state != State.READY || !Settings.on(config, "voice")) return;
+    /** Speaks when the user wants that, and returns at once. False means the words will not be heard. */
+    public boolean say(String text) {
+        if (state != State.READY || !Settings.on(config, "voice")) return false;
         String words = spoken(text);
-        if (words.isEmpty() || waiting.get() >= WAITING) return;
+        if (words.isEmpty() || waiting.get() >= WAITING) return false;
         waiting.incrementAndGet();
+        int asked = hushes.get();
         speaking.execute(() -> {
-            Path sound = folder.resolve("speech.wav");
             try {
-                if (Settings.on(config, "voice") && synthesize(words, sound)) play(sound);
+                if (asked == hushes.get() && Settings.on(config, "voice")) aloud(words, asked);
             } catch (IOException e) {
-                Log.error("The voice program did not start", e);
+                Log.error("The voice did not work", e);
+                stopProgram();
                 state = State.BROKEN;
-            } catch (UnsupportedAudioFileException | LineUnavailableException | IllegalArgumentException e) {
+            } catch (LineUnavailableException | IllegalArgumentException e) {
                 Log.info("Could not speak: " + e);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
             } finally {
                 waiting.decrementAndGet();
+                if (rest != null) rest.cancel(false);
+                rest = speaking.schedule(this::stopProgram, IDLE_SECONDS, TimeUnit.SECONDS);
             }
         });
+        return true;
     }
 
+    /** Stops talking, and drops what was still to be said. */
     public void hush() {
-        Clip clip = playing;
-        if (clip != null) clip.stop();
+        hushes.incrementAndGet();
+        SourceDataLine line = playing;
+        if (line != null) line.close();
     }
 
     /** What is worth hearing: whole sentences up to a limit, without the marks that only make sense on screen. */
     static String spoken(String text) {
-        String plain = text.replaceAll("https?://\\S+", "").replaceAll("[*_`#<>|\\[\\]\"]", "").replaceAll("\\s+", " ")
+        String plain = text.replaceAll("https?://\\S+", "").replaceAll("[*`#<>|\\[\\]\"]", "").replace('_', ' ')
+                .replaceAll("(?i)(?<=\\w)\\.(iso|mkv|mp4|avi|mp3|flac|zip|rar|7z|exe|epub|pdf|torrent)\\b", "").replaceAll("\\s+", " ")
                 .replaceAll("(?<=\\d) ?MB/s", " megabytes per second").replaceAll("(?<=\\d) ?KB/s", " kilobytes per second").replaceAll("(?<=\\d) ?GB\\b", " gigabytes")
                 .replaceAll("(?<=\\d) ?Mbps", " megabits per second").strip();
         if (plain.length() <= LONGEST) return plain;
@@ -142,48 +168,138 @@ public final class Voice implements AutoCloseable {
         return end > 40 ? plain.substring(0, end + 1) : plain.substring(0, plain.lastIndexOf(' ', LONGEST)) + ".";
     }
 
-    private boolean synthesize(String words, Path sound) throws IOException, InterruptedException {
-        Path model = folder.resolve("model");
-        Process process = new ProcessBuilder(folder.resolve("program").resolve(EXE).toString(),
-                "--kokoro-model=" + model.resolve("model.int8.onnx"), "--kokoro-voices=" + model.resolve("voices.bin"), "--kokoro-tokens=" + model.resolve("tokens.txt"),
-                "--kokoro-data-dir=" + model.resolve("espeak-ng-data"), "--num-threads=" + Math.clamp(Runtime.getRuntime().availableProcessors() / 2, 1, 4),
-                "--sid=" + SPEAKERS.get(Settings.get(config, "voiceName")), "--output-filename=" + sound, words)
-                .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
-        if (!process.waitFor(60, TimeUnit.SECONDS)) process.destroyForcibly();
-        else if (process.exitValue() == 0) return true;
-        Log.info("The voice program failed");
-        state = State.BROKEN;
-        return false;
+    /** Splits words where a person would breathe. A comma right after a word or two, as in "Hi, you", is said in one go. */
+    static List<Phrase> phrases(String words) {
+        List<Phrase> all = new ArrayList<>();
+        Matcher breaks = BREAK.matcher(words);
+        int from = 0;
+        while (breaks.find()) {
+            String mark = breaks.group().strip(), before = words.substring(from, breaks.start()).strip();
+            int commas = (int) mark.chars().filter(c -> c == ',').count();
+            if (before.isEmpty() || commas == 1 && before.length() < 6) continue;
+            int pause = commas > 0 ? Math.min(200 + 250 * (commas - 1), 1500) : switch (mark.charAt(0)) {
+                case ';', ':' -> 330;
+                case '\u2013', '\u2014', '-' -> 280;
+                case '\u2026' -> 700;
+                case '.' -> mark.length() > 1 ? 700 : 480;
+                default -> 480;
+            };
+            all.add(new Phrase(before + ("!?".indexOf(mark.charAt(0)) >= 0 ? mark.substring(0, 1) : pause >= 480 && commas == 0 ? "." : ","), pause));
+            from = breaks.end();
+        }
+        String last = words.substring(from).strip();
+        if (last.chars().anyMatch(Character::isLetterOrDigit)) all.add(new Phrase(last + ".", 0));
+        return all;
     }
 
-    private void play(Path sound) throws IOException, UnsupportedAudioFileException, LineUnavailableException, InterruptedException {
-        try (AudioInputStream in = AudioSystem.getAudioInputStream(sound.toFile()); Clip clip = AudioSystem.getClip()) {
-            java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
-            clip.addLineListener(event -> { if (event.getType() == LineEvent.Type.STOP) done.countDown(); });
-            clip.open(in);
-            playing = clip;
-            clip.start();
-            done.await(90, TimeUnit.SECONDS);
+    private void aloud(String words, int asked) throws IOException, LineUnavailableException {
+        try {
+            sound(words, Math.max(0, SPEAKERS.indexOf(Settings.get(config, "voiceName"))), (sound, rate) -> {
+                SourceDataLine line = playing;
+                if (line == null) {
+                    AudioFormat format = new AudioFormat(rate, 16, 1, true, false);
+                    line = AudioSystem.getSourceDataLine(format);
+                    // Long enough that the next phrase is ready before this one has been heard.
+                    line.open(format, rate * 2 * 8);
+                    playing = line;
+                    line.start();
+                }
+                line.write(sound, 0, sound.length);
+            }, () -> asked != hushes.get());
+            if (playing != null && asked == hushes.get()) playing.drain();
         } finally {
+            SourceDataLine line = playing;
             playing = null;
+            if (line != null) line.close();
         }
+    }
+
+    /** Makes the sound of the words, phrase by phrase, with the pauses in between. */
+    void sound(String words, int speaker, Ear ear, BooleanSupplier enough) throws IOException, LineUnavailableException {
+        // Text with accents or another alphabet is not English, and the voice then works out the language by itself.
+        String language = words.chars().filter(Character::isLetter).allMatch(c -> c < 128) ? "en" : "na";
+        Process program = program();
+        DataOutputStream to = new DataOutputStream(program.getOutputStream());
+        DataInputStream from = new DataInputStream(new BufferedInputStream(program.getInputStream(), 1 << 16));
+        for (Phrase phrase : phrases(words)) {
+            if (enough.getAsBoolean()) return;
+            CompletableFuture<Void> patience = CompletableFuture.runAsync(program::destroyForcibly, CompletableFuture.delayedExecutor(SLOWEST_PHRASE_SECONDS, TimeUnit.SECONDS));
+            int rate;
+            byte[] sound;
+            try {
+                java.io.ByteArrayOutputStream request = new java.io.ByteArrayOutputStream();
+                DataOutputStream fields = new DataOutputStream(request);
+                fields.writeInt(speaker);
+                fields.writeUTF(language);
+                fields.writeUTF(phrase.text);
+                to.write(request.toByteArray());
+                to.flush();
+                rate = from.readInt();
+                sound = from.readNBytes(from.readInt() * 2);
+            } finally {
+                patience.cancel(false);
+            }
+            if (sound.length == 0) throw new IOException("the voice program made no sound");
+            if (!enough.getAsBoolean()) ear.hear(trimmed(sound, rate, phrase.pauseMillis), rate);
+        }
+    }
+
+    /** The voice leaves uneven silence around a phrase. This cuts it off, puts the wanted pause after it and turns the bytes around for the sound card. */
+    static byte[] trimmed(byte[] sound, int rate, int pauseMillis) {
+        int samples = sound.length / 2, first = 0, last = samples - 1, quiet = 330;
+        while (first < last && Math.abs(sample(sound, first)) < quiet) first++;
+        while (last > first && Math.abs(sample(sound, last)) < quiet) last--;
+        first = Math.max(0, first - rate / 40);
+        last = Math.min(samples - 1, last + rate / 20);
+        byte[] out = new byte[(last - first + 1 + (int) ((long) rate * pauseMillis / 1000)) * 2];
+        for (int i = first, at = 0; i <= last; i++) {
+            out[at++] = sound[2 * i + 1];
+            out[at++] = sound[2 * i];
+        }
+        return out;
+    }
+
+    private static int sample(byte[] sound, int i) { return (short) (sound[2 * i] << 8 | sound[2 * i + 1] & 0xff); }
+
+    private Process program() throws IOException {
+        Process running = program;
+        if (running != null && running.isAlive()) return running;
+        Path java = Path.of(System.getProperty("java.home"), "bin", Windows.PRESENT ? "javaw.exe" : "java");
+        ProcessBuilder builder = new ProcessBuilder(java.toString(), "-Xmx96m", "-XX:+UseSerialGC", "--enable-native-access=ALL-UNNAMED",
+                "-cp", jar().toString(), Speaker.class.getName(), folder.toString()).redirectError(ProcessBuilder.Redirect.DISCARD);
+        for (String name : List.of("JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS", "CLASSPATH", "LD_PRELOAD")) builder.environment().remove(name);
+        return program = builder.start();
+    }
+
+    private static Path jar() throws IOException {
+        try {
+            return Path.of(Speaker.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+        } catch (URISyntaxException e) {
+            throw new IOException(e);
+        }
+    }
+
+    /** Gives the memory back. The next words start it again. */
+    private void stopProgram() {
+        Process running = program;
+        program = null;
+        if (running != null) running.destroy();
     }
 
     // ---- Fetching ----
 
     private void fetch() throws IOException, InterruptedException, NoSuchAlgorithmException {
+        stopProgram();
         delete(folder);
         Path program = Files.createDirectories(folder.resolve("program")), model = Files.createDirectories(folder.resolve("model"));
-        for (Part part : PROGRAM) {
-            Path file = download(part);
-            unzip(file, program);
-            Files.delete(file);
-        }
-        Path file = download(MODEL);
+        Path file = download(PROGRAM);
+        unzip(file, program);
+        Files.delete(file);
+        file = download(MODEL);
         untar(file, model);
         Files.delete(file);
-        if (!Files.exists(program.resolve(EXE)) || !Files.exists(model.resolve("model.int8.onnx"))) throw new IOException("the download is not complete");
-        Files.writeString(folder.resolve("ready"), "");
+        if (!Files.exists(program.resolve("sherpa-onnx-c-api.dll")) || !Files.exists(model.resolve("voice.bin"))) throw new IOException("the download is not complete");
+        Files.writeString(folder.resolve("ready"), EDITION);
     }
 
     private Path download(Part part) throws IOException, InterruptedException, NoSuchAlgorithmException {
@@ -206,12 +322,12 @@ public final class Voice implements AutoCloseable {
         return file;
     }
 
-    /** Takes only the speech program and the libraries next to it. */
+    /** Takes only the libraries. */
     static void unzip(Path file, Path target) throws IOException {
         try (ZipInputStream in = new ZipInputStream(new BufferedInputStream(Files.newInputStream(file)))) {
             for (ZipEntry e; (e = in.getNextEntry()) != null; ) {
                 String name = e.getName().substring(e.getName().lastIndexOf('/') + 1);
-                if (name.equals(EXE) || name.endsWith(".dll")) Files.copy(in, target.resolve(name), StandardCopyOption.REPLACE_EXISTING);
+                if (name.endsWith(".dll")) Files.copy(in, target.resolve(name), StandardCopyOption.REPLACE_EXISTING);
             }
         }
     }
@@ -243,5 +359,6 @@ public final class Voice implements AutoCloseable {
     public void close() {
         hush();
         speaking.shutdownNow();
+        stopProgram();
     }
 }

@@ -18,11 +18,13 @@ import java.util.Map;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 /**
  * The assistant. The app's own rules find a fault, and only then is ChatGPT asked: it gets the fault, the numbers that
- * tripped it and the state of the PC, looks closer with the tools in {@link Toolbox}, and tells the user what it did.
- * Without a ChatGPT sign-in the faults are still shown, in the app's own words.
+ * tripped it and the state of the PC, looks closer with the tools in {@link Toolbox}, and fixes what it can. All of that
+ * stays behind the scenes: the user hears one short alert, or reads it when the voice is off, and is only shown something
+ * to press when a decision is theirs. Without a ChatGPT sign-in the alert is in the app's own words.
  */
 public final class Assistant implements AutoCloseable {
     /** A button the user can press to let something happen. */
@@ -40,8 +42,8 @@ public final class Assistant implements AutoCloseable {
         }
     }
 
-    /** One entry in the conversation. {@code from} is you, ai or app. */
-    private record Note(int id, long at, String from, String text, String torrentId, List<String> did, List<Card> cards) {}
+    /** One entry in the conversation. {@code from} is you, ai or app. One that is {@code behind} the scenes is not in the user's chat. */
+    private record Note(int id, long at, String from, String text, String torrentId, List<String> did, List<Card> cards, boolean behind) {}
 
     private sealed interface Job {}
 
@@ -73,7 +75,11 @@ public final class Assistant implements AutoCloseable {
 
             How to answer: plain, friendly words for someone who is not technical. One to three short sentences, no headings, no lists unless comparing, no tool or setting code names. \
             Speeds in MB/s, sizes in GB. Say what is wrong, what you did, and what they can do, if anything. \
-            Answer in the language the person writes in. For a FAULT where nothing useful can be said or done, answer with exactly NOTHING.""";
+            Answer in the language the person writes in.
+
+            Your answer is also spoken aloud, and for a FAULT the person usually only hears it. Write it to be heard: short sentences, and the everyday name of a download \
+            ("your Ubuntu download"), never a file name. A comma is a short pause, and several commas in a row (", , ,") are a longer one: put them where a person would stop to breathe. \
+            Start a FAULT answer with what happened. If the person has to press a card, say that it is on screen. For a FAULT where nothing useful can be said or done, answer with exactly NOTHING.""";
 
     private final Config config;
     private final Toolbox toolbox;
@@ -94,18 +100,21 @@ public final class Assistant implements AutoCloseable {
     private volatile String thinking = "";
     private volatile long restUntil;
     private volatile boolean limitReached;
+    private final Consumer<String> show;
     private long lastLook = -1;
 
-    public Assistant(Home home, Toolbox.App app) { this(home, app, new SignIn(home.data())); }
+    /** {@code show} puts an alert on screen, for when it cannot be spoken. */
+    public Assistant(Home home, Toolbox.App app, Consumer<String> show) { this(home, app, new SignIn(home.data()), show); }
 
-    Assistant(Home home, Toolbox.App app, SignIn signIn) {
+    Assistant(Home home, Toolbox.App app, SignIn signIn, Consumer<String> show) {
+        this.show = show;
         this.config = app.config();
         this.app = app;
         this.signIn = signIn;
         this.chat = new ChatGpt(signIn);
         this.voice = new Voice(home.data(), config);
         this.hours = new Hours(config);
-        this.tuner = new Tuner(app.downloads(), config, result -> note("ai", result, null, List.of(), List.of()));
+        this.tuner = new Tuner(app.downloads(), config, result -> alert("ai", result, null, List.of(), List.of()));
         this.follows = new Follows(config, app.search(), this::news);
         this.toolbox = new Toolbox(app, tuner, follows, new Computer(home.data()), hours);
         this.worker = Thread.ofVirtual().name("assistant").start(this::work);
@@ -191,7 +200,7 @@ public final class Assistant implements AutoCloseable {
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
-            note("ai", "You're connected. I'll step in when a download runs into trouble, and you can ask me anything about your downloads.", null, List.of(), List.of());
+            alert("ai", "You're connected. I'll step in when a download runs into trouble, and you can ask me anything about your downloads.", null, List.of(), List.of());
         });
     }
 
@@ -250,7 +259,7 @@ public final class Assistant implements AutoCloseable {
         String plain = String.join(" ", faults.stream().map(Fault::text).toList());
         String about = faults.stream().map(Fault::torrentId).filter(java.util.Objects::nonNull).findFirst().orElse(null);
         if (!signIn.isConnected() || System.currentTimeMillis() < restUntil || !mayRun()) {
-            note("app", plain, about, List.of(), List.of());
+            alert("app", plain, about, List.of(), List.of());
             return;
         }
         List<Object> report = new ArrayList<>();
@@ -266,8 +275,8 @@ public final class Assistant implements AutoCloseable {
         try {
             run("FAULT\n" + Json.write(report), about, CHANGES_PER_FAULT, plain);
         } catch (IOException e) {
-            note("app", plain, about, List.of(), List.of());
-            failed(e);
+            alert("app", plain, about, List.of(), List.of());
+            rest(e);
         }
     }
 
@@ -280,16 +289,21 @@ public final class Assistant implements AutoCloseable {
         return true;
     }
 
+    /** When the plan is used up, faults are told in the app's own words for a while. */
+    private void rest(IOException e) {
+        limitReached = e instanceof ChatGpt.Refused refused && refused.limit;
+        if (limitReached) restUntil = System.currentTimeMillis() + REST_AFTER_LIMIT_MILLIS;
+    }
+
     private void failed(IOException e) {
-        boolean limit = e instanceof ChatGpt.Refused refused && refused.limit;
-        if (limit) restUntil = System.currentTimeMillis() + REST_AFTER_LIMIT_MILLIS;
-        limitReached = limit;
+        rest(e);
         note("app", e instanceof ChatGpt.Refused || e instanceof SignIn.Expired ? e.getMessage() : "ChatGPT could not be reached. " + (e.getMessage() == null ? "" : e.getMessage()),
                 null, List.of(), List.of());
     }
 
-    /** One conversation with the model: it may look and act several times before it answers. */
+    /** One conversation with the model: it may look and act several times before it answers. One about a fault comes with a {@code fallback}, the app's own words. */
     private void run(String message, String torrentId, int changesAllowed, String fallback) throws IOException, InterruptedException {
+        boolean fault = !fallback.isEmpty();
         think("Looking at your downloads");
         List<String> did = new ArrayList<>();
         List<Card> cards = new ArrayList<>();
@@ -340,13 +354,18 @@ public final class Assistant implements AutoCloseable {
             }
         } catch (IOException e) {
             // What was already done must not go unmentioned.
-            if (!did.isEmpty() || !cards.isEmpty()) note("ai", "I got interrupted, but this much is done.", torrentId, did, cards);
+            if (!did.isEmpty() || !cards.isEmpty()) tell(fault, "I got interrupted, but this much is done: " + String.join(", ", did) + ".", torrentId, did, cards);
             throw e;
         }
         boolean silent = text.isEmpty() || text.replaceAll("\\W", "").equalsIgnoreCase(QUIET);
-        if (!silent) note("ai", text, torrentId, did, cards);
-        else if (!did.isEmpty() || !cards.isEmpty()) note("ai", fallback.isEmpty() ? "Done." : fallback, torrentId, did, cards);
-        else if (fallback.isEmpty()) note("ai", "I couldn't work that out. Try asking it another way.", torrentId, did, cards);
+        if (!silent) tell(fault, text, torrentId, did, cards);
+        else if (!did.isEmpty() || !cards.isEmpty()) tell(fault, fault ? fallback : "Done.", torrentId, did, cards);
+        else if (!fault) tell(false, "I couldn't work that out. Try asking it another way.", torrentId, did, cards);
+    }
+
+    private void tell(boolean fault, String text, String torrentId, List<String> did, List<Card> cards) {
+        if (fault) alert("ai", text, torrentId, did, cards);
+        else note("ai", text, torrentId, did, cards);
     }
 
     private static Object arguments(Object text) {
@@ -386,14 +405,26 @@ public final class Assistant implements AutoCloseable {
 
     private synchronized int newId() { return nextId++; }
 
+    /** Adds to the chat, and reads the answer out. */
     private void note(String from, String text, String torrentId, List<String> did, List<Card> cards) {
-        synchronized (this) {
-            notes.addLast(new Note(nextId++, System.currentTimeMillis(), from, text, torrentId, List.copyOf(did), List.copyOf(cards)));
-            if (notes.size() > NOTES) notes.removeFirst();
-            version++;
-        }
+        keep(from, text, torrentId, did, cards, false);
         if (!from.equals("you")) voice.say(text);
     }
+
+    /** Says something the user did not ask for. It is remembered, so that "why?" works, but stays out of the chat. */
+    private void alert(String from, String text, String torrentId, List<String> did, List<Card> cards) {
+        keep(from, text, torrentId, did, cards, true);
+        if (!voice.say(text)) show.accept(onScreen(text));
+    }
+
+    private synchronized void keep(String from, String text, String torrentId, List<String> did, List<Card> cards, boolean behind) {
+        notes.addLast(new Note(nextId++, System.currentTimeMillis(), from, onScreen(text), torrentId, List.copyOf(did), List.copyOf(cards), behind));
+        if (notes.size() > NOTES) notes.removeFirst();
+        version++;
+    }
+
+    /** Commas in a row are pauses for the voice, and look odd in writing. */
+    static String onScreen(String text) { return text.replaceAll(",(\\s*,)+", ","); }
 
     private void think(String what) {
         thinking = what;
@@ -404,21 +435,31 @@ public final class Assistant implements AutoCloseable {
     public void summary(Json j) {
         j.key("assistant").object().put("connected", signIn.isConnected()).put("waiting", signIn.isWaiting()).put("email", signIn.email()).put("problem", signIn.problem())
                 .put("limit", limitReached).put("thinking", thinking).put("version", version).put("voice", voice.state().name().toLowerCase()).put("voiceProgress", voice.progress());
+        // What a fault left for the user to decide. Anything else about it is only spoken.
+        j.key("asks").array();
         synchronized (this) {
-            j.put("last", notes.stream().filter(n -> !n.from.equals("you")).mapToInt(Note::id).max().orElse(0));
+            for (Note n : notes) {
+                if (n.behind) for (Card c : n.cards) if (c.state.equals("open")) card(j.object().put("text", n.text), c);
+            }
         }
+        j.endArray();
         j.key("models").array();
         for (ChatGpt.Model m : chat.models()) j.object().put("id", m.id()).put("name", m.name()).endObject();
         j.endArray().endObject();
     }
 
-    /** The conversation. */
-    public synchronized String talk() {
-        Json j = new Json().object().put("version", version).put("thinking", thinking).key("notes").array();
+    private static void card(Json j, Card c) { j.put("id", c.id).put("label", c.label).put("why", c.why).put("state", c.state).endObject(); }
+
+    /** The user's chat: their questions and the answers. */
+    public String talk() { return talk(false); }
+
+    synchronized String talk(boolean behind) {
+        Json j = new Json().object().put("version", version).key("notes").array();
         for (Note n : notes) {
+            if (n.behind && !behind) continue;
             j.object().put("id", n.id).put("at", n.at).put("from", n.from).put("text", n.text).put("torrent", n.torrentId);
             j.key("did").value((Object) n.did).key("cards").array();
-            for (Card c : n.cards) j.object().put("id", c.id).put("label", c.label).put("why", c.why).put("state", c.state).endObject();
+            for (Card c : n.cards) card(j.object(), c);
             j.endArray().endObject();
         }
         return j.endArray().endObject().toString();
