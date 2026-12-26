@@ -254,7 +254,7 @@ function renderDetail() {
     text($('d-headline'), verdict.headline);
     text($('d-why'), verdict.detail);
   }
-  const alerts = state.alerts.filter((a) => a.torrent === t.id);
+  const alerts = state.threats.filter((a) => a.torrent === t.id);
   $('d-alert').hidden = !alerts.length;
   if (alerts.length) {
     text($('d-alert').firstChild, alerts.map((a) => `Defender ${a.gone ? 'removed' : 'blocked'} ${a.file.split(/[\\/]/).pop()} (${a.threat}).`).join(' '));

@@ -36,8 +36,8 @@ function when(t, waiting) {
 }
 
 /** What a download needs from you: the button, what it explains, and the command it sends. Without a command it opens the details. */
-function needed(t, settings, alerts) {
-  if (alerts.some((a) => a.torrent === t.id)) return ['Review alert', 'Defender stepped in on one of its files.', null];
+function needed(t, settings, threats) {
+  if (threats.some((a) => a.torrent === t.id)) return ['Review alert', 'Defender stepped in on one of its files.', null];
   if (t.outside) return ['Move', `Saved in ${t.saveDir}. Moves it to ${settings.downloadDir} without downloading anything again.`, 'relocate'];
   if (t.oldCopy) return ['Delete old copy', `It was moved here. The old files are still in ${t.oldCopy}.`, null];
   if (t.phase === 'review') return ['Choose files', 'It starts once you choose what to download.', null];
@@ -47,7 +47,7 @@ function needed(t, settings, alerts) {
 
 export function createDownloads({ send, pick }) {
   const rows = $('list-rows');
-  let dragged = null, torrents = [], settings = {}, alerts = [];
+  let dragged = null, torrents = [], settings = {}, threats = [];
 
   /** One download. Dragging it changes its place in the queue. */
   function row(t) {
@@ -64,7 +64,7 @@ export function createDownloads({ send, pick }) {
     }, 'quick'));
     el.querySelector('.act').append(action('', (e) => {
       e.stopPropagation();
-      const need = needed(torrents.find((x) => x.id === t.id), settings, alerts);
+      const need = needed(torrents.find((x) => x.id === t.id), settings, threats);
       if (need?.[2]) send(need[2], { id: t.id });
       else pick(t.id);
     }));
@@ -94,7 +94,7 @@ export function createDownloads({ send, pick }) {
   return {
     dragging: () => !!dragged,
     render(state, selectedId) {
-      ({ torrents, settings, alerts } = state);
+      ({ torrents, settings, threats } = state);
       if (dragged || $('list').hidden) return;
       const key = torrents.map((t) => t.id).join(), left = allDoneIn(state), totals = $('totals').querySelectorAll('dd');
       text(totals[0], rateText(state.session.true > 0 ? state.session.true : state.session.live));
@@ -105,7 +105,7 @@ export function createDownloads({ send, pick }) {
         rows.dataset.key = key;
         rows.replaceChildren(...torrents.map(row));
       }
-      $('list').classList.toggle('acting', torrents.some((t) => needed(t, settings, alerts)));
+      $('list').classList.toggle('acting', torrents.some((t) => needed(t, settings, threats)));
       let waiting = 0;
       torrents.forEach((t, i) => {
         const el = rows.children[i], stopped = isStopped(t), quick = el.querySelector('.quick');
@@ -113,7 +113,7 @@ export function createDownloads({ send, pick }) {
         el.dataset.phase = t.phase;
         text(el.querySelector('b'), t.name);
         el.title = t.name;
-        const need = needed(t, settings, alerts), button = el.querySelector('.act button');
+        const need = needed(t, settings, threats), button = el.querySelector('.act button');
         button.hidden = !need;
         if (need) {
           text(button, need[0]);
