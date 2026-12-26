@@ -1,0 +1,10 @@
+Greedy Torrent includes:
+
+libtorrent (Arvid Norberg), BSD 3-Clause            https://libtorrent.org
+libtorrent4j (Alden Torres), MIT                    https://github.com/aldenml/libtorrent4j
+LWJGL 3, BSD 3-Clause, with GLFW (zlib),
+  NanoVG (zlib) and tinyfiledialogs (zlib)          https://www.lwjgl.org
+Eclipse Temurin OpenJDK 25, GPLv2 with Classpath
+  Exception; its notices are in runtime/legal       https://adoptium.net
+Barlow and Michroma fonts, SIL Open Font License    see the OFL files here
+Tracker list from ngosang/trackerslist              https://github.com/ngosang/trackerslist
