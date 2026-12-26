@@ -35,10 +35,9 @@ const setupWidth, setupHeight = 900, 560 // at 100% display scale
 
 // setupState is what the page needs to know to draw its first screen.
 type setupState struct {
-	Mode       string `json:"mode"` // install, update, repair or remove
-	Version    string `json:"version"`
-	Dir        string `json:"dir"`
-	Permission bool   `json:"permission"` // removing brings up the administrator prompt
+	Mode    string `json:"mode"` // install, update, repair or remove
+	Version string `json:"version"`
+	Dir     string `json:"dir"`
 }
 
 // setup runs the installer or uninstaller when this start is for one of them, and reports whether it was.
@@ -53,6 +52,10 @@ func setup(args []string) bool {
 		}
 	}
 	has := func(name string) bool { _, found := options[name]; return found }
+	if has("elevated") {
+		elevated(options["elevated"], options)
+		return true
+	}
 	removing := has("uninstall") || has("uninstall-from")
 	if len(payload) == 0 && !removing {
 		return false
@@ -78,7 +81,7 @@ func runSetup(dir, from string, removing, quiet bool) error {
 	if _, err := windows.CreateMutex(nil, false, name); err != nil {
 		return errors.New("ByteHole Setup is already open.")
 	}
-	state := setupState{Mode: "install", Version: version, Dir: p.defaultDir(), Permission: p.needsPermission()}
+	state := setupState{Mode: "install", Version: version, Dir: p.defaultDir()}
 	if removing {
 		state.Mode, state.Dir = "remove", from
 	} else {
@@ -86,6 +89,9 @@ func runSetup(dir, from string, removing, quiet bool) error {
 			state.Mode, state.Dir = "update", at
 			if getValue(uninstallKey, "DisplayVersion") == version {
 				state.Mode = "repair"
+			}
+			if strings.EqualFold(at, p.oldDir()) {
+				state.Dir = p.defaultDir()
 			}
 		}
 		if dir != "" {

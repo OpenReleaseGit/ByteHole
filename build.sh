@@ -40,7 +40,7 @@ fi
 
 cp launcher/icons/app.ico launcher/icons/file.ico "$stage/"
 
-# program NAME DESCRIPTION [TAGS] compiles the launcher under a name of its own.
+# program NAME DESCRIPTION [TAGS] [PACKAGE] compiles one of the programs in launcher/.
 program() {
   cat > "$stage/winres.json" <<JSON
 {
@@ -54,12 +54,14 @@ program() {
       "ProductVersion": "$VERSION", "OriginalFilename": "$1.exe" } } } } }
 }
 JSON
-  go run "$WINRES" make --in "$stage/winres.json" --out launcher/rsrc --arch amd64
+  go run "$WINRES" make --in "$stage/winres.json" --out "launcher/${4:-.}/rsrc" --arch amd64
   (cd launcher && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -tags "${3:-}" \
-    -ldflags "-s -w -H windowsgui -X main.version=$VERSION" -o "../dist/$1.exe" .)
+    -ldflags "-s -w -H windowsgui -X main.version=$VERSION" -o "../dist/$1.exe" "${4:-.}")
 }
 
 # The installer is the same program carrying the finished app.
+program ByteHoleGuard "ByteHole Guard" "" ./guard
+mv dist/ByteHoleGuard.exe "$stage/app/"
 program ByteHole ByteHole
 cp dist/ByteHole.exe "$stage/payload/"
 cp -r "$stage/app" "$stage/payload/"

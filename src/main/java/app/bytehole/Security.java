@@ -7,6 +7,7 @@ import app.bytehole.core.Settings;
 import app.bytehole.engine.Downloads;
 import app.bytehole.engine.TorrentView;
 import app.bytehole.win.DefenderWatch;
+import app.bytehole.win.FolderLock;
 import app.bytehole.win.InternetMark;
 import app.bytehole.win.ProgramBlock;
 import app.bytehole.win.WindowsRule;
@@ -45,13 +46,14 @@ public final class Security implements AutoCloseable {
     private final Downloads downloads;
     private final Consumer<String> say, alert;
     private final ProgramBlock block;
+    private final FolderLock lock;
     private final WindowsRule scripts, unscanned;
     private final Path markedFile, alertsFile, seenFile;
     private final Set<String> marked = new HashSet<>();
     private final Map<String, Long> finishedSince = new HashMap<>();
     private final ExecutorService work = Executors.newSingleThreadExecutor(Thread.ofVirtual().factory());
     private volatile List<Alert> alerts = List.of();
-    private String blockedState = "";
+    private String blockedState = "", lockedState = "";
     private long ticks;
     private boolean logUnreadable;
 
@@ -61,6 +63,7 @@ public final class Security implements AutoCloseable {
         this.say = say;
         this.alert = alert;
         this.block = new ProgramBlock(dataDir);
+        this.lock = new FolderLock(dataDir);
         this.scripts = new WindowsRule(WindowsRule.Kind.SCRIPTS, dataDir);
         this.unscanned = new WindowsRule(WindowsRule.Kind.UNSCANNED, dataDir);
         this.markedFile = dataDir.resolve("marked.txt");
@@ -90,6 +93,7 @@ public final class Security implements AutoCloseable {
             List<TorrentView> torrents = downloads.view().torrents();
             work.execute(() -> {
                 blockPrograms(torrents);
+                lockFolder(torrents);
                 markFinished(torrents, System.currentTimeMillis());
             });
         }
@@ -100,8 +104,7 @@ public final class Security implements AutoCloseable {
     void blockPrograms(List<TorrentView> torrents) {
         Path folder = config.downloadDir();
         boolean on = Settings.on(config, "programBlock");
-        String state = !on ? "off" : folder + torrents.stream().filter(t -> isFinished(t) && Path.of(t.saveDir()).startsWith(folder))
-                .map(TorrentView::id).collect(Collectors.toCollection(TreeSet::new)).toString();
+        String state = !on ? "off" : folder + " " + finishedIn(folder, torrents);
         if (state.equals(blockedState) || on && !Files.isDirectory(folder)) return;
         try {
             if (on && !block.block(folder)) {
@@ -115,6 +118,34 @@ public final class Security implements AutoCloseable {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+    }
+
+    /** Keeps other programs from changing the ByteHole folder, and lets go of folders that are no longer in use. */
+    void lockFolder(List<TorrentView> torrents) {
+        Path folder = config.downloadDir();
+        boolean on = Settings.on(config, "folderLock");
+        String state = !on ? "off" : folder + " " + finishedIn(folder, torrents);
+        if (state.equals(lockedState) || on && !Files.isDirectory(folder)) return;
+        boolean first = !lockedState.startsWith(folder.toString());
+        lockedState = state;                                        // tried once for each change, not every few seconds
+        try {
+            if (!FolderLock.GUARDED) {
+                if (!lock.locked().isEmpty()) say.accept("ByteHole's helper service did not start, so its locked folder can't be changed. Restart the PC, or run ByteHole Setup again.");
+                return;
+            }
+            if (on && !lock.lock(folder) && first) say.accept("Some files in " + folder + " could not be locked. Its drive may not support it.");
+            if (!lock.unlock(old -> on && (old.equals(folder) || torrents.stream().anyMatch(t -> Path.of(t.saveDir()).startsWith(old))))) {
+                say.accept("The lock could not be taken off every folder.");
+            }
+        } catch (IOException e) {
+            Log.error("Could not change the folder lock", e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private static Set<String> finishedIn(Path folder, List<TorrentView> torrents) {
+        return torrents.stream().filter(t -> isFinished(t) && Path.of(t.saveDir()).startsWith(folder)).map(TorrentView::id).collect(Collectors.toCollection(TreeSet::new));
     }
 
     void markFinished(List<TorrentView> torrents, long now) {

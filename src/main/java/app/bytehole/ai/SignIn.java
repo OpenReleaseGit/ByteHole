@@ -3,7 +3,7 @@ package app.bytehole.ai;
 import app.bytehole.core.Json;
 import app.bytehole.core.Log;
 import app.bytehole.net.Web;
-import app.bytehole.win.Windows;
+import app.bytehole.win.Opener;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
@@ -24,7 +24,6 @@ import java.security.SecureRandom;
 import java.security.Signature;
 import java.security.spec.RSAPublicKeySpec;
 import java.time.Duration;
-import java.util.Arrays;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -346,11 +345,10 @@ public final class SignIn {
 
     /** Opens a web address in the user's browser. */
     public static void browse(String address) {
-        String[] command = Windows.PRESENT ? new String[] {"rundll32.exe", "url.dll,FileProtocolHandler", address} : new String[] {"xdg-open", address};
         try {
-            new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+            Opener.open(address);
         } catch (IOException e) {
-            Log.info("No browser to open: " + Arrays.asList(command).getFirst());
+            Log.info("No browser to open");
         }
     }
 }

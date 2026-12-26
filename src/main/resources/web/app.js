@@ -398,6 +398,7 @@ const TABS = {
     ['#', 'ByteHole folder'],
     ['folderGuard', 'Protect the ByteHole folder', 'While ByteHole runs, its files can be copied but not deleted, renamed or moved. Remove downloads here instead.'],
     ['fileLock', 'Lock finished files', 'While ByteHole runs, no other program can change a finished download. Copies you make are free to edit.', 'flag', (s) => s.folderGuard === 'true'],
+    ['folderLock', 'Let only ByteHole change the folder', 'You can open and copy everything in it, but other programs can\'t add, change or delete files there, even while ByteHole is closed.'],
     ['programBlock', 'Block programs in the ByteHole folder', 'Windows refuses to run any program from there, even while ByteHole is closed. To use one you trust, copy it somewhere else first.'],
     ['internetMark', 'Mark finished files as from the internet', 'Windows then warns you before it opens an unknown program, like it does for browser downloads.'],
     ['#', 'Microsoft Defender'],

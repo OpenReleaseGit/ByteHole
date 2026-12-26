@@ -55,14 +55,14 @@ public final class ProgramBlock {
         return Files.exists(list) ? new LinkedHashSet<>(Files.readAllLines(list)) : new LinkedHashSet<>();
     }
 
-    private static int run(List<String> command) throws IOException, InterruptedException {
+    static int run(List<String> command) throws IOException, InterruptedException {
         if (!Windows.PRESENT) return 0;
         Process process = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
         if (!process.waitFor(10, TimeUnit.MINUTES)) {
             process.destroy();
             return -1;
         }
-        Log.info("icacls exit code " + process.exitValue());
+        Log.info(Path.of(command.getFirst()).getFileName() + " exit code " + process.exitValue());
         return process.exitValue();
     }
 }

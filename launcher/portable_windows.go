@@ -24,7 +24,7 @@ const (
 // isPortable tells a portable ByteHole or Greedy Torrent from any other file, by the name its program was built under.
 func isPortable(exe string) bool {
 	info, err := buildinfo.ReadFile(exe)
-	if err != nil || info.Main.Path != "bytehole.app/launcher" && info.Main.Path != "greedy.app/launcher" {
+	if err != nil || info.Path != "bytehole.app/launcher" && info.Path != "greedy.app/launcher" {
 		return false
 	}
 	for _, setting := range info.Settings {

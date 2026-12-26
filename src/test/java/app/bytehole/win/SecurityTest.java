@@ -66,6 +66,27 @@ class SecurityTest {
     }
 
     @Test
+    void unlocksOnlyFoldersThatAreNoLongerUsed() throws Exception {
+        List<String> commands = new ArrayList<>();
+        int[] code = {0};
+        FolderLock lock = new FolderLock(temp, "ByteHole.exe", command -> {
+            commands.add(String.join(" ", command));
+            return code[0];
+        });
+        Path one = Files.createDirectory(temp.resolve("one")), two = Files.createDirectory(temp.resolve("two"));
+        assertTrue(lock.lock(one));
+        assertTrue(lock.lock(two));
+        assertTrue(lock.unlock(two::equals));
+        assertEquals(List.of("ByteHole.exe --lock " + one, "ByteHole.exe --lock " + two, "ByteHole.exe --unlock " + one), commands);
+        code[0] = 1;
+        assertFalse(lock.unlock(folder -> false));
+        assertEquals(Set.of(two.toString()), lock.locked());
+        code[0] = 0;
+        assertTrue(lock.unlock(folder -> false));
+        assertTrue(lock.locked().isEmpty());
+    }
+
+    @Test
     void marksFilesAndKeepsTheirDate() throws Exception {
         Path file = Files.writeString(Files.createDirectories(temp.resolve("pack/sub")).resolve("setup.exe"), "x");
         UserDefinedFileAttributeView view = Files.getFileAttributeView(file, UserDefinedFileAttributeView.class);

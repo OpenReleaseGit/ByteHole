@@ -131,10 +131,10 @@ function option(title, detail, name) {
 
 function showStart(problem = '') {
   const [title, text, go] = {
-    install: ['Install ByteHole', 'Free, and ready in a few seconds.', 'Install'],
-    update: ['Update ByteHole', 'Your downloads and settings stay as they are, and carry on afterwards.', 'Update'],
-    repair: ['Repair ByteHole', 'This version is already installed. Installing it again replaces its program files and keeps your downloads and settings.', 'Repair'],
-    remove: ['Remove ByteHole?', 'First it takes back what it changed in Windows. Files you have downloaded stay where they are.' + (state.permission && !leave ? ' Windows will ask for your permission.' : ''), 'Remove'],
+    install: ['Install ByteHole', 'Free, and ready in a few seconds. Windows will ask for your permission.', 'Install'],
+    update: ['Update ByteHole', 'Your downloads and settings stay as they are, and carry on afterwards. Windows will ask for your permission.', 'Update'],
+    repair: ['Repair ByteHole', 'This version is already installed. Installing it again replaces its program files and keeps your downloads and settings. Windows will ask for your permission.', 'Repair'],
+    remove: ['Remove ByteHole?', 'First it takes back what it changed in Windows. Files you have downloaded stay where they are.' + ' Windows will ask for your permission.', 'Remove'],
   }[state.mode];
   $('#start h1').textContent = title;
   $('#start p').textContent = text;

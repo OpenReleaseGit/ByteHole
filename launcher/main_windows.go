@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -31,7 +30,7 @@ var (
 )
 
 func main() {
-	if handled := setup(os.Args[1:]); handled {
+	if lockCommand(os.Args[1:]) || setup(os.Args[1:]) {
 		return
 	}
 	if err := run(); err != nil {
@@ -56,8 +55,7 @@ func run() error {
 		return err
 	}
 	base := filepath.Join(cache, appName)
-	runtime, app := filepath.Join(filepath.Dir(exe), "runtime"), filepath.Join(filepath.Dir(exe), "app")
-	if !isDir(runtime) || !isDir(app) {
+	if !isDir(filepath.Join(filepath.Dir(exe), "runtime")) || !isDir(filepath.Join(filepath.Dir(exe), "app")) {
 		return errors.New("Some of its files are missing. Run ByteHole-Setup.exe again to repair it.")
 	}
 	refreshRegistration(exe)
@@ -72,55 +70,20 @@ func run() error {
 		}
 	}
 
-	args := []string{
-		"-Xms64m", "-Xmx512m", "-XX:+UseSerialGC",
-		"--enable-native-access=ALL-UNNAMED",
-		"--sun-misc-unsafe-memory-access=allow",
-		"-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8",
-		"-Dbytehole.program=" + filepath.Dir(exe),
-		"-Dlibtorrent4j.jni.path=" + filepath.Join(app, "native", "libtorrent4j.dll"),
-		"-cp", filepath.Join(app, "lib", "*"),
-		"app.bytehole.Main",
-	}
-	service := exec.Command(filepath.Join(runtime, "bin", "javaw.exe"), append(args, items...)...)
-	service.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	// Options meant for other Java programs on this PC must not reach ours.
-	for _, entry := range os.Environ() {
-		name, _, _ := strings.Cut(entry, "=")
-		switch strings.ToUpper(name) {
-		case "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS", "CLASSPATH":
-		default:
-			service.Env = append(service.Env, entry)
-		}
-	}
-	stdin, err := service.StdinPipe()
+	output, quit, err := startService(filepath.Dir(exe), items)
 	if err != nil {
 		return err
 	}
-	stdout, err := service.StdoutPipe()
-	if err != nil {
-		return err
-	}
-	if err := service.Start(); err != nil {
-		return err
-	}
-	// Closing its input tells the service to save everything and leave.
-	defer func() {
-		stdin.Close()
-		done := make(chan struct{})
-		go func() { service.Wait(); close(done) }()
-		select {
-		case <-done:
-		case <-time.After(15 * time.Second):
-			service.Process.Kill()
-		}
-	}()
+	defer quit()
 
 	first := make(chan string, 1)
 	go func() {
-		lines := bufio.NewScanner(stdout)
+		lines := bufio.NewScanner(output)
 		for lines.Scan() {
-			if strings.HasPrefix(lines.Text(), "BYTEHOLE_") {
+			// The service is more trusted than what it would open, so programs and web pages are opened from here.
+			if place, found := strings.CutPrefix(lines.Text(), "BYTEHOLE_OPEN "); found {
+				openURL(place)
+			} else if strings.HasPrefix(lines.Text(), "BYTEHOLE_") {
 				select {
 				case first <- lines.Text():
 				default:
@@ -141,6 +104,8 @@ func run() error {
 		return nil
 	case strings.HasPrefix(line, "BYTEHOLE_URL "):
 		return showWindow(strings.TrimPrefix(line, "BYTEHOLE_URL "), filepath.Join(base, "WebView"), exe, startHidden)
+	case strings.HasPrefix(line, "BYTEHOLE_GUARD "):
+		return fmt.Errorf("its helper service said: %s", strings.TrimPrefix(line, "BYTEHOLE_GUARD "))
 	case strings.HasPrefix(line, "BYTEHOLE_ERROR "):
 		return errors.New(strings.TrimPrefix(line, "BYTEHOLE_ERROR "))
 	default:

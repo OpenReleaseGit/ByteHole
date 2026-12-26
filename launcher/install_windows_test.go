@@ -131,17 +131,16 @@ func TestDownloadsFolderIsRefused(t *testing.T) {
 
 func TestLeftInPlace(t *testing.T) {
 	p := places{local: t.TempDir()}
-	put(t, p.data(), blockedName)
-	if p.needsPermission() {
-		t.Fatal("the program block needs no administrator")
+	if records, _ := p.inPlace(); len(records) > 0 {
+		t.Fatal(records)
 	}
-	put(t, p.data(), "windows-before.json", "security-scripts.json")
-	if _, names := p.inPlace(); !p.needsPermission() || names.Error() != "ByteHole couldn't undo Overdrive, the block on scripts and installers and the block on programs in your downloads folder, so nothing was removed yet." {
+	put(t, p.data(), blockedName, "windows-before.json", "security-scripts.json")
+	if _, names := p.inPlace(); names.Error() != "ByteHole couldn't undo Overdrive, the block on scripts and installers and the block on programs in your downloads folder, so nothing was removed yet." {
 		t.Fatal(names)
 	}
-	os.WriteFile(filepath.Join(p.data(), blockedName), []byte("Q:\\Gone\r\n"), 0o644)
-	if p.unblockFolders(); isFile(filepath.Join(p.data(), blockedName)) {
-		t.Fatal("a folder that no longer exists still counts as blocked")
+	os.WriteFile(filepath.Join(p.data(), lockedName), []byte("Q:\\Gone\r\n"), 0o644)
+	if unlockFolders(filepath.Join(p.data(), lockedName)); isFile(filepath.Join(p.data(), lockedName)) {
+		t.Fatal("a folder that no longer exists still counts as locked")
 	}
 }
 

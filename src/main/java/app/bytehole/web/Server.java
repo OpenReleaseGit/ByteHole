@@ -21,6 +21,7 @@ import app.bytehole.search.Provider;
 import app.bytehole.search.Providers;
 import app.bytehole.win.Overdrive;
 import app.bytehole.win.Windows;
+import app.bytehole.win.Opener;
 import app.bytehole.win.WindowsRule;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -338,7 +339,7 @@ public final class Server implements AutoCloseable {
 
     private void open(String folder) {
         try {
-            new ProcessBuilder(Windows.PRESENT ? "explorer.exe" : "xdg-open", folder).start();
+            Opener.open(folder);
         } catch (IOException e) {
             Log.error("Could not open " + folder, e);
             autopilot.say("Could not open " + folder);

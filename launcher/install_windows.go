@@ -17,8 +17,8 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
-// Installing, updating and removing ByteHole. It installs for the current user, so none of it needs an administrator;
-// only undoing Overdrive and some of the security settings does, because they apply to the whole PC.
+// Installing, updating and removing ByteHole. The program goes where only an administrator can change it, which is
+// elevated_windows.go's part. Everything here belongs to the current user: shortcuts, settings and downloads.
 
 const (
 	uninstallKey = `Software\Microsoft\Windows\CurrentVersion\Uninstall\` + appName
@@ -28,14 +28,15 @@ const (
 	exeName      = appName + ".exe"
 	oldExeName   = "GreedyTorrent.exe"
 	blockedName  = "blocked-folders.txt" // the folders programs can't run from
+	lockedName   = "locked-folders.txt"  // the folders only ByteHole can change
 )
 
-// The records of what the app changed in Windows. Each exists exactly while its change is in place, and the last one is
-// the only one that can be undone without an administrator.
+// The records of what the app changed in Windows. Each exists exactly while its change is in place.
 var changes = []struct{ record, name string }{
 	{"windows-before.json", "Overdrive"},
 	{"security-scripts.json", "the block on scripts and installers"},
 	{"security-unscanned.json", "the Defender exception"},
+	{lockedName, "the lock on your ByteHole folder"},
 	{blockedName, "the block on programs in your downloads folder"},
 }
 
@@ -52,13 +53,14 @@ var (
 var version = "0.0.0" // set by build.sh
 
 // places are the folders of the current user that installing touches.
-type places struct{ local, programs, desktop string }
+type places struct{ local, programs, desktop, shared string }
 
 func findPlaces() (p places, err error) {
 	for _, want := range []struct {
 		id *windows.KNOWNFOLDERID
 		to *string
-	}{{windows.FOLDERID_LocalAppData, &p.local}, {windows.FOLDERID_Programs, &p.programs}, {windows.FOLDERID_Desktop, &p.desktop}} {
+	}{{windows.FOLDERID_LocalAppData, &p.local}, {windows.FOLDERID_Programs, &p.programs}, {windows.FOLDERID_Desktop, &p.desktop},
+		{windows.FOLDERID_ProgramFiles, &p.shared}} {
 		if *want.to, err = windows.KnownFolderPath(want.id, windows.KF_FLAG_CREATE); err != nil {
 			return p, err
 		}
@@ -80,7 +82,10 @@ func installedAt() string {
 	return ""
 }
 
-func (p places) defaultDir() string { return filepath.Join(p.local, "Programs", appName) }
+func (p places) defaultDir() string { return filepath.Join(p.shared, appName) }
+
+// oldDir is where version 2.8 went. An update moves it, because any program could change it there.
+func (p places) oldDir() string { return filepath.Join(p.local, "Programs", appName) }
 
 // checkDir turns the folder the user picked into the one to install in, or says why it can't be used.
 func checkDir(picked string) (string, error) {
@@ -111,11 +116,9 @@ func checkDir(picked string) (string, error) {
 		}
 		existing = filepath.Dir(existing)
 	}
-	probe, err := os.MkdirTemp(existing, "bytehole-")
-	if err != nil {
-		return "", errors.New("Windows doesn't let ByteHole save there. Pick a folder of your own.")
+	if !keepsPermissions(dir) {
+		return "", errors.New("That drive can't protect the program's files. Pick a different one.")
 	}
-	os.Remove(probe)
 	var free uint64
 	path, _ := syscall.UTF16PtrFromString(existing)
 	if need := payloadSize() * 5 / 4; windows.GetDiskFreeSpaceEx(path, &free, nil, nil) == nil && free < need {
@@ -292,31 +295,19 @@ type installOptions struct {
 type report func(what string, progress float64)
 
 func (p places) install(options installOptions, say report) error {
-	say("Closing ByteHole", 0.02)
+	say("Asking for your permission", 0.02)
 	previous := installedAt()
 	dir, err := checkDir(options.Dir)
 	if err != nil {
 		return err
 	}
 	portables := options.portables() // before closing them, since a running copy gives away where it is
-	if err := p.closeRunning(previous); err != nil {
-		return err
-	}
-	draft := filepath.Join(dir, ".new")
-	os.RemoveAll(draft)
-	if err := os.MkdirAll(draft, 0o755); err != nil {
-		return err
-	}
-	defer os.RemoveAll(draft)
-	if err := extract(payload, draft, func(done float64) { say("Unpacking", 0.05+0.75*done) }); err != nil {
-		return err
-	}
-	say("Moving in", 0.82)
-	if err := swapIn(draft, dir); err != nil {
+	// Unpacking comes first, so ByteHole is only closed once the new version is ready.
+	if err := asAdministrator("install", dir, nil, say, func() error { return p.closeRunning(previous) }); err != nil {
 		return err
 	}
 	exe := filepath.Join(dir, exeName)
-	if previous != "" && !strings.EqualFold(previous, dir) {
+	if previous != "" && !strings.EqualFold(previous, dir) && isDir(previous) {
 		removeProgram(previous)
 	}
 	say("Adding shortcuts", 0.86)
@@ -440,37 +431,32 @@ func (p places) inPlace() (records []string, names leftInPlace) {
 	return records, names
 }
 
-// needsPermission reports whether undoing the changes brings up the administrator prompt.
-func (p places) needsPermission() bool {
-	records, _ := p.inPlace()
-	return len(records) > 0 && records[0] != blockedName
-}
-
 func (p places) uninstall(dir string, options removeOptions, say report) error {
-	say("Closing ByteHole", 0.05)
+	say("Closing ByteHole", 0.02)
 	if err := p.closeRunning(dir); err != nil {
 		return err
 	}
-	// Before anything is deleted, because undoing needs the app's own scripts and records.
-	if records, _ := p.inPlace(); len(records) > 0 {
-		say("Taking back ByteHole's changes in Windows", 0.2)
-		p.unblockFolders()
-		if records, _ = p.inPlace(); len(records) > 0 && !options.Leave {
-			p.undoAsAdministrator(dir)
+	say("Asking for your permission", 0.05)
+	more := []string{"--data", p.data()}
+	if options.Leave {
+		more = append(more, "--leave")
+	}
+	var keep []string
+	// The changes in Windows go before anything is deleted, because undoing them needs the app's own scripts and records.
+	err := asAdministrator("remove", dir, more, say, func() error {
+		records, names := p.inPlace()
+		if keep = records; len(names) > 0 && !options.Leave {
+			return names
 		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
-	keep, names := p.inPlace()
-	if len(names) > 0 && !options.Leave {
-		return names
-	}
-	say("Removing ByteHole from Windows", 0.5)
+	say("Removing ByteHole from Windows", 0.8)
 	unregister(filepath.Join(dir, exeName))
 	for _, path := range p.shortcuts() {
 		os.Remove(path)
-	}
-	say("Deleting the program", 0.6)
-	if err := removeProgram(dir); err != nil {
-		return fmt.Errorf("some files could not be deleted: %w", err)
 	}
 	retry(func() error { return os.RemoveAll(p.cache()) })
 	if options.Forget {
@@ -492,30 +478,6 @@ func removeProgram(dir string) error {
 	}
 	os.Remove(dir) // only when nothing else is in it
 	return errors.Join(problems...)
-}
-
-// unblockFolders lets programs run again in the folders where the app stopped them, and forgets those that worked.
-func (p places) unblockFolders() {
-	list := filepath.Join(p.data(), blockedName)
-	var left []string
-	for _, folder := range readLines(list) {
-		if isDir(folder) && hiddenCommand("icacls.exe", folder, "/remove:d", "*S-1-1-0", "/q").Run() != nil {
-			left = append(left, folder)
-		}
-	}
-	if len(left) == 0 {
-		os.Remove(list)
-	} else {
-		writeLines(list, left)
-	}
-}
-
-// undoAsAdministrator runs undo.ps1, which takes back the rest after a single administrator prompt.
-func (p places) undoAsAdministrator(dir string) {
-	arguments := fmt.Sprintf(`-NoProfile -ExecutionPolicy Bypass -File "%s" -Data "%s" -Program "%s"`,
-		filepath.Join(dir, "app", "undo.ps1"), p.data(), filepath.Join(dir, "runtime", "bin", "javaw.exe"))
-	hiddenCommand("powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
-		"try { Start-Process powershell.exe -Verb RunAs -WindowStyle Hidden -Wait -ArgumentList '"+strings.ReplaceAll(arguments, "'", "''")+"' } catch { exit 5 }").Run()
 }
 
 func hiddenCommand(program string, arguments ...string) *exec.Cmd {
