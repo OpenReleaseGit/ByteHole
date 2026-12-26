@@ -1,9 +1,12 @@
 package app.bytehole.win;
 
+import app.bytehole.core.Json;
 import app.bytehole.core.Log;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 
 /** Applies or undoes the system-wide Windows tuning in overdrive.ps1, after the usual administrator prompt. */
@@ -57,16 +60,36 @@ public final class Overdrive {
 
     private String execute(String mode, boolean skipScan) throws IOException, InterruptedException {
         String program = ProcessHandle.current().info().command().orElseThrow(() -> new IOException("cannot find own program path"));
+        long start = System.currentTimeMillis();
         int code = Elevated.run("overdrive.ps1", folder, "-Mode " + mode + " -Snapshot \"" + snapshot + "\" -Program \"" + program + "\""
                 + (skipScan ? " -SkipScan" : ""));
         if (code == Elevated.TIMED_OUT) return "Windows did not answer the administrator prompt in time.";
         Log.info("Overdrive " + mode + " exit code " + code);
+        List<String> failed = failures(mode, start);
+        if (failed != null) {
+            // The script's own account beats the exit code, which can be 1 when every step worked.
+            if (failed.isEmpty() && isApplied() == mode.equals("apply")) code = 0;
+            else if (!failed.isEmpty()) return "Windows refused some settings: " + String.join("; ", failed) + ".";
+        } else if (code == 1) return "Windows stopped the tuning script before it finished. Try Overdrive again.";
         // Trust the snapshot, not the exit code: security software can swallow the script and still report success.
         if (code == 0 && isApplied() != mode.equals("apply")) return "Windows did not run the tuning script, so nothing changed.";
         return switch (code) {
             case 0 -> mode.equals("apply") ? "Overdrive is on. Windows is tuned for downloads." : "Your original Windows settings are back.";
-            case 1 -> "Some Windows settings could not be changed. Details are in windows-before.json.log.";
+            case 1 -> mode.equals("apply") ? "Overdrive could not be turned on." : "Overdrive could not be turned off. Try again.";
             default -> "Nothing changed: the administrator prompt was declined.";
         };
+    }
+
+    /** The steps that failed in the run that began at {@code start}, or null when it left no account of itself. */
+    private List<String> failures(String mode, long start) {
+        Path log = snapshot.resolveSibling(snapshot.getFileName() + ".log");
+        try {
+            if (!Files.exists(log) || Files.getLastModifiedTime(log).toMillis() < start - 2000) return null;
+            if (!(Json.parse(Files.readString(log).replace("\uFEFF", "")) instanceof Map<?, ?> said) || !mode.equals(said.get("mode"))) return null;
+            return said.get("failed") instanceof List<?> steps ? steps.stream().map(String::valueOf).toList() : List.of();
+        } catch (IOException | IllegalArgumentException e) {
+            Log.info("The Overdrive log is unreadable: " + e);
+            return null;
+        }
     }
 }

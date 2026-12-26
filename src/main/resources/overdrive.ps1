@@ -45,6 +45,8 @@ function Set-Throttling([string]$Hex) {
 $script:done = @()
 $script:failed = @()
 
+# Whatever goes wrong ends up in the log, which is where the app reads the outcome.
+try {
 if ($Mode -eq 'apply') {
     # Never overwrite an existing snapshot: it holds the user's original values.
     if (-not (Test-Path -LiteralPath $Snapshot)) {
@@ -110,6 +112,8 @@ else {
     if ("$($before.scan)" -like '*\javaw.exe') { Step 'Antivirus scan' { Remove-MpPreference -ExclusionProcess "$($before.scan)" } }
     if ($script:failed.Count -eq 0) { Remove-Item -LiteralPath $Snapshot }
 }
+}
+catch { $script:failed += "Everything after that ($($_.Exception.Message))" }
 
 [ordered]@{ mode = $Mode; done = $script:done; failed = $script:failed } |
     ConvertTo-Json | Set-Content -LiteralPath "$Snapshot.log" -Encoding UTF8

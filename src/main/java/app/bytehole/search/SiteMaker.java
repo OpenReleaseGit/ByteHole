@@ -49,6 +49,11 @@ final class SiteMaker {
         AccountNeeded(String message) { super(message); }
     }
 
+    /** The site lets only web browsers through, which ByteHole does not pretend to be. */
+    static final class BrowsersOnly extends IOException {
+        BrowsersOnly(String message) { super(message); }
+    }
+
     /** One way of asking the site. The address and inputs hold {@link #WORDS} where the search goes. */
     private record Ask(String address, boolean post, Map<String, String> inputs) {}
 
@@ -194,10 +199,19 @@ final class SiteMaker {
         Browser.Page page = form == null ? browser.read(address, Map.of()) : browser.send(address, form, Map.of());
         if (page.body() == null) return new Document(page.at().toString());
         Document document = Jsoup.parse(new ByteArrayInputStream(page.body()), null, page.at().toString());
-        if (page.status() == 401 || page.status() == 403) throw new IOException(document.title().toLowerCase(Locale.ROOT).contains("just a moment")
-                ? "it checks that visitors use a web browser, so ByteHole can't search it" : "it turned ByteHole away with error " + page.status());
+        if (browsersOnly(document)) throw new BrowsersOnly("it checks that visitors use a web browser, so ByteHole can't search it");
+        if (page.status() == 401 || page.status() == 403) throw new IOException("it turned ByteHole away with error " + page.status());
         if (page.status() != 200) throw new IOException("it answered with error " + page.status());
         return document;
+    }
+
+    private static boolean browsersOnly(Document page) {
+        String text = page.text().toLowerCase(Locale.ROOT);
+        return page.title().toLowerCase(Locale.ROOT).contains("just a moment") || text.length() < 2000 && text.contains("enable javascript and cookies to continue");
+    }
+
+    private static BrowsersOnly signInWithBrowser() {
+        return new BrowsersOnly("its sign-in only lets web browsers through, so your password was not checked" + COOKIE_HINT + ". If its search has the same check, ByteHole can't use the site");
     }
 
     private static String name(Document home) {
@@ -264,6 +278,8 @@ final class SiteMaker {
             try {
                 Document page = open(URI.create(next), null);
                 if (signInForm(page) != null) return page;
+            } catch (BrowsersOnly e) {
+                throw signInWithBrowser();
             } catch (IOException | IllegalArgumentException e) {
                 if (spent()) break;
             }
@@ -312,7 +328,9 @@ final class SiteMaker {
         sent.forEach((k, v) -> pairs.add(URLEncoder.encode(k, page.charset()) + "=" + URLEncoder.encode(v, page.charset())));
         requests++;
         Browser.Page answer = browser.send(URI.create(action), String.join("&", pairs), Map.of("Referer", page.location()));
-        return answer.body() == null ? new Document("") : Jsoup.parse(new ByteArrayInputStream(answer.body()), null, answer.at().toString());
+        Document said = answer.body() == null ? new Document("") : Jsoup.parse(new ByteArrayInputStream(answer.body()), null, answer.at().toString());
+        if (browsersOnly(said)) throw signInWithBrowser();
+        return said;
     }
 
     // ---- Finding the search ----
