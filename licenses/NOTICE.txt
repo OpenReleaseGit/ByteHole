@@ -10,6 +10,8 @@ Tracker list from ngosang/trackerslist              https://github.com/ngosang/t
 qrcode-generator by Kazuhiko Arase, MIT           https://github.com/kazuhikoarase/qrcode-generator
 jsoup (Jonathan Hedley), MIT                        https://jsoup.org
 SnakeYAML Engine, Apache License 2.0                https://bitbucket.org/snakeyaml/snakeyaml-engine
+SQLite, public domain, and SQLite JDBC (Taro L.
+  Saito), Apache License 2.0                      https://github.com/xerial/sqlite-jdbc
 
 Apache Commons Compress, IO, Lang and Codec,
   Apache License 2.0                              https://commons.apache.org
