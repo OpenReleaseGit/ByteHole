@@ -33,6 +33,8 @@ func Arguments(dir string, guarded bool, items []string) []string {
 		"--sun-misc-unsafe-memory-access=allow",
 		"-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8",
 		"-Dbytehole.program=" + dir,
+		"-Dbytehole.python=" + filepath.Join(dir, "python", "python.exe"),
+		"-Dbytehole.updater=true",
 		"-Dlibtorrent4j.jni.path=" + filepath.Join(app, "native", "libtorrent4j.dll"),
 	}
 	if guarded {

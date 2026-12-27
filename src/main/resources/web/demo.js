@@ -77,13 +77,16 @@ export function demoSearch() {
     result('Blender render benchmark results', 'DATA', 'Dataset', 'Dataset', 0, 2.2e9, -1, -1, 'Academic Torrents'),
     result('Charge (2022) making-of', 'OTHER', '', '', 2022, 2.2e9, 0, -1, 'Prowlarr'),
   ];
-  return { id: 1, query: 'blender', running: false, problems: [], waiting: [], results: results.map((r, n) => ({ ...r, n })), sources: [] };
+  return { id: 1, query: 'blender', category: 'all', running: false, problems: [], waiting: [], results: results.map((r, n) => ({ ...r, n })), sources: [] };
 }
 
 export function demoProviders() {
   const site = (id, name, about, state, more = {}) => ({ id, name, about, on: true, own: false, login: false, state, millis: 640, found: 34, at: 0, problem: null, restUntil: 0, fields: [], ...more });
   const field = (name, type, label, value = '') => ({ name, type, label, value, saved: !!value, options: [] });
-  return { version: 1, browserSignIn: false, limits: {}, servers: [{ name: 'Prowlarr', url: 'http://localhost:9696' }], providers: [
+  return { version: 1, browserSignIn: false, limits: {},
+    python: { available: true, bundled: true, version: '3.12.10' },
+    plugins: [{ id: 'sample_plugin', name: 'Sample qBittorrent Plugin', url: 'https://example.org', sourceUrl: 'https://example.org/sample_plugin.py', enabled: true, hasDownload: false, categories: ['all', 'movies', 'tv', 'software'] }],
+    servers: [{ name: 'Prowlarr', url: 'http://localhost:9696' }], providers: [
     site('fosstorrents', 'FOSS Torrents', 'Linux systems and open-source apps', 'GOOD'), site('academictorrents', 'Academic Torrents', 'Datasets, courses and papers', 'GOOD', { millis: 2300, found: 120 }),
     site('openfilms', 'Blender open films', 'Creative Commons films from Blender', 'UNTRIED', { on: false }), site('internet-archive', 'Internet Archive', 'Films, music, books and software', 'FAILING', { problem: 'it answered with error 500' }),
     site('ubuntu', 'Ubuntu releases', "Ubuntu's own desktop and server downloads", 'GOOD', { found: 8 }),

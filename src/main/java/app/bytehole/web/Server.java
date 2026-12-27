@@ -10,6 +10,7 @@ import app.bytehole.core.Home;
 import app.bytehole.core.Json;
 import app.bytehole.core.Log;
 import app.bytehole.core.Settings;
+import app.bytehole.core.Updater;
 import app.bytehole.engine.Downloads;
 import app.bytehole.engine.SessionView;
 import app.bytehole.engine.TorrentView;
@@ -22,6 +23,7 @@ import app.bytehole.net.Thumbs;
 import app.bytehole.net.Web;
 import app.bytehole.search.Provider;
 import app.bytehole.search.Providers;
+import app.bytehole.search.PythonPlugins;
 import app.bytehole.win.Overdrive;
 import app.bytehole.win.Windows;
 import app.bytehole.win.Opener;
@@ -69,6 +71,7 @@ public final class Server implements AutoCloseable {
     private final PhoneDoor phone;
     private final Assistant assistant;
     private final Scout scout;
+    private final Updater updater;
     /** The address of the last site that could not be added for want of an account. */
     private volatile String accountFor = "";
     private final AtomicInteger arrivals = new AtomicInteger();
@@ -78,6 +81,7 @@ public final class Server implements AutoCloseable {
         this.config = config;
         this.autopilot = autopilot;
         this.search = new Search(config);
+        this.updater = new Updater(home.data(), this::activeDownloadCount);
         this.phone = new PhoneDoor(config, this::handlePhone);
         this.overdrive = new Overdrive(home.data());
         if (overdrive.isForAnotherCopy()) autopilot.say("ByteHole has moved to a new folder. Turn Overdrive off and on again so it covers this one.");
@@ -114,9 +118,20 @@ public final class Server implements AutoCloseable {
         try {
             assistant.close();
         } finally {
+            updater.close();
             phone.open(false);
             http.stop(0);
         }
+    }
+
+    private int activeDownloadCount() {
+        if (downloads == null) return 0;
+        int n = 0;
+        for (TorrentView t : downloads.view().torrents()) {
+            TorrentView.Phase p = t.phase();
+            if (p == TorrentView.Phase.DOWNLOADING || p == TorrentView.Phase.METADATA || p == TorrentView.Phase.CHECKING || p == TorrentView.Phase.REBUILDING) n++;
+        }
+        return n;
     }
 
     private void openPhone() {
@@ -156,6 +171,10 @@ public final class Server implements AutoCloseable {
                 send(exchange, 200, "application/json", providerState());
             } else if (path.equals("/api/feeds") && exchange.getRequestMethod().equals("GET")) {
                 send(exchange, 200, "application/json", feedState());
+            } else if (path.equals("/api/update") && exchange.getRequestMethod().equals("GET")) {
+                send(exchange, 200, "application/json", updater.toJson());
+            } else if (path.startsWith("/api/update-") && exchange.getRequestMethod().equals("POST") && "1".equals(exchange.getRequestHeaders().getFirst("X-ByteHole"))) {
+                handleUpdate(exchange, path.substring(12), query);
             } else if (path.equals("/api/provider-browser-signin") && exchange.getRequestMethod().equals("POST") && "1".equals(exchange.getRequestHeaders().getFirst("X-ByteHole"))) {
                 byte[] body = exchange.getRequestBody().readNBytes(MAX_UPLOAD + 1);
                 if (body.length > MAX_UPLOAD) send(exchange, 413, "text/plain", "Too large");
@@ -267,7 +286,7 @@ public final class Server implements AutoCloseable {
                     .ifPresent(t -> open(t.extra().playable()));
             case "search" -> {
                 if (q.getOrDefault("q", "").isBlank()) return false;
-                search.start(q.get("q"));
+                search.start(q.get("q"), q.getOrDefault("cat", "all"));
             }
             case "grab" -> {
                 Search.Status s = search.status();
@@ -296,6 +315,27 @@ public final class Server implements AutoCloseable {
             }
             case "provider-remove" -> search.providers().remove(q.get("id"));
             case "providers-update" -> autopilot.say(search.providers().update());
+            case "plugin-install-url" -> {
+                String url = q.containsKey("url") ? q.get("url") : new String(body, StandardCharsets.UTF_8);
+                PythonPlugins.Outcome out = search.plugins().installFromUrl(url);
+                autopilot.say(out.message());
+                return out.ok();
+            }
+            case "plugin-install-file" -> {
+                PythonPlugins.Outcome out = search.plugins().installFromSource(q.getOrDefault("name", "plugin.py"), body, "");
+                autopilot.say(out.message());
+                return out.ok();
+            }
+            case "plugin-turn" -> search.plugins().toggle(q.get("id"), "1".equals(q.get("on")));
+            case "plugin-remove" -> search.plugins().remove(q.get("id"));
+            case "plugin-test" -> {
+                Provider p = search.plugins().provider(q.get("id"));
+                if (p == null) { autopilot.say("That Python plugin is gone."); return false; }
+                Providers.Answer ans = search.providers().ask(p, "linux", "all", java.time.Duration.ofSeconds(45));
+                tell(ans.problem(), p.name() + " is working (" + ans.found().size() + " found).");
+                return ans.problem() == null;
+            }
+            case "plugins-update" -> autopilot.say(search.plugins().updateAll());
             case "source-remove" -> search.remove(Integer.parseInt(q.get("n")));
             case "feed-add" -> tell(autopilot.feeds().add(q.getOrDefault("url", ""), q.getOrDefault("words", "")), "Feed added.");
             case "feed-remove" -> autopilot.feeds().remove(Integer.parseInt(q.get("n")));
@@ -376,6 +416,40 @@ public final class Server implements AutoCloseable {
         exchange.getResponseHeaders().add("Cache-Control", "private, max-age=3600");
         exchange.sendResponseHeaders(200, img.bytes().length);
         exchange.getResponseBody().write(img.bytes());
+    }
+
+    private void handleUpdate(HttpExchange exchange, String action, Map<String, String> query) throws IOException {
+        try {
+            switch (action) {
+                case "look" -> {
+                    updater.look();
+                    send(exchange, 200, "application/json", updater.toJson());
+                }
+                case "check" -> {
+                    updater.check();
+                    send(exchange, 200, "application/json", updater.toJson());
+                }
+                case "download" -> {
+                    updater.download();
+                    send(exchange, 200, "application/json", updater.toJson());
+                }
+                case "restart" -> {
+                    Map<String, Object> result = updater.installNow("1".equals(query.get("force")));
+                    Json j = new Json().object()
+                            .put("restarting", Boolean.TRUE.equals(result.get("restarting")))
+                            .put("holding", result.get("holding") instanceof Number n ? n.intValue() : 0)
+                            .endObject();
+                    send(exchange, 200, "application/json", j.toString());
+                }
+                default -> send(exchange, 404, "application/json", "{\"error\":\"Unknown update action\"}");
+            }
+        } catch (IOException e) {
+            int code = action.equals("check") ? 502 : action.equals("restart") ? 409 : 400;
+            send(exchange, code, "application/json", new Json().object().put("error", e.getMessage() == null ? "Update failed." : e.getMessage()).endObject().toString());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            send(exchange, 503, "application/json", "{\"error\":\"Stopped.\"}");
+        }
     }
 
     private void handleBrowserSignIn(HttpExchange exchange, byte[] body) throws IOException {
@@ -530,7 +604,7 @@ public final class Server implements AutoCloseable {
 
     private String searchState() {
         Search.Status s = search.status();
-        Json j = new Json().object().put("id", s.id()).put("query", s.query()).put("running", s.running());
+        Json j = new Json().object().put("id", s.id()).put("query", s.query()).put("category", s.category()).put("running", s.running());
         j.key("results").array();
         // Links stay here: some carry the key of the user's own search server.
         Map<Search.Result, Integer> places = new HashMap<>();
@@ -570,6 +644,16 @@ public final class Server implements AutoCloseable {
         }
         j.endArray().key("servers").array();
         for (Search.Source source : search.sources()) j.object().put("name", source.name()).put("url", source.url()).endObject();
+        j.endArray();
+        PythonPlugins.RuntimeInfo py = search.plugins().runtime();
+        j.key("python").object().put("available", py.available()).put("bundled", py.bundled()).put("version", py.version()).endObject();
+        j.key("plugins").array();
+        for (PythonPlugins.Plugin p : search.plugins().list()) {
+            j.object().put("id", p.id()).put("name", p.name()).put("url", p.url()).put("sourceUrl", p.sourceUrl())
+                    .put("enabled", p.enabled()).put("hasDownload", p.hasDownload()).key("categories").array();
+            for (String c : p.categories()) j.value(c);
+            j.endArray().endObject();
+        }
         return j.endArray().endObject().toString();
     }
 

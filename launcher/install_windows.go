@@ -41,12 +41,12 @@ var changes = []struct{ record, name string }{
 }
 
 // What the installer puts in its folder. Removing ByteHole deletes these and nothing else there.
-var installed = []string{exeName, "app", "runtime"}
+var installed = []string{exeName, "app", "runtime", "python"}
 
 // What the app keeps in its data folder: these folders, and files of these kinds next to them. Copying and removing
 // go by this list, so a download someone saved in there is never touched. Add to it when the app stores something new.
 var (
-	dataFolders = []string{"torrents", "inbox", "voice"}
+	dataFolders = []string{"torrents", "inbox", "voice", "plugins", "update"}
 	dataKinds   = []string{".properties", ".state", ".txt", ".json", ".ps1", ".log", ".lock", ".dat", ".tmp"}
 )
 

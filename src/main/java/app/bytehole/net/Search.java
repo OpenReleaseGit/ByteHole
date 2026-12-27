@@ -5,6 +5,7 @@ import app.bytehole.core.Json;
 import app.bytehole.core.Log;
 import app.bytehole.search.Provider;
 import app.bytehole.search.Providers;
+import app.bytehole.search.PythonPlugins;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -42,7 +43,11 @@ public final class Search {
      * One search as it stands. {@code id} grows with every new search. {@code results} are best first and change order as
      * sources answer; a result's place in {@code arrivals} never changes. {@code waiting} names the sources still searching.
      */
-    public record Status(int id, String query, boolean running, List<Result> results, List<String> problems, List<Result> arrivals, List<String> waiting) {}
+    public record Status(int id, String query, String category, boolean running, List<Result> results, List<String> problems, List<Result> arrivals, List<String> waiting) {
+        public Status(int id, String query, boolean running, List<Result> results, List<String> problems, List<Result> arrivals, List<String> waiting) {
+            this(id, query, "all", running, results, problems, arrivals, waiting);
+        }
+    }
 
     private static final String STORE = "searchSources";
     private static final int MAX_RESULTS = 200;
@@ -50,11 +55,13 @@ public final class Search {
 
     private final Config config;
     private final Providers providers;
+    private final PythonPlugins plugins;
     private final Thumbs thumbs;
-    private volatile Status status = new Status(0, "", false, List.of(), List.of(), List.of(), List.of());
+    private volatile Status status = new Status(0, "", "all", false, List.of(), List.of(), List.of(), List.of());
 
     public Search(Config config) {
         this.config = config;
+        this.plugins = new PythonPlugins(config);
         providers = new Providers(config, List.of(
                 new ListProvider("fosstorrents", "FOSS Torrents", "Linux systems and open-source apps", "https://fosstorrents.com/feed/torrents.xml", config.beside("catalog-foss.txt")),
                 new ListProvider("academictorrents", "Academic Torrents", "Datasets, courses and papers", "https://academictorrents.com/database.xml", config.beside("catalog-academic.txt")),
@@ -65,6 +72,8 @@ public final class Search {
     public Status status() { return status; }
 
     public Providers providers() { return providers; }
+
+    public PythonPlugins plugins() { return plugins; }
 
     // ---- Sources ----
 
@@ -115,6 +124,7 @@ public final class Search {
 
     private List<Provider> searched() {
         List<Provider> all = new ArrayList<>(providers.active());
+        all.addAll(plugins.activeProviders());
         for (Source source : sources()) all.add(new Server(source));
         return all;
     }
@@ -127,16 +137,20 @@ public final class Search {
 
     // ---- Searching ----
 
-    /** Starts a search. Results appear in {@link #status()} as each source answers. */
-    public synchronized void start(String query) {
+    /** Starts a search across all categories. */
+    public synchronized void start(String query) { start(query, "all"); }
+
+    /** Starts a category-aware search (e.g. qBittorrent categories). Results appear in {@link #status()} as each source answers. */
+    public synchronized void start(String query, String category) {
         String text = query.strip();
+        String cat = category == null || category.isBlank() ? "all" : category.strip().toLowerCase(java.util.Locale.ROOT);
         List<Provider> all = searched();
         providers.keepUpdated();
         int id = status.id() + 1;
-        status = new Status(id, text, !all.isEmpty(), List.of(), all.isEmpty() ? List.of("Every place to search is turned off.") : List.of(),
+        status = new Status(id, text, cat, !all.isEmpty(), List.of(), all.isEmpty() ? List.of("Every place to search is turned off.") : List.of(),
                 List.of(), all.stream().map(Provider::name).toList());
         for (Provider provider : all) {
-            Thread.ofVirtual().name("search").start(() -> merge(id, provider, providers.ask(provider, text, PATIENCE)));
+            Thread.ofVirtual().name("search").start(() -> merge(id, provider, providers.ask(provider, text, cat, PATIENCE)));
         }
     }
 
@@ -152,8 +166,11 @@ public final class Search {
         return List.copyOf(found);
     }
 
-    /** Fetches a result as a torrent file or magnet link, through the site it came from. */
-    public Web.Reply fetch(Result result) throws IOException, InterruptedException { return providers.fetch(result); }
+    /** Fetches a result as a torrent file or magnet link, through the site or Python plugin it came from. */
+    public Web.Reply fetch(Result result) throws IOException, InterruptedException {
+        for (Provider p : plugins.allProviders()) if (p.name().equals(result.source())) return p.fetch(result);
+        return providers.fetch(result);
+    }
 
     /** Fetches and validates a thumbnail for a search result (provider image or external artwork fallback). */
     public Thumbs.Image fetchThumb(Result result) throws InterruptedException { return thumbs.get(result); }
@@ -170,7 +187,7 @@ public final class Search {
         List<String> problems = new ArrayList<>(status.problems()), waiting = new ArrayList<>(status.waiting());
         if (answer.problem() != null) problems.add(answer.problem());
         waiting.remove(provider.name());
-        status = new Status(id, status.query(), !waiting.isEmpty(), best(status.query(), arrivals), problems, List.copyOf(arrivals), List.copyOf(waiting));
+        status = new Status(id, status.query(), status.category(), !waiting.isEmpty(), best(status.query(), arrivals), problems, List.copyOf(arrivals), List.copyOf(waiting));
     }
 
     /** A search server the user runs, asked like any other provider. */

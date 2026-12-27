@@ -9,6 +9,7 @@ import { createDownloads, isStopped, percentText as percent, speedOf } from './d
 import { createPicker } from './picker.js';
 import { createStrip } from './strip.js';
 import { createAssistant, isQuestion } from './assistant.js';
+import { createUpdater } from './update.js';
 import qrcode from './vendor/qrcode.js';
 
 const params = new URLSearchParams(location.search);
@@ -31,6 +32,7 @@ async function send(op, query = {}, body) {
 
 const providers = createProviders({ send, demo });
 const discover = createDiscover({ send, toast, demo, providers, drawAnswers: (body) => assistant.draw(body) });
+const updater = createUpdater({ toast, demo, onStateChange: () => { if (!$('settings').hidden && settingsTab === 'app') renderSettings(false); } });
 const review = createReview({ send, demo });
 const picker = createPicker({ send, demo });
 const chooseFolder = () => picker.open(state.settings.chosenDir, true, (path) => send('folder', { path }));
@@ -434,6 +436,8 @@ const TABS = {
     ['closeToTray', 'Keep running when I close the window', 'ByteHole stays in the hidden icons by the clock. Right-click it there to quit.'],
     ['topDock', 'Dock to the top of the screen when minimized', 'A slim bar with the black hole and your downloads.'],
     ['dockShows', 'The dock shows', '', { cycle: 'Each in turn', overall: 'Overall status' }, (s) => s.topDock === 'true'],
+    ['#', 'Updates'],
+    ['updates'],
     ['#', 'Phone'],
     ['phoneRemote'],
     ['#', 'Setup'],
@@ -496,6 +500,8 @@ function settingRow([key, title, hint, kind, when]) {
       make('p', '', 'Malware in a download would go unnoticed until you copy it somewhere else. Keep the other protections on.'),
       make('span', 'pair', '', action('Stop checking', () => { confirmUnscanned = false; send('rule', { kind: key, on: 1 }); renderSettings(true); }),
         action('Cancel', () => { confirmUnscanned = false; renderSettings(true); }))));
+  } else if (key === 'updates') {
+    return updater.renderSettingsRow(field);
   } else if (key === 'wizard') {
     row = field('Setup', 'Walk through the first-run choices again.');
     row.append(action('Run setup', () => { $('settings').hidden = true; openWizard(); }));
@@ -549,7 +555,7 @@ function phoneCode() {
 /** Rebuilds the page when asked to; between polls it only refreshes what can change behind the user's back. */
 function renderSettings(rebuild) {
   const body = $('settings-body');
-  const key = settingsTab + (settingsTab === 'assistant' ? assistant.settingsKey() : '') + state.settings.downloadDir + state.overdrive.on + shellStatus.default + shellStatus.startup + state.settings.watchDir + state.phone + state.settings.whenDone + JSON.stringify(state.rules);
+  const key = settingsTab + (settingsTab === 'assistant' ? assistant.settingsKey() : '') + (settingsTab === 'app' ? updater.settingsKey() : '') + state.settings.downloadDir + state.overdrive.on + shellStatus.default + shellStatus.startup + state.settings.watchDir + state.phone + state.settings.whenDone + JSON.stringify(state.rules);
   if (!rebuild && (body.dataset.key === key || body.contains(document.activeElement) && document.activeElement.matches('input'))) return;
   const scrolled = body.scrollTop;
   body.dataset.key = key;
@@ -758,7 +764,8 @@ $('dock').addEventListener('pointerover', (e) => {
   tip.style.opacity = 1;
 });
 $('dock').addEventListener('pointerout', () => { $('tip').style.opacity = 0; });
-$('link').addEventListener('click', () => { $('link-card').hidden = !$('link-card').hidden; });
+$('link').addEventListener('click', () => { updater.closeCard(); $('link-card').hidden = !$('link-card').hidden; });
+$('update-chip').addEventListener('click', () => { $('link-card').hidden = true; });
 scene.onPick((id) => { if (strip.current() === 'full') id === selectedId ? select(null) : id ? pick(id) : select(null); });
 document.addEventListener('click', (e) => {
   const close = e.target.closest('[data-close]');
@@ -773,6 +780,7 @@ document.addEventListener('click', (e) => {
   $('menu').hidden = true;
   if (!e.target.closest('#discover, #lightbox, #omni, #menu, [data-act=feeds]') && e.target.isConnected) discover.close();
   if (!e.target.closest('#link-card, #link')) $('link-card').hidden = true;
+  if (!e.target.closest('#update-card, #update-chip')) updater.closeCard();
 });
 addEventListener('keydown', (e) => {
   const typing = e.target.matches?.('input, select') && e.target.offsetParent !== null;   // a field in a closed panel does not count
@@ -786,6 +794,7 @@ addEventListener('keydown', (e) => {
     else if (!$('discover').hidden) { discover.close(); $('omni-input').blur(); }
     else if (!$('settings').hidden) $('settings').hidden = true;
     else if (!$('link-card').hidden) $('link-card').hidden = true;
+    else if (updater.isCardOpen()) updater.closeCard();
     else if (selectedId) select(null);
   } else if (e.ctrlKey && e.key.toLowerCase() === 'o') { e.preventDefault(); ACTIONS.add(); }
   else if (typing || !$('wizard').hidden || !$('review').hidden || !$('picker').hidden || !$('lightbox').hidden) return;

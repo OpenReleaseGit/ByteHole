@@ -8,7 +8,7 @@ export function createProviders({ send, demo }) {
   const open = new Set(), busy = new Set();
   // The site being added and the account for it, kept while the list is drawn again.
   const blank = { username: '', password: '', cookie: '', userAgent: '' };
-  let address = '', account = { ...blank }, wants = false, making = false, signingIn = false;
+  let address = '', account = { ...blank }, wants = false, making = false, signingIn = false, pluginUrl = '', installingPlugin = false;
 
   const read = async () => (demo ? demoProviders() : (await fetch('/api/providers')).json());
 
@@ -34,6 +34,7 @@ export function createProviders({ send, demo }) {
       maker(again, hasBrowserSignIn),
       ...state.providers.map((p) => site(p, again, hasBrowserSignIn)),
       extras(state, again),
+      ...pythonPlugins(state, again),
       make('h3', '', 'Search servers you run'), ...servers(state.servers, again));
   }
 
@@ -205,6 +206,103 @@ export function createProviders({ send, demo }) {
     const update = action('Check for new sites', async () => { update.disabled = true; await send('providers-update'); again(); }, 'ghost');
     return make('div', 'row', '', make('p', 'faint', 'The included sites update by themselves once a day. If you have a site file (Jackett or Cardigann YAML), you can add it too.'),
       make('span', 'pair', '', update, action('Add a site file', () => file.click(), 'ghost'), file));
+  }
+
+  function pythonPlugins(state, again) {
+    const py = state.python || { available: false, bundled: false, version: '' };
+    const list = state.plugins || [];
+    const status = make('span', 'seeds', '', make('i', 'dot'),
+      py.available ? (py.bundled ? `Bundled Python ${py.version}` : `Python ${py.version || '3'}`) : 'Python runtime missing');
+    status.dataset.level = py.available ? 'good' : 'warn';
+    const heading = make('div', 'row plugin-head', '', make('h3', '', 'Python search plugins (qBittorrent)'), status);
+
+    const urlInput = make('input');
+    urlInput.placeholder = 'Raw .py plugin URL (e.g. https://raw.githubusercontent.com/.../plugin.py)';
+    urlInput.setAttribute('aria-label', 'qBittorrent Python plugin URL');
+    urlInput.spellcheck = false;
+    urlInput.value = pluginUrl;
+    urlInput.disabled = installingPlugin || !py.available;
+    urlInput.addEventListener('input', () => { pluginUrl = urlInput.value; });
+
+    const installBtn = make('button', 'primary', installingPlugin ? 'Installing…' : 'Install plugin');
+    installBtn.disabled = installingPlugin || !py.available;
+    const urlForm = make('form', 'adder', '', urlInput, installBtn);
+    urlForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!pluginUrl.trim()) return;
+      installingPlugin = true;
+      again();
+      const ok = await send('plugin-install-url', {}, pluginUrl.trim());
+      if (ok) pluginUrl = '';
+      installingPlugin = false;
+      again();
+    });
+
+    const fileInput = make('input');
+    fileInput.type = 'file';
+    fileInput.accept = '.py';
+    fileInput.hidden = true;
+    fileInput.addEventListener('change', async () => {
+      const f = fileInput.files[0];
+      if (!f) return;
+      installingPlugin = true;
+      again();
+      await send('plugin-install-file', { name: f.name }, await f.text());
+      installingPlugin = false;
+      again();
+    });
+
+    const actions = make('span', 'pair');
+    const uploadBtn = action('Upload .py file', () => fileInput.click(), 'ghost');
+    uploadBtn.disabled = installingPlugin || !py.available;
+    actions.append(uploadBtn, fileInput);
+    if (list.some((p) => p.sourceUrl)) {
+      const updBtn = action('Check plugin updates', async () => {
+        updBtn.disabled = true;
+        await send('plugins-update');
+        again();
+      }, 'ghost');
+      updBtn.disabled = installingPlugin || !py.available;
+      actions.append(updBtn);
+    }
+
+    const intro = make('div', 'row', '',
+      make('p', 'faint', 'Compatible with standard qBittorrent Python search plugins (nova3). Install from a URL or upload a local .py file.'),
+      actions);
+
+    const rows = list.map((p) => {
+      const pBusy = busy.has('py:' + p.id);
+      const cats = (p.categories || []).filter((c) => c && c !== 'all').join(', ');
+      const meta = [p.url?.replace(/^https?:\/\//, ''), cats ? `categories: ${cats}` : 'all categories'].filter(Boolean).join('  ·  ');
+      const turn = toggle(p.enabled, async (on, button) => {
+        button.classList.toggle('on', on);
+        await send('plugin-turn', { id: p.id, on: on ? 1 : 0 });
+        again();
+      });
+      turn.setAttribute('aria-label', 'Enable plugin ' + p.name);
+      turn.setAttribute('aria-checked', String(p.enabled));
+      const testBtn = action(pBusy ? 'Testing…' : 'Test', async () => {
+        busy.add('py:' + p.id);
+        again();
+        await send('plugin-test', { id: p.id });
+        busy.delete('py:' + p.id);
+        again();
+      }, 'ghost');
+      testBtn.disabled = pBusy || !py.available;
+      const removeBtn = action('Remove', async () => {
+        busy.add('py:' + p.id);
+        again();
+        await send('plugin-remove', { id: p.id });
+        busy.delete('py:' + p.id);
+        again();
+      }, 'ghost');
+      removeBtn.disabled = pBusy;
+      const dot = make('span', 'seeds', '', make('i', 'dot'), p.enabled ? 'active' : 'off');
+      dot.dataset.level = p.enabled ? 'good' : 'none';
+      return make('div', 'site', '', make('div', '', '', make('b', '', p.name), make('small', 'faint', meta)), dot, make('span', 'pair', '', testBtn, removeBtn), turn);
+    });
+
+    return [heading, urlForm, intro, ...rows];
   }
 
   function servers(list, again) {
