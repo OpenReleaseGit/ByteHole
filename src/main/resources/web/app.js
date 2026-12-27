@@ -107,6 +107,7 @@ function render() {
 
   const link = state.link;
   $('link').dataset.level = link.level;
+  $('link').title = link.label;
   text($('link-label'), link.label);
   text($('link-title'), link.label);
   text($('link-adapter'), link.signal ? `${link.signal}% signal` : link.adapter);
@@ -802,7 +803,7 @@ addEventListener('keydown', (e) => {
   else if (e.key === '/' || e.ctrlKey && e.key.toLowerCase() === 'f') { e.preventDefault(); $('omni-input').focus(); }
   else if (e.key === ' ' && current) { e.preventDefault(); send(current.phase === 'paused' || current.phase === 'done' ? 'resume' : 'pause', { id: current.id }); }
   else if (e.key === 'Delete' && current) { $('d-confirm').hidden = false; $('d-actions').hidden = true; }
-  else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && state?.torrents.length) {
+  else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && $('discover').hidden && state?.torrents.length) {
     const i = state.torrents.findIndex((t) => t.id === selectedId), n = state.torrents.length;
     select(state.torrents[(i + (e.key === 'ArrowDown' ? 1 : n - 1) + (i < 0 && e.key === 'ArrowUp' ? 1 : 0)) % n].id);
   }

@@ -1,7 +1,7 @@
 {
-  "version": 3,
+  "version": 4,
   "files": {
-    "internet-archive.yml": "ea20eba32483d664dc004e90f28c51aa2cf1af36625979e2b60034c4836633ba",
+    "internet-archive.yml": "892db0bbcb1287b7a89110c1d269809d148796e9ccc7a71ce8f30e55dbcd4f8f",
     "rutracker.yml": "53d719fc24f5bba599de978d1d779cdfbc6278bcc6325f967caf02a018526bbc",
     "ubuntu.yml": "86b0cd2026a909b82d137afa169f1cc34d2a26ff99d136fb5d84692dc6aa8a5a"
   }

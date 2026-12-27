@@ -469,12 +469,20 @@ final class SiteProvider implements Provider {
                 break;
             }
         }
+        String page = "";
+        String rawDetails = fields.getOrDefault("details", "").strip();
+        if (!rawDetails.isEmpty() && !rawDetails.startsWith("magnet:")) {
+            URI resolvedPage = resolveOrNull(at, rawDetails);
+            if (resolvedPage != null && ("http".equalsIgnoreCase(resolvedPage.getScheme()) || "https".equalsIgnoreCase(resolvedPage.getScheme()))) {
+                page = resolvedPage.toString();
+            }
+        }
         Matcher year = YEAR.matcher(fields.getOrDefault("year", "") + " " + fields.getOrDefault("date", ""));
         int parsedYear = year.find() ? Integer.parseInt(year.group()) : 0;
         Classifier.Classification c = Classifier.classify(new Classifier.Hints(title, List.of(), categories, link, site.id(), parsedYear));
         return new Result(title, size(fields.getOrDefault("size", "")), (int) number(fields.getOrDefault("seeders", "")),
                 (int) number(fields.getOrDefault("leechers", "")), site.name(), link,
-                c.type(), c.label(), c.sub(), c.year(), number(fields.getOrDefault("grabs", "")), fields.getOrDefault("license", ""), image);
+                c.type(), c.label(), c.sub(), c.year(), number(fields.getOrDefault("grabs", "")), fields.getOrDefault("license", ""), image, page);
     }
 
     // ---- Reading fields ----
@@ -654,6 +662,18 @@ final class SiteProvider implements Provider {
         Browser.Page page = browser.send(imageUri, null, headers);
         if (page.status() != 200 || Browser.isChallenge(page) || page.body() == null) return null;
         return new Thumbs.Raw(page.body(), page.header("content-type"), page.at());
+    }
+
+    @Override
+    public String fetchPage(URI pageUri) throws IOException, InterruptedException {
+        if (pageUri == null || pageUri.getHost() == null || !isSameSite(pageUri.getHost())) return null;
+        if (!site.login().isEmpty()) ensureSignedIn();
+        Map<String, String> headers = new HashMap<>(headers(site.search(), values()));
+        headers.put("Referer", activeLink.toString());
+        Browser.Page page = browser.read(pageUri, headers);
+        if (Browser.isChallenge(page)) throw new SignInNeeded(CHALLENGE_MSG);
+        if (page.status() != 200 || page.body() == null) throw new IOException("it answered with error " + page.status());
+        return page.text(pageCharset(page));
     }
 
     private boolean isSameSite(String host) {

@@ -39,6 +39,9 @@ public interface Provider {
     /** Fetches a same-site thumbnail image using this provider's session, or returns null when the host is external. */
     default Thumbs.Raw fetchImage(URI imageUri) throws IOException, InterruptedException { return null; }
 
+    /** Fetches a same-site details HTML page using this provider's session, or returns null when the host is external. */
+    default String fetchPage(URI pageUri) throws IOException, InterruptedException { return null; }
+
     /** Checks the user's sign-in details against the site. */
     default void signIn() throws IOException, InterruptedException {}
 

@@ -33,9 +33,11 @@ export function demoState(seconds, options = {}) {
     };
   });
   const live = torrents.reduce((sum, t) => sum + t.live, 0);
-  const link = options.wifi
-    ? { kind: 'wifi', level: 'bad', label: 'Wi-Fi · 2.4 GHz · 72 Mbps', adapter: 'Intel Wi-Fi 6 AX201', mbps: 72, signal: 41, radio: '802.11n', vpn: false, tips: ['A network cable would be faster and steadier, and this PC has a port for one.', 'The signal is only 41%. Move closer to the router.', 'You are on the crowded 2.4 GHz band. Join the 5 GHz network if your router has one.'] }
-    : { kind: 'ethernet', level: 'good', label: 'Ethernet · 1 Gbps', adapter: 'Intel Ethernet Controller I226-V', mbps: 1000, signal: 0, radio: '', vpn: false, tips: ['Wired is the best case for downloads.'] };
+  const link = options.wifi === '5g'
+    ? { kind: 'wifi', level: 'good', label: 'Wi-Fi · 5 GHz · 2.4 Gbps', adapter: 'Intel Wi-Fi 6E AX211', mbps: 2400, signal: 92, radio: '802.11ax', vpn: false, tips: ['Fast 5 GHz Wi-Fi connection.'] }
+    : options.wifi
+      ? { kind: 'wifi', level: 'bad', label: 'Wi-Fi · 2.4 GHz · 72 Mbps', adapter: 'Intel Wi-Fi 6 AX201', mbps: 72, signal: 41, radio: '802.11n', vpn: false, tips: ['A network cable would be faster and steadier, and this PC has a port for one.', 'The signal is only 41%. Move closer to the router.', 'You are on the crowded 2.4 GHz band. Join the 5 GHz network if your router has one.'] }
+      : { kind: 'ethernet', level: 'good', label: 'Ethernet · 1 Gbps', adapter: 'Intel Ethernet Controller I226-V', mbps: 1000, signal: 0, radio: '', vpn: false, tips: ['Wired is the best case for downloads.'] };
   return {
     windows: true, arrivals: 0,
     session: { live, true: live * 0.96, up: 2.9e6, connected: torrents.reduce((sum, t) => sum + t.connected, 0), dht: 412, reachable: true, portMapped: true, port: 41872, uploadCap: 0, peak: 9e7, free: 412e9, gentle: false, guarded: !!options.guarded,
@@ -60,24 +62,127 @@ export function demoTalk(state) {
       cards: [{ id: 9, label: 'Get Debian 14.2 netinst amd64', why: '390 seeds, same size as yours', state: 'open' }] }] };
 }
 
+function demoThumb(bg1, bg2, accent, caption) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="220" viewBox="0 0 160 220"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${bg1}"/><stop offset="100%" stop-color="${bg2}"/></linearGradient></defs><rect width="160" height="220" fill="url(#g)"/><circle cx="80" cy="86" r="38" fill="none" stroke="${accent}" stroke-width="5" opacity=".9"/><circle cx="80" cy="86" r="18" fill="${accent}" opacity=".28"/><text x="80" y="176" text-anchor="middle" fill="#f4eefc" font-family="sans-serif" font-size="16" font-weight="700">${caption}</text></svg>`;
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+}
+
 export function demoSearch() {
-  const result = (title, type, label, sub, year, bytes, seeds, popularity, source, license = '', thumb = false) => (
-    { title, type, label, sub, thumb, year, size: bytes, seeds, peers: 3, popularity, source, license }
+  const result = (title, type, label, sub, year, bytes, seeds, peers, popularity, source, opts = {}) => (
+    { title, type, label, sub, thumb: !!opts.thumbUrl, thumbUrl: opts.thumbUrl || '', year, size: bytes, seeds, peers, popularity, source, license: opts.license || '', magnet: opts.magnet ?? true, page: opts.page ?? true }
   );
-  const archive = 'Internet Archive', foss = 'FOSS Torrents';
+  const archive = 'Internet Archive', rutracker = 'RuTracker', foss = 'FOSS Torrents';
   const results = [
-    result('Blender Open Movies Collection 4K', 'VIDEO', 'Movie', 'Movie', 0, 48e9, 214, -1, 'Prowlarr', '', true),
-    result('Blender 5.1.0 - Windows (x86_64)', 'SOFTWARE', 'Windows', 'Windows', 2026, -1, -1, -1, foss),
-    result('Sintel', 'VIDEO', 'Movie', 'Movie', 2010, -1, -1, -1, 'Blender open films', 'Creative Commons', true),
-    result('Big Buck Bunny', 'VIDEO', 'Movie', 'Movie', 2008, 9.2e8, -1, 1482000, archive, 'Creative Commons', true),
-    result('Blender Fundamentals S01E01 1080p', 'VIDEO', 'TV series', 'TV series', 2024, 2.4e9, 41, -1, 'Prowlarr', '', true),
-    result('Ubuntu Studio 26.04 amd64.iso', 'SYSTEM', 'Linux OS', 'Linux', 2026, 5.4e9, 320, -1, foss),
-    result('Learning Blender: a complete illustrated guide to modelling, lighting, animation and rendering for beginners', 'BOOK', 'eBook', 'eBook', 2019, 8.5e7, -1, 21400, archive, 'Creative Commons', true),
-    result('Blender Institute soundtrack', 'AUDIO', 'Soundtrack', 'Soundtrack', 2012, 3.1e8, -1, 8300, archive, '', true),
-    result('Blender render benchmark results', 'DATA', 'Dataset', 'Dataset', 0, 2.2e9, -1, -1, 'Academic Torrents'),
-    result('Charge (2022) making-of', 'OTHER', '', '', 2022, 2.2e9, 0, -1, 'Prowlarr'),
+    result('reFX - Nexus 5.1.2 VSTi, VST3, AAX [WIN x64] {CE-V.R}', 'SOFTWARE', 'Windows plugin', 'Audio plugin', 2024, 12.3e9, 400, 54, 37200, rutracker),
+    result('reFX - Nexus 4.5.13 STANDALONE, VSTi, VST3, AU, AAX macOS', 'SOFTWARE', 'macOS plugin', 'Audio plugin', 2024, 8.9e9, 142, 19, 14600, rutracker),
+    result('reFX - Nexus Expansion: Future Bass & EDM Vol. 2 [Soundbank & Presets]', 'AUDIO', 'Sample pack', 'Sample pack', 2024, 3.4e9, 96, 12, 8900, rutracker),
+    result('Splice Sounds - Lex Luger Drumkit (WAV, AIF)', 'AUDIO', 'Sample pack', 'Sample pack', 2024, 1.4e9, 78, 9, 6400, rutracker),
+    result('Nexus (2024) 2160p UHD BluRay x265 HDR10', 'VIDEO', 'Movie', 'Movie', 2024, 21.4e9, 288, 41, -1, 'Prowlarr', { thumbUrl: demoThumb('#28143d', '#0f0c1d', '#ffb4ec', 'NEXUS') }),
+    result('Nexus Chronicles S01E01-E08 Complete 1080p WEB-DL', 'VIDEO', 'TV series', 'TV series', 2025, 14.6e9, 118, 23, -1, 'Prowlarr', { thumbUrl: demoThumb('#142544', '#0b0e1e', '#7fe3ff', 'S01') }),
+    result('Nexus: The Jupiter Incident [GOG] Complete Edition', 'GAME', 'PC game', 'PC', 2021, 2.1e9, 52, 6, 4200, rutracker, { thumbUrl: demoThumb('#211647', '#0d0c1f', '#b79eff', 'GAME') }),
+    result('Ubuntu Studio 26.04 LTS Nexus Audio Edition amd64.iso', 'SYSTEM', 'Linux OS', 'Linux', 2026, 4.8e9, 320, 18, -1, foss),
+    result('Nexus: A Brief History of Information Networks (EPUB + PDF)', 'BOOK', 'eBook', 'eBook', 2024, 18.4e6, -1, -1, 42100, archive, { license: 'Creative Commons', magnet: false, thumbUrl: demoThumb('#362312', '#120e1b', '#ffc46b', 'BOOK') }),
+    result('Nexus Synthwave Anthology (2018-2024) [FLAC 24-bit]', 'AUDIO', 'Album', 'Album', 2024, 1.1e9, -1, -1, 14800, archive, { magnet: false, thumbUrl: demoThumb('#10313d', '#0d0e1c', '#7fe3ff', 'FLAC') }),
+    result('NexusFont 2.7.1 Portable x64 Windows', 'SOFTWARE', 'Windows', 'Windows', 2025, 42e6, 28, 2, -1, foss),
+    result('Nexus Large-Scale Audio Benchmark Dataset v3', 'DATA', 'Dataset', 'Dataset', 2025, 6.7e9, 14, 3, -1, 'Academic Torrents', { magnet: false }),
+    result('Scarlet Nexus Ultimate Edition [FitGirl Repack]', 'GAME', 'PC game', 'PC', 2022, 11.2e9, 3, 11, -1, 'Prowlarr', { page: false }),
+    result('Nexus Archive Unsorted Notes (2019)', 'OTHER', '', '', 2019, 640e6, 0, 1, 510, archive, { magnet: false }),
   ];
-  return { id: 1, query: 'blender', category: 'all', running: false, problems: [], waiting: [], results: results.map((r, n) => ({ ...r, n })), sources: [] };
+  return { id: 1, query: 'nexus', category: 'all', running: false, problems: [], waiting: [], results: results.map((r, n) => ({ ...r, n })), sources: [] };
+}
+
+export function demoPostDetails(r) {
+  if (r.title.includes('Nexus 5.1.2')) {
+    return {
+      author: 'AudioMaster',
+      posted: '18 Nov 2024 · 14:22',
+      categoryPath: 'Pro Audio › Virtual Instruments › VSTi & Synthesizers',
+      fields: [
+        ['Version', '5.1.2 (Build 5120)'],
+        ['Developer', 'reFX Audio Software'],
+        ['Format', 'STANDALONE, VSTi, VST3, AAX'],
+        ['Architecture', '64-bit (x64)'],
+        ['Platform', 'Windows 10 / 11'],
+        ['Release group', 'CE-V.R (pre-activated)'],
+        ['Interface', 'English'],
+        ['Content size', '12.3 GB Factory Library + Core'],
+      ],
+      summary: 'Nexus 5 is a next-generation ROMpler and synthesizer workstation built for electronic, pop, hip-hop, and film scoring production. Version 5 introduces a redesigned vector librarian, real-time sample slicing, multi-layer arpeggiator lanes, and full backward compatibility with Nexus 2, 3, and 4 libraries.\n\nThis release includes the complete factory content bank alongside updated routing presets and low-latency ASIO standalone mode. No separate hardware dongle is required.',
+      spoilers: [
+        {
+          title: 'Included Factory & Bonus Banks (6)',
+          body: '• Factory Presets 5.1 (1,450+ presets)\n• Classic Trance & Eurodance Core\n• Modern Trap & 808 Essentials\n• Analog Pads & Cinema Textures\n• Plucks, Arps & Melodic Leads\n• Drum Transients & FX Sweeps',
+        },
+        {
+          title: 'Installation Notes',
+          body: '1. Run Setup Nexus v5.1.2.exe as Administrator.\n2. Point the Nexus Content folder to an SSD with at least 15 GB free.\n3. Rescan VST3/AAX plugin directories inside your DAW (FL Studio, Ableton Live, Cubase, Logic).\n4. Launch standalone once to index the preset library.',
+        },
+      ],
+      files: [],
+      sourceUrl: 'https://rutracker.org/forum/viewtopic.php?t=6594210',
+      note: '',
+    };
+  }
+  if (r.title.includes('Lex Luger Drumkit')) {
+    return {
+      author: 'BeatVault',
+      posted: '04 Oct 2024 · 21:08',
+      categoryPath: 'Samples & Soundbanks › Drum Kits & One-Shots',
+      fields: [
+        ['Publisher', 'Splice Sounds'],
+        ['Format', 'WAV (24-bit / 44.1 kHz), AIF'],
+        ['Contents', '420 one-shots, 808s, snares, hi-hat rolls & FX'],
+        ['Compatibility', 'Any DAW (FL Studio, Ableton, Logic, MPC)'],
+      ],
+      summary: 'Official Lex Luger signature trap drum kit curated from classic Atlanta production sessions. Includes punchy 808 subs tuned to C, crisp layered claps, brass stabs, risers, and clean royalty-free WAV one-shots ready for immediate drag-and-drop.',
+      spoilers: [
+        {
+          title: 'Folder Breakdown',
+          body: '• 01_808s_and_Subs (64 files)\n• 02_Kicks (48 files)\n• 03_Snares_and_Claps (92 files)\n• 04_HiHats_and_Percs (118 files)\n• 05_FX_Chants_and_Stabs (98 files)',
+        },
+      ],
+      files: [],
+      sourceUrl: 'https://rutracker.org/forum/viewtopic.php?t=6511092',
+      note: '',
+    };
+  }
+  if (r.source === 'Internet Archive') {
+    return {
+      author: 'Open Library Community',
+      posted: r.year ? String(r.year) : '2024',
+      categoryPath: 'Internet Archive › Community Texts & Media',
+      fields: [
+        ['Source', r.source],
+        ['Category', r.label || 'Archive item'],
+        ['License', r.license || 'Public / Open Access'],
+      ],
+      summary: `Archived open-access edition of “${r.title}” hosted on the Internet Archive with permanent BitTorrent web-seeding for fast, reliable downloads.`,
+      spoilers: [],
+      files: [
+        { name: 'Nexus_Information_Networks.epub', size: 6420000 },
+        { name: 'Nexus_Information_Networks.pdf', size: 11980000 },
+        { name: 'cover_front.jpg', size: 420000 },
+      ],
+      sourceUrl: 'https://archive.org/details/nexus-demo',
+      note: '',
+    };
+  }
+  return {
+    author: r.source,
+    posted: r.year ? String(r.year) : '',
+    categoryPath: [r.source, r.label].filter(Boolean).join(' › '),
+    fields: [
+      ['Source', r.source],
+      ['Category', r.label || 'General'],
+      r.year > 0 ? ['Year', String(r.year)] : null,
+      r.license ? ['License', r.license] : null,
+    ].filter(Boolean),
+    summary: `Full release details for ${r.title}. Use “Open original post” to view comments, screenshots, and tracker discussion in your browser.`,
+    spoilers: [],
+    files: [],
+    sourceUrl: 'https://example.org/topic/' + r.n,
+    note: '',
+  };
 }
 
 export function demoProviders() {

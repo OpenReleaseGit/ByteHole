@@ -1,6 +1,6 @@
 // What opens under the bar at the top: search results, answers, feeds, and the places that are searched.
 import { $, action, make, size } from './util.js';
-import { demoSearch, demoFeeds } from './demo.js';
+import { demoSearch, demoFeeds, demoPostDetails } from './demo.js';
 
 const GROUPS = { ALL: 'All', VIDEO: 'Video', AUDIO: 'Audio', GAME: 'Games', SOFTWARE: 'Software', SYSTEM: 'OS', BOOK: 'Books', DATA: 'Data', OTHER: 'Other' };
 const CATEGORIES = [
@@ -9,31 +9,63 @@ const CATEGORIES = [
 ];
 const group = (r) => (GROUPS[r.type] ? r.type : 'OTHER');
 const SORTS = {
-  best: ['Best match'],
-  seeds: ['Most seeds', (a, b) => b.seeds - a.seeds],
-  peers: ['Most peers', (a, b) => b.peers - a.peers],
-  popular: ['Most downloaded', (a, b) => b.popularity - a.popularity],
-  size: ['Largest', (a, b) => b.size - a.size],
-  year: ['Newest', (a, b) => b.year - a.year],
+  best: ['Relevance'],
+  seeds: ['Most seeds', (a, b) => (b.seeds ?? -1) - (a.seeds ?? -1)],
+  peers: ['Most peers', (a, b) => (b.peers ?? -1) - (a.peers ?? -1)],
+  popular: ['Most downloads', (a, b) => (b.popularity ?? -1) - (a.popularity ?? -1)],
+  year: ['Newest', (a, b) => (b.year || 0) - (a.year || 0)],
+  size: ['Largest', (a, b) => (b.size ?? -1) - (a.size ?? -1)],
+  smallest: ['Smallest', (a, b) => {
+    const as = a.size > 0 ? a.size : Number.MAX_SAFE_INTEGER;
+    const bs = b.size > 0 ? b.size : Number.MAX_SAFE_INTEGER;
+    return as - bs;
+  }],
 };
 const ICONS = {
   VIDEO: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/>',
+  TV: '<rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M8 21h8M9 3l3 3 3-3"/>',
   AUDIO: '<path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>',
+  SAMPLE: '<path d="M4 12v0M8 8v8M12 5v14M16 9v6M20 12v0"/>',
+  AUDIOBOOK: '<path d="M4 13a8 8 0 0 1 16 0"/><rect x="3" y="13" width="3.5" height="6" rx="1.5"/><rect x="17.5" y="13" width="3.5" height="6" rx="1.5"/>',
   GAME: '<rect x="3" y="8" width="18" height="10" rx="4"/><path d="M7 13h4M9 11v4"/><circle cx="15.5" cy="12" r=".9"/><circle cx="17.5" cy="14" r=".9"/>',
   BOOK: '<path d="M12 6c-2-1.5-5-2-9-2v14c4 0 7 .5 9 2 2-1.5 5-2 9-2V4c-4 0-7 .5-9 2zm0 0v14"/>',
   SYSTEM: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/>',
-  SOFTWARE: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M4 9h16"/>',
+  SOFTWARE: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M4 9h16M8 6.5h.01M11 6.5h.01"/>',
+  PLUGIN: '<path d="M4 7h10M18 7h2M4 12h4M12 12h8M4 17h12M20 17h0"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="17" r="2"/>',
   DATA: '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
   OTHER: '<path d="M14 3H6v18h12V7zm0 0v4h4"/>',
 };
+const UI_SVG = {
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>',
+  magnet: '<path d="M6 4v7a6 6 0 0 0 12 0V4"/><path d="M6 4h3.5v7a2.5 2.5 0 0 0 5 0V4H18M6 8h3.5M14.5 8H18"/>',
+  external: '<path d="M14 4h6v6M10 14 20 4M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5"/>',
+  check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  chevron: '<path d="m6 9 6 6 6-6"/>',
+};
 const IDEAS = ['Linux Mint', 'Night of the Living Dead', 'Sherlock Holmes', 'Grateful Dead', 'Blender', 'Audacity'];
+const PAGE_SIZE = 60;
 const short = new Intl.NumberFormat('en', { notation: 'compact' });
+
+function iconSvgFor(r) {
+  if (r.type === 'SOFTWARE' && r.sub === 'Audio plugin') return ICONS.PLUGIN;
+  if (r.type === 'AUDIO' && r.sub === 'Sample pack') return ICONS.SAMPLE;
+  if (r.type === 'AUDIO' && r.sub === 'Audiobook') return ICONS.AUDIOBOOK;
+  if (r.type === 'VIDEO' && r.sub === 'TV series') return ICONS.TV;
+  return ICONS[r.type] || ICONS.OTHER;
+}
+
+function escapeRegExp(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
 
 export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
   const box = $('discover');
   const lightbox = $('lightbox');
-  let tab = 'results', found = null, timer = 0, sort = 'best', only = 'ALL', subOnly = 'ALL', category = 'all', sourceFilter = 'ALL', added = new Set();
+  let tab = 'results', found = null, timer = 0, sort = 'best', only = 'ALL', subOnly = 'ALL', category = 'all', sourceFilter = 'ALL', filterText = '', added = new Set();
+  let visibleLimit = PAGE_SIZE, currentItems = [], currentTerms = [], moreObserver = null;
+  let expanded = new Set(), detailsCache = new Map();
   let lbTrigger = null, lbResult = null, lbRowGet = null;
+  let resultsRefs = null; // pinned toolbar & list references to avoid dropping filter focus
 
   const read = async (what) => (demo ? (what === 'search' ? demoSearch() : demoFeeds()) : (await fetch('/api/' + what)).json());
 
@@ -109,35 +141,58 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     only = 'ALL';
     subOnly = 'ALL';
     sourceFilter = 'ALL';
+    filterText = '';
+    visibleLimit = PAGE_SIZE;
     added = new Set();
+    expanded = new Set();
+    detailsCache = new Map();
     closeLightbox(false);
     open('results');
     await send('search', { q: query, cat: category });
     poll();
   }
+
   async function poll() {
     clearTimeout(timer);
     const before = JSON.stringify(found);
     found = await read('search').catch(() => found);
-    // Redrawing only on news keeps a button in place while it is being clicked.
-    if (!box.hidden && tab === 'results' && JSON.stringify(found) !== before) draw();
+    // Redrawing only on news keeps buttons stable and preserves filter focus & expanded cards.
+    if (!box.hidden && tab === 'results' && JSON.stringify(found) !== before) {
+      if (resultsRefs?.list?.isConnected && found?.query) updateResultsView();
+      else draw();
+    }
     if (found?.running) timer = setTimeout(poll, 500);
   }
 
   function header() {
     const tabs = make('div', 'tabs');
+    tabs.setAttribute('role', 'tablist');
     for (const [key, label] of [['results', 'Results'], ['answers', 'Answers'], ['feeds', 'Feeds'], ['sources', 'Where to search']]) {
-      tabs.append(action(label, () => open(key), key === tab ? 'on' : ''));
+      const btn = action(label, () => open(key), key === tab ? 'on' : '');
+      btn.setAttribute('role', 'tab');
+      btn.setAttribute('aria-selected', String(key === tab));
+      tabs.append(btn);
     }
     const shut = action('×', close, 'x');
+    shut.setAttribute('aria-label', 'Close search panel');
     return make('header', '', '', tabs, shut);
   }
 
   async function draw() {
-    const body = make('div', 'scroll');
+    if (moreObserver) { moreObserver.disconnect(); moreObserver = null; }
+    resultsRefs = null;
     const shown = tab;
-    if (tab === 'results') drawResults(body);
-    else if (tab === 'answers') drawAnswers(body);
+    if (tab === 'results') {
+      const old = box.querySelector('.scroll'), scrolled = old?.scrollTop || 0;
+      const frag = buildResultsPanel();
+      if (tab !== shown) return;
+      box.replaceChildren(header(), ...frag);
+      const nextScroll = box.querySelector('.scroll');
+      if (nextScroll) nextScroll.scrollTop = scrolled;
+      return;
+    }
+    const body = make('div', 'scroll');
+    if (tab === 'answers') drawAnswers(body);
     else if (tab === 'feeds') await drawFeeds(body);
     else await drawSources(body);
     if (tab !== shown) return;     // another tab was opened while this one was loading
@@ -147,95 +202,486 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     body.scrollTop = tab === 'answers' ? body.scrollHeight : scrolled;
   }
 
-  function categoryBar() {
-    const bar = make('div', 'filters cat-bar');
-    bar.setAttribute('role', 'group');
-    bar.setAttribute('aria-label', 'Search category');
-    for (const [key, label] of CATEGORIES) {
-      bar.append(action(label, () => {
-        category = key;
-        if (found?.query) search(found.query, key);
-        else draw();
-      }, 'pill' + (key === category ? ' on' : '')));
-    }
-    return bar;
+  function buildScopeSelect() {
+    const select = make('select', 'tool-select cat-select');
+    select.setAttribute('aria-label', 'Search category scope');
+    for (const [key, label] of CATEGORIES) select.append(new Option(label, key, false, key === category));
+    select.addEventListener('change', () => {
+      category = select.value;
+      if (found?.query) search(found.query, category);
+      else draw();
+    });
+    return select;
   }
 
-  function drawResults(body) {
-    body.append(categoryBar());
+  function buildResultsPanel() {
     if (!found?.query) {
-      body.append(make('p', 'faint', 'Search free films, music, books, Linux systems, open-source apps, or add your own sites and qBittorrent Python plugins under Where to search.'),
-        make('div', 'filters', '', ...IDEAS.map((idea) => action(idea, () => { $('omni-input').value = idea; search(idea); }, 'pill'))));
+      const body = make('div', 'scroll');
+      const scopeRow = make('div', 'empty-scope', '',
+        make('span', 'faint', 'Search scope'),
+        buildScopeSelect());
+      body.append(
+        scopeRow,
+        make('p', 'faint', 'Search free films, music, books, Linux systems, open-source apps, or add your own sites and qBittorrent Python plugins under Where to search.'),
+        make('div', 'filters', '', ...IDEAS.map((idea) => action(idea, () => { $('omni-input').value = idea; search(idea); }, 'pill')))
+      );
+      return [body];
+    }
+
+    const toolbar = make('div', 'results-toolbar');
+    const topBar = make('div', 'toolbar-top');
+
+    const statusWrap = make('div', 'toolbar-status');
+    const countEl = make('span', 'results-count');
+    const liveEl = make('span', 'stream-pill');
+    liveEl.hidden = true;
+    statusWrap.append(countEl, liveEl);
+
+    const utilityWrap = make('div', 'toolbar-controls');
+    const scopeSelect = buildScopeSelect();
+
+    // Instant in-results filter input (kept mounted so focus never drops while typing or polling)
+    const filterBox = make('div', 'filter-box');
+    const filterIcon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    filterIcon.setAttribute('viewBox', '0 0 24 24');
+    filterIcon.setAttribute('aria-hidden', 'true');
+    filterIcon.innerHTML = UI_SVG.search;
+    const filterInput = make('input', 'filter-input');
+    filterInput.type = 'search';
+    filterInput.placeholder = 'Filter results…';
+    filterInput.setAttribute('aria-label', 'Filter current results');
+    filterInput.value = filterText;
+    const filterClear = action('×', () => {
+      filterText = '';
+      visibleLimit = PAGE_SIZE;
+      filterInput.value = '';
+      filterClear.hidden = true;
+      updateResultsView();
+      filterInput.focus();
+    }, 'filter-clear');
+    filterClear.setAttribute('aria-label', 'Clear result filter');
+    filterClear.hidden = !filterText;
+    filterInput.addEventListener('input', () => {
+      filterText = filterInput.value;
+      visibleLimit = PAGE_SIZE;
+      filterClear.hidden = !filterText;
+      updateResultsView();
+    });
+    filterInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && filterText) {
+        e.stopPropagation();
+        filterText = '';
+        visibleLimit = PAGE_SIZE;
+        filterInput.value = '';
+        filterClear.hidden = true;
+        updateResultsView();
+      }
+    });
+    filterBox.append(filterIcon, filterInput, filterClear);
+
+    const order = make('select', 'tool-select sort-select');
+    order.setAttribute('aria-label', 'Sort results');
+    for (const [key, [label]] of Object.entries(SORTS)) order.append(new Option(label, key, false, key === sort));
+    order.addEventListener('change', () => {
+      sort = order.value;
+      visibleLimit = PAGE_SIZE;
+      updateResultsView();
+    });
+
+    utilityWrap.append(filterBox, scopeSelect, order);
+    topBar.append(statusWrap, utilityWrap);
+
+    const filterRow = make('div', 'toolbar-filters');
+    const subRow = make('div', 'filters sub');
+    subRow.hidden = true;
+
+    toolbar.append(topBar, filterRow, subRow);
+
+    const scroll = make('div', 'scroll results-scroll');
+    const alerts = make('div', 'results-alerts');
+    const colHead = make('div', 'results-head', '',
+      make('span', '', 'Result — click any row for post details'),
+      make('span', 'col-size', 'Size'),
+      make('span', 'col-swarm', 'Swarm'),
+      make('span', 'col-act', 'Actions'));
+    const list = make('div', 'results');
+    const moreWrap = make('div', 'results-more');
+    moreWrap.hidden = true;
+    const empty = make('div', 'results-empty');
+    empty.hidden = true;
+    scroll.append(alerts, colHead, list, moreWrap, empty);
+
+    if (typeof IntersectionObserver !== 'undefined') {
+      moreObserver = new IntersectionObserver((entries) => {
+        if (entries.some((e) => e.isIntersecting) && currentItems.length > visibleLimit) {
+          appendMoreRows();
+        }
+      }, { root: scroll, rootMargin: '220px' });
+      moreObserver.observe(moreWrap);
+    }
+
+    resultsRefs = { countEl, liveEl, filterRow, subRow, alerts, colHead, list, moreWrap, empty, filterInput, filterClear, scroll };
+    updateResultsView();
+    return [toolbar, scroll];
+  }
+
+  function appendMoreRows() {
+    if (!resultsRefs || currentItems.length <= visibleLimit) return;
+    const { list, moreWrap } = resultsRefs;
+    const start = visibleLimit;
+    visibleLimit = Math.min(currentItems.length, visibleLimit + PAGE_SIZE);
+    const frag = document.createDocumentFragment();
+    for (let i = start; i < visibleLimit; i++) frag.append(resultCard(currentItems[i], currentTerms));
+    list.append(frag);
+    renderMoreFooter(moreWrap);
+  }
+
+  function renderMoreFooter(moreWrap) {
+    const remaining = currentItems.length - visibleLimit;
+    if (remaining <= 0) {
+      moreWrap.hidden = true;
+      moreWrap.replaceChildren();
       return;
     }
-    const sources = [...new Set(found.results.map((r) => r.source).filter(Boolean))].sort();
-    if (sourceFilter !== 'ALL' && !sources.includes(sourceFilter)) sourceFilter = 'ALL';
-    const bySource = found.results.filter((r) => sourceFilter === 'ALL' || r.source === sourceFilter);
+    moreWrap.hidden = false;
+    const nextBatch = Math.min(PAGE_SIZE, remaining);
+    const btn = action(`Show ${nextBatch} more (${remaining.toLocaleString()} remaining)`, () => appendMoreRows(), 'ghost');
+    moreWrap.replaceChildren(btn);
+  }
+
+  function filterTerms() {
+    return filterText.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  }
+
+  function matchesFilter(r, terms) {
+    if (!terms.length) return true;
+    const hay = `${r.title} ${r.label || ''} ${r.sub || ''} ${r.source || ''} ${r.year || ''}`.toLowerCase();
+    return terms.every((t) => hay.includes(t));
+  }
+
+  function updateResultsView() {
+    if (!resultsRefs || !found?.query) return;
+    const { countEl, liveEl, filterRow, subRow, alerts, colHead, list, moreWrap, empty, filterInput, filterClear } = resultsRefs;
+
+    const all = found.results || [];
+    const terms = filterTerms();
+
+    const byText = terms.length ? all.filter((r) => matchesFilter(r, terms)) : all;
+    const sourceCounts = {};
+    for (const r of byText) if (r.source) sourceCounts[r.source] = (sourceCounts[r.source] || 0) + 1;
+    const allSources = [...new Set(all.map((r) => r.source).filter(Boolean))].sort();
+    if (sourceFilter !== 'ALL' && !allSources.includes(sourceFilter)) sourceFilter = 'ALL';
+
+    const bySource = sourceFilter === 'ALL' ? byText : byText.filter((r) => r.source === sourceFilter);
     const counts = { ALL: bySource.length };
     for (const r of bySource) counts[group(r)] = (counts[group(r)] || 0) + 1;
-    if (!counts[only]) { only = 'ALL'; subOnly = 'ALL'; }
-    const primary = bySource.filter((r) => only === 'ALL' || group(r) === only);
+    if (only !== 'ALL' && !counts[only]) { only = 'ALL'; subOnly = 'ALL'; }
+
+    const primary = only === 'ALL' ? bySource : bySource.filter((r) => group(r) === only);
     const subCounts = {};
     if (only !== 'ALL') {
       for (const r of primary) if (r.sub) subCounts[r.sub] = (subCounts[r.sub] || 0) + 1;
     }
     const subKeys = Object.keys(subCounts).sort((a, b) => subCounts[b] - subCounts[a] || a.localeCompare(b));
     if (subKeys.length < 2 || !subCounts[subOnly]) subOnly = 'ALL';
+
     const results = subOnly === 'ALL' ? primary.slice() : primary.filter((r) => r.sub === subOnly);
-    if (SORTS[sort][1]) results.sort(SORTS[sort][1]);
+    if (SORTS[sort]?.[1]) results.sort(SORTS[sort][1]);
 
-    const controls = make('div', 'pair search-controls');
-    if (sources.length > 1) {
-      const src = make('select');
-      src.setAttribute('aria-label', 'Filter by source');
-      src.append(new Option(`All sources (${sources.length})`, 'ALL', false, sourceFilter === 'ALL'));
-      for (const s of sources) src.append(new Option(s, s, false, s === sourceFilter));
-      src.addEventListener('change', () => { sourceFilter = src.value; draw(); });
-      controls.append(src);
+    // Live count & streaming provider status
+    const filtered = results.length !== all.length;
+    countEl.textContent = !all.length && found.running
+      ? `Searching “${found.query}”`
+      : filtered
+        ? `${results.length.toLocaleString()} of ${all.length.toLocaleString()} results`
+        : `${all.length.toLocaleString()} ${all.length === 1 ? 'result' : 'results'}`;
+
+    if (found.running) {
+      liveEl.hidden = false;
+      const waitText = found.waiting?.length ? 'Waiting: ' + found.waiting.join(', ') : 'Streaming results…';
+      liveEl.replaceChildren(make('i', 'dot'), make('span', '', waitText));
+    } else {
+      liveEl.hidden = true;
     }
-    const order = make('select');
-    order.setAttribute('aria-label', 'Sort results');
-    for (const [key, [label]] of Object.entries(SORTS)) order.append(new Option(label, key, false, key === sort));
-    order.addEventListener('change', () => { sort = order.value; draw(); });
-    controls.append(order);
 
-    const filters = make('div', 'filters', '', ...Object.entries(GROUPS).filter(([key]) => counts[key]).map(([key, label]) => {
-      const pill = action(label, () => { only = key; subOnly = 'ALL'; draw(); }, 'pill' + (key === only ? ' on' : ''));
-      pill.append(make('span', '', String(counts[key])));
-      return pill;
-    }));
-    if (found.results.length) body.append(make('div', 'row search-bar', '', filters, controls));
-    if (only !== 'ALL' && subKeys.length >= 2) {
-      const subBar = make('div', 'filters sub');
-      const allSub = action('All', () => { subOnly = 'ALL'; draw(); }, 'pill' + (subOnly === 'ALL' ? ' on' : ''));
-      allSub.append(make('span', '', String(primary.length)));
-      subBar.append(allSub);
-      for (const key of subKeys) {
-        const pill = action(key, () => { subOnly = key; draw(); }, 'pill' + (key === subOnly ? ' on' : ''));
-        pill.append(make('span', '', String(subCounts[key])));
-        subBar.append(pill);
+    // Category pills + Source/Provider filter bar (calm monochrome styling for visual hierarchy)
+    filterRow.replaceChildren();
+    if (all.length > 0) {
+      const catPills = make('div', 'filters');
+      catPills.setAttribute('role', 'group');
+      catPills.setAttribute('aria-label', 'Filter by content type');
+      for (const [key, label] of Object.entries(GROUPS)) {
+        if (key !== 'ALL' && !counts[key]) continue;
+        const pill = action(label, () => { only = key; subOnly = 'ALL'; visibleLimit = PAGE_SIZE; updateResultsView(); }, 'pill' + (key === only ? ' on' : ''));
+        pill.dataset.type = key;
+        pill.append(make('span', '', String(counts[key] || 0)));
+        catPills.append(pill);
       }
-      body.append(subBar);
+      filterRow.append(catPills);
+
+      if (allSources.length >= 2) {
+        const srcWrap = make('div', 'source-filter');
+        if (allSources.length <= 5) {
+          srcWrap.setAttribute('role', 'group');
+          srcWrap.setAttribute('aria-label', 'Filter by source');
+          const allBtn = action('All sources', () => { sourceFilter = 'ALL'; visibleLimit = PAGE_SIZE; updateResultsView(); }, 'src-pill' + (sourceFilter === 'ALL' ? ' on' : ''));
+          srcWrap.append(allBtn);
+          for (const s of allSources) {
+            const btn = action(s, () => { sourceFilter = sourceFilter === s ? 'ALL' : s; visibleLimit = PAGE_SIZE; updateResultsView(); }, 'src-pill' + (sourceFilter === s ? ' on' : ''));
+            btn.append(make('span', '', String(sourceCounts[s] || 0)));
+            srcWrap.append(btn);
+          }
+        } else {
+          const src = make('select', 'tool-select');
+          src.setAttribute('aria-label', 'Filter by source');
+          src.append(new Option(`All sources (${allSources.length})`, 'ALL', false, sourceFilter === 'ALL'));
+          for (const s of allSources) src.append(new Option(`${s} (${sourceCounts[s] || 0})`, s, false, s === sourceFilter));
+          src.addEventListener('change', () => { sourceFilter = src.value; visibleLimit = PAGE_SIZE; updateResultsView(); });
+          srcWrap.append(src);
+        }
+        filterRow.append(srcWrap);
+      }
+      filterRow.hidden = false;
+    } else {
+      filterRow.hidden = true;
     }
-    if (found.running) body.append(make('p', 'faint searching', found.waiting?.length ? 'Still searching ' + found.waiting.join(', ') : `Searching for “${found.query}”`));
-    for (const problem of found.problems) body.append(make('p', 'warning', problem));
-    const list = make('div', 'results');
-    for (const r of results) list.append(result(r));
-    body.append(list);
-    if (!found.running && !results.length) body.append(make('p', 'faint', `Nothing found for “${found.query}”. Try another category, fewer words, or add another place to search.`));
+
+    // Progressive subtype pills
+    subRow.replaceChildren();
+    if (only !== 'ALL' && subKeys.length >= 2) {
+      subRow.hidden = false;
+      const allSub = action('All ' + GROUPS[only].toLowerCase(), () => { subOnly = 'ALL'; visibleLimit = PAGE_SIZE; updateResultsView(); }, 'pill' + (subOnly === 'ALL' ? ' on' : ''));
+      allSub.append(make('span', '', String(primary.length)));
+      subRow.append(allSub);
+      for (const key of subKeys) {
+        const pill = action(key, () => { subOnly = key; visibleLimit = PAGE_SIZE; updateResultsView(); }, 'pill' + (key === subOnly ? ' on' : ''));
+        pill.append(make('span', '', String(subCounts[key])));
+        subRow.append(pill);
+      }
+    } else {
+      subRow.hidden = true;
+    }
+
+    // Warnings / provider problems
+    alerts.replaceChildren(...(found.problems || []).map((problem) => make('p', 'warning', problem)));
+    alerts.hidden = !alerts.childElementCount;
+
+    // Incremental batch rendering for 500+ results without DOM jank
+    currentItems = results;
+    currentTerms = terms;
+    colHead.hidden = !results.length;
+    const renderCount = Math.min(results.length, visibleLimit);
+    const frag = document.createDocumentFragment();
+    for (let i = 0; i < renderCount; i++) frag.append(resultCard(results[i], terms));
+    list.replaceChildren(frag);
+    renderMoreFooter(moreWrap);
+
+    // Loading / Empty states
+    empty.replaceChildren();
+    if (!results.length && found.running) {
+      empty.hidden = false;
+      const skel = make('div', 'skeletons');
+      for (let i = 0; i < 5; i++) skel.append(make('div', 'skel-row'));
+      empty.append(skel);
+    } else if (!results.length) {
+      empty.hidden = false;
+      if (all.length > 0 && (only !== 'ALL' || subOnly !== 'ALL' || sourceFilter !== 'ALL' || terms.length)) {
+        empty.append(
+          make('p', 'empty-title', 'No results match your active filters'),
+          make('p', 'faint', `There ${all.length === 1 ? 'is' : 'are'} ${all.length.toLocaleString()} total ${all.length === 1 ? 'result' : 'results'} for “${found.query}”.`),
+          action('Reset filters', () => {
+            only = 'ALL'; subOnly = 'ALL'; sourceFilter = 'ALL'; filterText = ''; visibleLimit = PAGE_SIZE;
+            filterInput.value = ''; filterClear.hidden = true;
+            updateResultsView();
+          }, 'ghost')
+        );
+      } else {
+        empty.append(
+          make('p', 'empty-title', `Nothing found for “${found.query}”`),
+          make('p', 'faint', 'Try another category scope, fewer words, or enable more providers under Where to search.')
+        );
+      }
+    } else {
+      empty.hidden = true;
+    }
   }
 
-  function result(r) {
-    const health = r.seeds < 0 ? ['none', r.source === 'Internet Archive' || r.source === 'Blender open films' ? 'always online' : 'seeds not listed']
-      : r.seeds === 0 ? ['bad', 'no seeds'] : [r.seeds < 5 ? 'warn' : 'good', r.seeds.toLocaleString() + (r.seeds === 1 ? ' seed' : ' seeds')];
-    if (health[1] === 'always online') health[0] = 'good';
-    const peerNote = r.peers >= 0 && r.seeds >= 0 ? ` · ${r.peers.toLocaleString()} ${r.peers === 1 ? 'peer' : 'peers'}` : '';
-    const seeds = make('span', 'seeds', '', make('i', 'dot'), health[1] + peerNote);
-    seeds.dataset.level = health[0];
-    const facts = [r.label, r.size > 0 && size(r.size), r.year > 0 && String(r.year), r.popularity > 0 && short.format(r.popularity) + ' downloads', r.license, r.source].filter(Boolean);
-    const title = make('b', '', '', ...marked(r.title));
-    title.title = r.title;
-    const get = action(added.has(r.n) ? 'Added' : 'Get', async () => {
+  async function copyMagnet(r, btn) {
+    try {
+      let uri = '';
+      if (demo) {
+        uri = `magnet:?xt=urn:btih:${String(r.n).padStart(40, '0')}&dn=${encodeURIComponent(r.title)}`;
+      } else {
+        const reply = await fetch(`/api/result-magnet?search=${encodeURIComponent(found.id)}&n=${encodeURIComponent(r.n)}`);
+        if (!reply.ok) { toast('That magnet link is no longer available.'); return; }
+        uri = await reply.text();
+      }
+      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(uri);
+      if (btn?.classList?.contains('icon-act')) {
+        btn.classList.add('copied');
+        btn.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${UI_SVG.check}</svg>`;
+        setTimeout(() => {
+          if (!btn.isConnected) return;
+          btn.classList.remove('copied');
+          btn.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${UI_SVG.magnet}</svg>`;
+        }, 1800);
+      }
+      toast('Magnet link copied.');
+    } catch {
+      toast('Could not copy magnet link.');
+    }
+  }
+
+  async function openSourcePage(r) {
+    if (demo) { toast('Opened original post in browser.'); return; }
+    if (!await send('open-result', { search: found.id, n: r.n })) toast('Could not open that source page.');
+  }
+
+  async function loadPostDetails(r, panel) {
+    const key = `${found.id}:${r.n}`;
+    if (detailsCache.has(key)) {
+      renderPostPanel(r, panel, detailsCache.get(key));
+      return;
+    }
+    // Loading state
+    panel.replaceChildren(make('div', 'post-loading', '',
+      make('div', 'skel-line wide'),
+      make('div', 'skel-line'),
+      make('div', 'skel-line short')));
+
+    let data;
+    try {
+      if (demo) {
+        data = demoPostDetails(r);
+      } else {
+        const reply = await fetch(`/api/result-details?search=${encodeURIComponent(found.id)}&n=${encodeURIComponent(r.n)}`);
+        data = await reply.json();
+      }
+    } catch {
+      data = { note: 'Could not load post details right now. You can open the original post in your browser.' };
+    }
+    detailsCache.set(key, data);
+    if (panel.isConnected && expanded.has(r.n)) {
+      renderPostPanel(r, panel, data);
+    }
+  }
+
+  function renderPostPanel(r, panel, d) {
+    panel.replaceChildren();
+
+    // Forum header bar (breadcrumb, author/date, quick links)
+    const head = make('div', 'post-head');
+    const bylineWrap = make('div', 'post-byline');
+    if (d.categoryPath) {
+      bylineWrap.append(make('div', 'post-crumb', d.categoryPath));
+    }
+    const metaParts = [];
+    if (d.author) metaParts.push('Posted by ' + d.author);
+    if (d.posted) metaParts.push(d.posted);
+    if (!metaParts.length && r.source) metaParts.push(r.source);
+    bylineWrap.append(make('div', 'post-author', metaParts.join('  ·  ')));
+
+    const headLinks = make('div', 'post-links');
+    if (r.magnet) {
+      headLinks.append(action('Copy magnet', (e) => { e.stopPropagation(); copyMagnet(r, null); }, 'post-link'));
+    }
+    if (r.page || d.sourceUrl) {
+      headLinks.append(action('Open original post ↗', (e) => { e.stopPropagation(); openSourcePage(r); }, 'post-link'));
+    }
+    head.append(bylineWrap, headLinks);
+    panel.append(head);
+
+    // Structured forum specs grid (Version, Developer, Format, System Requirements, etc.)
+    const fields = Array.isArray(d.fields) ? d.fields : [];
+    if (fields.length) {
+      const dl = make('dl', 'post-specs');
+      for (const f of fields) {
+        const k = Array.isArray(f) ? f[0] : f.k;
+        const v = Array.isArray(f) ? f[1] : f.v;
+        if (!k || !v) continue;
+        dl.append(make('div', 'post-spec', '', make('dt', '', k), make('dd', '', v)));
+      }
+      if (dl.childElementCount) panel.append(dl);
+    }
+
+    // Readable multi-paragraph post body (selectable text!)
+    if (d.summary) {
+      const body = make('div', 'post-body');
+      for (const para of d.summary.split(/\n{2,}/)) {
+        const trimmed = para.trim();
+        if (trimmed) body.append(make('p', '', trimmed));
+      }
+      panel.append(body);
+    }
+
+    // Collapsible forum spoilers (e.g. Tracklist, Included Expansions, Installation Notes)
+    const spoilers = Array.isArray(d.spoilers) ? d.spoilers : [];
+    if (spoilers.length) {
+      const wrap = make('div', 'post-spoilers');
+      for (const sp of spoilers) {
+        if (!sp?.body) continue;
+        const det = document.createElement('details');
+        det.className = 'post-spoiler';
+        const sum = document.createElement('summary');
+        sum.textContent = sp.title || 'Details';
+        const content = make('div', 'post-spoiler-body', sp.body);
+        det.append(sum, content);
+        wrap.append(det);
+      }
+      if (wrap.childElementCount) panel.append(wrap);
+    }
+
+    // File list (when available, e.g. Internet Archive items)
+    const files = Array.isArray(d.files) ? d.files : [];
+    if (files.length) {
+      const det = document.createElement('details');
+      det.className = 'post-spoiler';
+      const sum = document.createElement('summary');
+      sum.textContent = `Files (${files.length})`;
+      const ul = make('ul', 'post-files');
+      for (const f of files) {
+        ul.append(make('li', '', '',
+          make('span', 'post-file-name', f.name),
+          make('span', 'post-file-size', f.size > 0 ? size(f.size) : '')));
+      }
+      det.append(sum, ul);
+      panel.append(det);
+    }
+
+    // Fallback note when remote post had no inline body
+    if (!d.summary && !fields.length && !spoilers.length && !files.length) {
+      panel.append(make('p', 'post-note', d.note || 'No additional forum post details were found for this result.'));
+    }
+  }
+
+  function resultCard(r, filterWords) {
+    const typeKey = group(r);
+    const alwaysOnline = r.seeds < 0 && (r.source === 'Internet Archive' || r.source === 'Blender open films');
+    const level = alwaysOnline ? 'good'
+      : r.seeds < 0 ? 'none'
+      : r.seeds === 0 ? 'bad'
+      : r.seeds < 5 ? 'warn'
+      : 'good';
+    const seedLabel = alwaysOnline ? 'Always online'
+      : r.seeds < 0 ? 'Unlisted'
+      : r.seeds === 0 ? 'No seeds'
+      : r.seeds.toLocaleString() + (r.seeds === 1 ? ' seed' : ' seeds');
+    const peerLabel = r.peers >= 0 && r.seeds >= 0 ? `${r.peers.toLocaleString()} ${r.peers === 1 ? 'peer' : 'peers'}` : '';
+
+    // Calm, unformatted plain-text metadata facts for clean visual hierarchy
+    const typeText = r.label || (typeKey !== 'OTHER' ? GROUPS[typeKey] : 'Other');
+    const plainFacts = [
+      typeText,
+      r.source,
+      r.year > 0 && String(r.year),
+      r.popularity > 0 && short.format(r.popularity) + ' downloads',
+      r.license,
+    ].filter(Boolean);
+    const lightboxFacts = [typeText, r.size > 0 && size(r.size), r.year > 0 && String(r.year), r.popularity > 0 && short.format(r.popularity) + ' downloads', r.license, r.source].filter(Boolean);
+
+    // Primary CTA
+    const get = action(added.has(r.n) ? 'Added' : 'Get', async (e) => {
+      e.stopPropagation();
       added.add(r.n);
       get.disabled = true;
       get.textContent = 'Added';
@@ -244,17 +690,19 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
       get.disabled = false;
       get.textContent = 'Get';
       toast('That result is gone. Search again.');
-    }, 'primary');
+    }, 'primary row-get');
     get.disabled = added.has(r.n);
 
+    // Subtle neutral icon or lazy expandable artwork thumbnail
     const thumbUrl = demo ? r.thumbUrl : (r.thumb && found.id != null && r.n != null ? `/api/thumb?search=${encodeURIComponent(found.id)}&n=${encodeURIComponent(r.n)}` : '');
+    const svgMarkup = `<svg viewBox="0 0 24 24" aria-hidden="true">${iconSvgFor(r)}</svg>`;
     let icon;
     if (thumbUrl) {
       icon = make('button', 'kind thumb');
       icon.type = 'button';
       icon.tabIndex = -1;
-      icon.setAttribute('aria-label', 'Preview image for ' + r.title);
-      icon.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[r.type] || ICONS.OTHER}</svg>`;
+      icon.setAttribute('aria-label', 'Preview artwork for ' + r.title);
+      icon.innerHTML = svgMarkup;
       const img = document.createElement('img');
       img.loading = 'lazy';
       img.decoding = 'async';
@@ -264,23 +712,111 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
         icon.classList.add('loaded');
         icon.tabIndex = 0;
         icon.title = 'Click to view larger';
-        icon.addEventListener('click', () => openLightbox(r, img.src, icon, facts, get));
+        icon.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openLightbox(r, img.src, icon, lightboxFacts, get);
+        });
       });
       img.addEventListener('error', () => img.remove());
       img.src = thumbUrl;
       icon.append(img);
     } else {
       icon = make('span', 'kind');
-      icon.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[r.type] || ICONS.OTHER}</svg>`;
+      icon.innerHTML = svgMarkup;
     }
-    return make('div', 'found', '', icon, make('div', '', '', title, make('small', 'faint', facts.join('  ·  '))), seeds, get);
+
+    const isOpen = expanded.has(r.n);
+
+    // Clickable title button (semantic, keyboard-accessible expand toggle) + plain unformatted subtitle
+    const titleBtn = make('button', 'found-title', '', ...marked(r.title, filterWords));
+    titleBtn.type = 'button';
+    titleBtn.title = r.title;
+    titleBtn.setAttribute('aria-expanded', String(isOpen));
+
+    const meta = make('div', 'found-meta-plain', plainFacts.join('  ·  '));
+    const main = make('div', 'found-main', '', titleBtn, meta);
+
+    // Calm plain tabular size cell
+    const sizeCell = make('div', 'found-size', r.size > 0 ? size(r.size) : '—');
+    if (r.size <= 0) sizeCell.classList.add('faint');
+
+    // Swarm health cell
+    const seedsLine = make('span', 'seeds', '', make('i', 'dot'), seedLabel);
+    seedsLine.dataset.level = level;
+    const swarm = make('div', 'found-swarm', '', seedsLine);
+    if (peerLabel) swarm.append(make('span', 'peers', peerLabel));
+
+    // Actions cell (expand chevron + optional copy magnet + open source page + Get)
+    const actions = make('div', 'found-actions');
+    const chev = make('span', 'expand-chevron');
+    chev.setAttribute('aria-hidden', 'true');
+    chev.innerHTML = `<svg viewBox="0 0 24 24">${UI_SVG.chevron}</svg>`;
+
+    if (r.magnet) {
+      const mag = make('button', 'icon-act');
+      mag.type = 'button';
+      mag.title = 'Copy magnet link';
+      mag.setAttribute('aria-label', 'Copy magnet link for ' + r.title);
+      mag.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${UI_SVG.magnet}</svg>`;
+      mag.addEventListener('click', (e) => { e.stopPropagation(); copyMagnet(r, mag); });
+      actions.append(mag);
+    }
+    if (r.page) {
+      const ext = make('button', 'icon-act');
+      ext.type = 'button';
+      ext.title = 'Open source page';
+      ext.setAttribute('aria-label', 'Open source page for ' + r.title);
+      ext.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${UI_SVG.external}</svg>`;
+      ext.addEventListener('click', (e) => { e.stopPropagation(); openSourcePage(r); });
+      actions.append(ext);
+    }
+    actions.append(get, chev);
+
+    const row = make('div', 'found', '', icon, main, sizeCell, swarm, actions);
+    const panel = make('div', 'post-panel');
+    panel.hidden = !isOpen;
+
+    const card = make('article', 'result-card' + (isOpen ? ' expanded' : ''), '', row, panel);
+
+    function toggleExpand() {
+      const nowOpen = !expanded.has(r.n);
+      if (nowOpen) {
+        expanded.add(r.n);
+        card.classList.add('expanded');
+        titleBtn.setAttribute('aria-expanded', 'true');
+        panel.hidden = false;
+        loadPostDetails(r, panel);
+      } else {
+        expanded.delete(r.n);
+        card.classList.remove('expanded');
+        titleBtn.setAttribute('aria-expanded', 'false');
+        panel.hidden = true;
+      }
+    }
+
+    titleBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleExpand();
+    });
+    row.addEventListener('click', (e) => {
+      if (e.target.closest('button, a')) return;
+      toggleExpand();
+    });
+
+    if (isOpen) loadPostDetails(r, panel);
+    return card;
   }
 
-  /** The title in pieces, with the words that were searched for marked. */
-  function marked(title) {
-    const words = found.query.split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1);
-    if (!words.length) return [title];
-    return title.split(new RegExp('(' + words.join('|') + ')', 'giu')).map((part, i) => (i % 2 ? make('mark', '', part) : part));
+  /** The title in pieces, with the searched and filtered words highlighted. */
+  function marked(title, extraWords = []) {
+    const words = [
+      ...found.query.split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1),
+      ...extraWords.filter((w) => w.length > 1),
+    ];
+    const unique = [...new Set(words.map((w) => w.toLowerCase()))];
+    if (!unique.length) return [title];
+    const pattern = new RegExp('(' + unique.map(escapeRegExp).join('|') + ')', 'giu');
+    return title.split(pattern).map((part, i) => (i % 2 ? make('mark', '', part) : part));
   }
 
   async function drawFeeds(body) {
@@ -302,7 +838,7 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
         action('Unfollow', async () => { await send('feed-remove', { n }); draw(); }, 'ghost')));
       if (feed.problem) body.append(make('p', 'warning', feed.problem));
       for (const item of feed.items) {
-        body.append(make('div', 'found', '', make('div', '', '', make('b', '', item.title), make('small', 'faint', item.size > 0 ? size(item.size) : '')),
+        body.append(make('div', 'found feed-item', '', make('div', '', '', make('b', '', item.title), make('small', 'faint', item.size > 0 ? size(item.size) : '')),
           make('span', 'seeds', item.seeds >= 0 ? item.seeds + ' seeds' : ''),
           action('Get', (e) => { e.target.disabled = true; e.target.textContent = 'Added'; send('feed-grab', { url: feed.url, item: item.id }); }, 'primary')));
       }
@@ -310,9 +846,9 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
   }
 
   async function drawSources(body) {
-    const box = make('div');
-    body.append(box);
-    await providers.draw(box);
+    const wrap = make('div');
+    body.append(wrap);
+    await providers.draw(wrap);
   }
 
   return { search, open, close, closeLightbox, toggle: (which) => (box.hidden || tab !== which ? open(which) : close()), isOpen: (which) => !box.hidden && tab === which, redraw: (which) => { if (!box.hidden && tab === which) draw(); }, hasResults: () => !!found?.query };

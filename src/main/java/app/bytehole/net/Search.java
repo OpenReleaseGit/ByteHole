@@ -30,12 +30,18 @@ public final class Search {
      * {@code image} is a provider-supplied poster/cover URL (never sent directly to the browser).
      */
     public record Result(String title, long size, int seeds, int peers, String source, String link, Type type,
-                         String label, String sub, int year, long popularity, String license, String image) {
+                         String label, String sub, int year, long popularity, String license, String image, String page) {
         public Result {
             label = label == null ? "" : label;
             sub = sub == null ? "" : sub;
             license = license == null ? "" : license;
             image = image == null ? "" : image;
+            page = page == null ? "" : page;
+        }
+
+        public Result(String title, long size, int seeds, int peers, String source, String link, Type type,
+                      String label, String sub, int year, long popularity, String license, String image) {
+            this(title, size, seeds, peers, source, link, type, label, sub, year, popularity, license, image, "");
         }
     }
 
@@ -57,6 +63,7 @@ public final class Search {
     private final Providers providers;
     private final PythonPlugins plugins;
     private final Thumbs thumbs;
+    private final PostDetails details;
     private volatile Status status = new Status(0, "", "all", false, List.of(), List.of(), List.of(), List.of());
 
     public Search(Config config) {
@@ -67,6 +74,7 @@ public final class Search {
                 new ListProvider("academictorrents", "Academic Torrents", "Datasets, courses and papers", "https://academictorrents.com/database.xml", config.beside("catalog-academic.txt")),
                 new OpenFilms()));
         thumbs = new Thumbs(providers::fetchImage);
+        details = new PostDetails(providers::fetchPage);
     }
 
     public Status status() { return status; }
@@ -175,6 +183,9 @@ public final class Search {
     /** Fetches and validates a thumbnail for a search result (provider image or external artwork fallback). */
     public Thumbs.Image fetchThumb(Result result) throws InterruptedException { return thumbs.get(result); }
 
+    /** Fetches and parses structured forum/source post details for an expanded search result. */
+    public PostDetails.Details fetchDetails(Result result) throws InterruptedException { return details.get(result); }
+
     private static List<Result> best(String query, List<Result> found) {
         List<Result> ranked = Ranking.rank(query, found);
         return ranked.subList(0, Math.min(MAX_RESULTS, ranked.size()));
@@ -247,10 +258,17 @@ public final class Search {
                     break;
                 }
             }
+            String page = "";
+            for (String pageKey : new String[] {"infoUrl", "guid"}) {
+                if (o.get(pageKey) instanceof String s && (s.startsWith("https://") || s.startsWith("http://"))) {
+                    page = s.strip();
+                    break;
+                }
+            }
             Classifier.Classification c = Classifier.classify(new Classifier.Hints(title, catIds, catNames, link.toString(), "prowlarr", year));
             results.add(new Result(title, number(o.get("size")), (int) number(o.get("seeders")), (int) number(o.get("leechers")),
                     o.get("indexer") == null ? "Prowlarr" : o.get("indexer").toString(), link.toString(),
-                    c.type(), c.label(), c.sub(), c.year(), number(o.get("grabs")), "", image));
+                    c.type(), c.label(), c.sub(), c.year(), number(o.get("grabs")), "", image, page));
         }
         return results;
     }

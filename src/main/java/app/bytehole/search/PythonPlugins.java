@@ -411,10 +411,15 @@ public final class PythonPlugins {
                     try { year = Instant.ofEpochSecond(epoch).atZone(ZoneOffset.UTC).getYear(); } catch (RuntimeException ignored) {}
                 }
             }
+            String page = "";
+            if (parts.length >= 7) {
+                String desc = parts[6].strip();
+                if (desc.startsWith("https://") || desc.startsWith("http://")) page = desc;
+            }
             Classifier.Classification c = Classifier.classify(new Classifier.Hints(
                     title, List.of(), catHints, link, "py:" + sourceName, year));
             results.add(new Result(title, size, seeds, peers, sourceName, link,
-                    c.type(), c.label(), c.sub(), c.year(), -1, "", ""));
+                    c.type(), c.label(), c.sub(), c.year(), -1, "", "", page));
         }
         return results;
     }

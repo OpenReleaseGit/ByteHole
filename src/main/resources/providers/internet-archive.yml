@@ -46,4 +46,5 @@ search:
     _commons: {selector: licenseurl, optional: true, filters: [{name: regexp, args: "creativecommons\\.org/licenses"}]}
     license: {text: "{{ if .Result._public }}Public domain{{ else }}{{ if .Result._commons }}Creative Commons{{ end }}{{ end }}"}
     poster: {text: "/services/img/{{ .Result._id }}"}
+    details: {text: "/details/{{ .Result._id }}"}
     download: {text: "/download/{{ .Result._id }}/{{ .Result._id }}_archive.torrent"}
