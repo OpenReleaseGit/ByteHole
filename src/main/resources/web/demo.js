@@ -6,6 +6,18 @@ const names = [
 ];
 const clients = ['qBittorrent 5.2', 'Transmission 4.1', 'libtorrent 2.1', 'Deluge 2.2', 'rTorrent 0.16', 'BiglyBT 4.0'];
 
+/** The DHT index as the page shows it: running by default, or off, warming, paused, full, or still to be asked about. */
+function demoDht(kind, seconds) {
+  const capBytes = 512e6, grown = Math.floor(seconds / 4);
+  const running = { on: true, asked: true, running: true, paused: false, reason: '', torrents: 48210 + grown, files: 1264300 + grown * 26, bytes: 212e6 + grown * 4300, capBytes, queued: 310, perMinute: 27 };
+  const empty = { torrents: 0, files: 0, bytes: 0, queued: 0, perMinute: 0 };
+  if (kind === 'off' || kind === 'ask') return { ...running, ...empty, on: false, asked: kind === 'off', running: false };
+  if (kind === 'warming') return { ...running, ...empty, queued: 12 };
+  if (kind === 'paused') return { ...running, running: false, paused: true, reason: 'Paused because your VPN is off. Nothing is sent until it is back.', perMinute: 0 };
+  if (kind === 'full') return { ...running, torrents: 118400 + grown, files: 3105000 + grown * 26, bytes: capBytes * 0.97 };
+  return running;
+}
+
 export function demoState(seconds, options = {}) {
   const count = options.empty ? 0 : options.count ?? 6;
   const torrents = names.slice(0, count).map(([name, size], i) => {
@@ -48,10 +60,11 @@ export function demoState(seconds, options = {}) {
       asks: options.asks ? [{ id: 4, text: 'Your Debian download has had no seeds for an hour.', label: 'Get Debian 14.2 netinst amd64', why: '390 seeds, same size as yours', state: 'open' }] : [],
       models: [{ id: 'a', name: 'Standard' }, { id: 'b', name: 'Large' }] },
     rules: { SCRIPTS: { folder: null, busy: false }, UNSCANNED: { folder: null, busy: false } },
+    dht: demoDht(options.dht, seconds),
     threats: options.alert ? [{ torrent: 'demo3', file: 'D:\\Downloads\\ByteHole\\setup.exe', threat: 'Trojan:Win32/Wacatac.B!ml', gone: true, at: Date.now() }] : [],
     settings: { swarmMerge: 'true', aiWatch: 'true', aiActs: 'true', aiModel: '', aiWelcomed: options.welcome ? 'false' : 'true', voice: 'false', voiceName: 'clara', fileLock: 'true', folderLock: 'true', programBlock: 'true', internetMark: 'true', defenderAlerts: 'true', view: options.list ? 'list' : 'orbit', topDock: 'true', folderGuard: 'true', chosenDir: 'D:\\Downloads', dockShows: options.shows ?? 'cycle', downloadDir: options.moved ? 'D:\\Downloads\\Torrents' : 'C:\\Users\\you\\Downloads\\ByteHole', seedAfter: 'true', extraTrackers: 'true', keepAwake: 'true', guardUplink: 'true', dht: 'true', lsd: 'true', portMapping: 'true', closeToTray: 'true', sequential: 'false', preallocate: 'false', antivirusSkip: 'false', setupDone: options.wizard ? 'false' : 'true', maxConnections: '1500', downLimitKb: '0', upLimitKb: '0', seedRatioPercent: '0', listenPort: '41872', encryption: 'allow', utp: 'auto',
       reviewAdds: 'true', notifyDone: 'true', autoSort: 'false', whenDone: 'nothing', gentle: 'hours', gentleFrom: '08:00', gentleTo: '23:00', gentleDownKb: '2000', gentleUpKb: '200',
-      activeDownloads: '5', vpnGuard: 'false', vpnName: '', defenderScan: 'false', watchDir: '', watchFolder: 'false', clipboard: 'false', phoneRemote: options.phone ? 'true' : 'false' },
+      activeDownloads: '5', vpnGuard: 'false', vpnName: '', defenderScan: 'false', watchDir: '', watchFolder: 'false', clipboard: 'false', phoneRemote: options.phone ? 'true' : 'false', dhtIndexMb: '512', dhtFetchPerMinute: '30' },
   };
 }
 

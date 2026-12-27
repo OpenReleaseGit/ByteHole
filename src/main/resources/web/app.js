@@ -10,6 +10,7 @@ import { createPicker } from './picker.js';
 import { createStrip } from './strip.js';
 import { createAssistant, isQuestion } from './assistant.js';
 import { createUpdater } from './update.js';
+import { createDht } from './dht.js';
 import qrcode from './vendor/qrcode.js';
 
 const params = new URLSearchParams(location.search);
@@ -34,6 +35,7 @@ const providers = createProviders({ send, demo });
 const discover = createDiscover({ send, toast, demo, providers, drawAnswers: (body) => assistant.draw(body) });
 const updater = createUpdater({ toast, demo, onStateChange: () => { if (!$('settings').hidden && settingsTab === 'app') renderSettings(false); } });
 const review = createReview({ send, demo });
+const dht = createDht({ send, demo, getState: () => state });
 const picker = createPicker({ send, demo });
 const chooseFolder = () => picker.open(state.settings.chosenDir, true, (path) => send('folder', { path }));
 const chooseWatched = () => picker.open(state.settings.watchDir || state.settings.chosenDir, false, (path) => send('folder', { path, for: 'watch' }));
@@ -136,6 +138,7 @@ function render() {
   downloads.render(state, selectedId);
   strip.render(state);
   assistant.render(state);
+  dht.render(state);
   renderDetail();
   if (!$('settings').hidden) renderSettings(false);
   if (wizardStep < 0 && state.settings.setupDone !== 'true') openWizard();
@@ -564,6 +567,7 @@ function renderSettings(rebuild) {
     const sites = make('div');
     body.prepend(sites);
     providers.draw(sites);
+    sites.after(dht.panel());
   }
   body.scrollTop = scrolled;
   text($('settings-title'), TABS[settingsTab][0]);

@@ -1,0 +1,38 @@
+/* The DHT index: its part of the search settings, and the card that asks once whether to build it. */
+.dht { display: grid; gap: 2px; padding-bottom: 8px; }
+.dht .field label { font-weight: 600; cursor: pointer; }
+.dht .field > div > p { max-width: 62ch; }
+.dht-live { display: grid; gap: 12px; margin: 8px 0; padding: 16px; border-radius: 12px; background: var(--raised); }
+.dht-status { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.dht-status[data-level=off] .dot { background: var(--faint); }
+.dht-figures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+.dht-figures > div { display: grid; gap: 4px; min-width: 0; }
+.dht-figures dt { font-size: 12.5px; }
+.dht-figures dd { font: 600 17px/1.25 Barlow, "Segoe UI", sans-serif; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.dht-disk { display: grid; gap: 8px; font-size: 12.5px; }
+.dht-disk > div:first-child { display: flex; justify-content: space-between; gap: 12px; font-variant-numeric: tabular-nums; }
+.dht-disk .bar { background: var(--hover); }
+.dht-disk .bar i { background: var(--cyan); }
+.dht-disk .bar.full i { background: var(--amber); }
+.dht-note { font-size: 12.5px; }
+.dht[data-state=paused] .dht-note, .dht[data-state=full] .dht-note { color: var(--amber); }
+.dht[data-state=off] .dht-figures, .dht[data-state=off] .dht-disk { display: none; }
+.dht-confirm { margin: 8px 0; padding: 12px; border-radius: 12px; background: var(--raised); }
+.dht .field button:not(.switch), .dht-confirm button, #dht-card button { min-height: 44px; }
+/* The switch keeps its size and gets a larger area to tap. */
+.dht .switch::before { content: ""; position: absolute; inset: -10px 0 -10px -2px; }
+.dht .field input[type=number] { height: 44px; }
+
+#dht-card { position: fixed; left: 12px; right: 12px; bottom: 74px; padding: 16px; display: grid; gap: 8px; border-color: var(--pink); z-index: var(--z-panel); animation: rise .3s; }
+#dht-card p { font-size: 13px; }
+#dht-card footer { justify-content: flex-end; margin-top: 4px; }
+#dht-card footer button { flex: 1; padding: 0 16px; }
+
+@media (min-width: 761px) {
+  .dht-figures { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .dht .field button:not(.switch), .dht-confirm button, #dht-card button { min-height: 32px; }
+  .dht .field input[type=number] { height: 36px; }
+  .dht .switch::before { content: none; }
+  #dht-card { left: 22px; right: auto; bottom: 112px; width: 340px; }
+  #dht-card footer button { flex: none; }
+}
