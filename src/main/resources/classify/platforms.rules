@@ -1,0 +1,30 @@
+# Which computer or device a release is for. No type: these only say where it runs.
+
+# Several at once: listed under each.
+win/mac | win mac | win & mac | win and mac | win+mac | mac/win | mac & win | windows/mac | windows/macos | windows & macos | windows and macos | windows and mac | mac and windows | pc/mac | pc & mac | pc and mac | mac/pc | winmac | win/osx | win osx | osx/win | win/macos -> software / / / windows+macos
+win/linux | windows/linux | win & linux | windows & linux | windows and linux | linux/win | linux/windows -> software / / / windows+linux
+mac/linux | macos/linux | linux/mac | linux/macos -> software / / / macos+linux
+win/mac/linux | windows/mac/linux | windows/macos/linux | win mac linux | win/lin/mac | win/linux/mac | windows mac linux | windows macos linux | cross platform | crossplatform | multiplatform | multi platform | all platforms | multi os -> software / / / windows+macos+linux
+android/ios | ios/android | android & ios | ios & android | android and ios -> / / / android+ios
+
+# One platform, named outright.
+windows | win64 | win32 | win x64 | win x86 | winx64 | winx86 | win10 | win11 | win 10 | win 11 | win7 | win 7 | windows 10 | windows 11 | windows 7 | windows 8 | for windows | for win | win only | pc only | winall | win all -> / / / windows
+re:win(?=[\s._-]*(?:[)\]]|$)) | re:(?<=[\(\[])win -> / / / windows
+macos | mac os | mac os x | macosx | osx | os x | for mac | mac only | macintosh | apple silicon | universal binary | u2b | universal2 | m1/m2 | m1 native | arm64 mac | intel mac | mac intel -> / / / macos
+re:mac(?=[\s._-]*(?:[)\]]|$)) | re:(?<=[\(\[])mac -> / / / macos
+linux | gnu/linux | for linux | appimage | flatpak | deb package | rpm package | linux x64 | linux64 | linux x86_64 | linux arm64 -> / / / linux
+android | apk | xapk | apkm | apks | android tv | armeabi | arm64-v8a | mod apk -> / / / android
+ios | ipa | iphone | ipad | ipados | for iphone | for ipad | tvos | watchos -> / / / ios
+freebsd | openbsd | netbsd | dragonflybsd | ghostbsd -> / / / bsd
+nintendo switch | nsp | xci | nsz | switch nsp | switch xci -> / / / switch
+playstation | ps5 | ps4 | ps3 | ps2 | ps1 | psx | psp | ps vita | psvita | pkg ps4 | ps4 pkg -> / / / playstation
+xbox | xbox 360 | xbox one | xbox series x | xbox series s | x360 | xbla | xb1 | xsx -> / / / xbox
+snes | nes | n64 | gamecube | wii | wii u | wiiu | game boy | gameboy | gba | gbc | nds | re:3ds(?![\s._-]*max) | dreamcast | sega genesis | mega drive | megadrive | sega saturn | mame | romset | rom set | no-intro | redump | ms-dos | msdos | dosbox | scummvm | amiga | commodore 64 | c64 | atari | neo geo | neogeo | turbografx -> / / / retro
+
+# What the processor is. It says Windows only when nothing else is named.
+x64 | x86_64 | x86-64 | amd64 | 64-bit | 64bit | 64 bit | win64 | winx64 | x64 only -> / / x64 / windows?
+x86 | 32-bit | 32bit | 32 bit | win32 | i386 | i686 | x32 -> / / x86 / windows?
+x86/x64 | x64/x86 | x86 x64 | x86+x64 | x86 & x64 | 32/64 | 32-64 bit | 32/64-bit | 32 & 64 bit | 32bit/64bit | x32/x64 -> / / x86, x64 / windows?
+arm64 | aarch64 | arm64ec | armv8 -> / / ARM64 /
+armhf | armv7 | armv6 | armel -> / / ARM /
+m1/m2 | m1 m2 | apple m1 | k'ed by tnt | tnt team | hcisk release -> / / / macos

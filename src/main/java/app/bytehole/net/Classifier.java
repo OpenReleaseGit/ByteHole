@@ -299,6 +299,25 @@ public final class Classifier {
             }
         }
 
+        // Stage 4: the title rule library fills in what the stages above left open, and never argues with a provider.
+        TitleRules.Facts rules = TitleRules.read(title);
+        boolean open = meta.type == Type.OTHER;
+        if (rules.type() != null && (type == Type.OTHER || (open && rules.strong() && narrows(type, subtype, rules.type(), title)))) {
+            type = rules.type();
+            subtype = rules.subtype() != Subtype.NONE ? rules.subtype() : plain(type);
+            platform = Platform.NONE;
+        } else if (rules.type() == type || rules.type() == null) {
+            if (rules.subtype() == Subtype.PLUGIN && type == Type.SOFTWARE && subtype != Subtype.PLUGIN && (open || subtype == Subtype.APP)) {
+                subtype = Subtype.PLUGIN;
+            } else if (subtype == Subtype.NONE && rules.subtype() != Subtype.NONE && fits(type, rules.subtype())) {
+                subtype = rules.subtype();
+            }
+        }
+        if ((type == Type.SOFTWARE || type == Type.SYSTEM || type == Type.GAME) && platform == Platform.NONE && !rules.guessed() && !rules.platforms().isEmpty()) {
+            platform = rules.platforms().size() == 1 ? rules.platforms().iterator().next()
+                    : rules.platforms().stream().allMatch(Classifier::desktop) ? Platform.CROSS_PLATFORM : rules.platforms().iterator().next();
+        }
+
         // Strict guardrail: never attach OS/console platforms outside SOFTWARE, SYSTEM, GAME
         if (type != Type.SOFTWARE && type != Type.SYSTEM && type != Type.GAME) {
             platform = Platform.NONE;
@@ -307,6 +326,56 @@ public final class Classifier {
         String label = formatLabel(type, subtype, platform);
         String sub = formatSub(type, subtype, platform);
         return new Classification(type, subtype, platform, label, sub, year);
+    }
+
+    /**
+     * Where a settled rule may overrule a guess made from the title: plain software that is really a game, a system or
+     * a pack of assets; a "PDF" or a console name inside the name of a program; an album guessed from "2.0"; and a
+     * disc image of a system whatever else its file name looks like.
+     */
+    private static boolean narrows(Type type, Subtype subtype, Type to, String title) {
+        if (type == to) return false;
+        if (to == Type.SYSTEM && DISC_IMAGE.matcher(title).find()) return true;
+        boolean runs = to == Type.GAME || to == Type.SOFTWARE || to == Type.SYSTEM;
+        return switch (type) {
+            case SOFTWARE -> subtype == Subtype.APP && (to == Type.GAME || to == Type.SYSTEM || to == Type.DATA);
+            case BOOK -> subtype == Subtype.EBOOK && to == Type.SOFTWARE;
+            case GAME -> to == Type.SOFTWARE;
+            case AUDIO -> subtype == Subtype.ALBUM && runs;
+            default -> false;
+        };
+    }
+
+    private static final Pattern DISC_IMAGE = Pattern.compile("(?i)\\.(iso|img)$");
+
+    private static boolean desktop(Platform p) {
+        return p == Platform.WINDOWS || p == Platform.MACOS || p == Platform.LINUX || p == Platform.BSD;
+    }
+
+    private static Subtype plain(Type type) {
+        return switch (type) {
+            case VIDEO -> Subtype.MOVIE;
+            case AUDIO -> Subtype.ALBUM;
+            case GAME -> Subtype.GAME;
+            case SOFTWARE -> Subtype.APP;
+            case SYSTEM -> Subtype.OS;
+            case BOOK -> Subtype.EBOOK;
+            case DATA -> Subtype.DATASET;
+            case OTHER -> Subtype.NONE;
+        };
+    }
+
+    private static boolean fits(Type type, Subtype subtype) {
+        return switch (subtype) {
+            case MOVIE, TV_SERIES, ANIME, DOCUMENTARY, COURSE -> type == Type.VIDEO;
+            case ALBUM, DISCOGRAPHY, TRACK, LIVE, AUDIOBOOK, SOUNDTRACK, PODCAST, SAMPLE_PACK -> type == Type.AUDIO;
+            case GAME -> type == Type.GAME;
+            case APP, PLUGIN -> type == Type.SOFTWARE;
+            case OS -> type == Type.SYSTEM;
+            case EBOOK, COMIC, MANGA, PAPER, MAGAZINE -> type == Type.BOOK;
+            case DATASET, ARCHIVE -> type == Type.DATA;
+            case NONE -> false;
+        };
     }
 
     /** Whether external metadata artwork lookup makes sense for this result (avoids OS ISOs, datasets, software, sample packs). */

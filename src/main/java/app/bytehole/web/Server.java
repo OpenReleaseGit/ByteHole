@@ -21,6 +21,7 @@ import app.bytehole.net.LinkWatch;
 import app.bytehole.net.PostDetails;
 import app.bytehole.net.Search;
 import app.bytehole.net.Thumbs;
+import app.bytehole.net.TitleRules;
 import app.bytehole.net.Web;
 import app.bytehole.search.Provider;
 import app.bytehole.search.Providers;
@@ -660,7 +661,12 @@ public final class Server implements AutoCloseable {
             j.object().put("n", places.get(r)).put("title", r.title()).put("size", r.size()).put("seeds", r.seeds()).put("peers", r.peers()).put("source", r.source())
                     .put("type", r.type().name()).put("label", r.label()).put("sub", r.sub()).put("thumb", Thumbs.eligible(r))
                     .put("magnet", r.link().startsWith("magnet:")).put("page", r.page().startsWith("https://") || r.page().startsWith("http://"))
-                    .put("year", r.year()).put("popularity", r.popularity()).put("license", r.license()).endObject();
+                    .put("year", r.year()).put("popularity", r.popularity()).put("license", r.license());
+            j.key("subs").array();
+            TitleRules.subs(r).forEach(j::value);
+            j.endArray().key("tags").array();
+            TitleRules.tags(r).forEach(j::value);
+            j.endArray().endObject();
         }
         j.endArray().key("problems").array();
         s.problems().forEach(j::value);
