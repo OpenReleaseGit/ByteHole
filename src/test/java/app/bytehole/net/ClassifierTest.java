@@ -208,6 +208,8 @@ class ClassifierTest {
         Result paper = new Result("Attention Is All You Need", 10, 5, 1, "X", "magnet:?f", Type.BOOK, "Paper", "Paper", 2017, -1, "", "");
         Result os = new Result("Ubuntu 26.04", 10, 5, 1, "X", "magnet:?g", Type.SYSTEM, "Linux OS", "Linux", 2026, -1, "", "");
         Result data = new Result("Wikipedia Dump", 10, 5, 1, "X", "magnet:?h", Type.DATA, "Dataset", "Dataset", 2026, -1, "", "");
+        Result samplePack = new Result("reFX Nexus Expansion", 10, 5, 1, "X", "magnet:?i", Type.AUDIO, "Sample pack", "Sample pack", 2024, -1, "", "");
+        Result plugin = new Result("reFX Nexus 5 VSTi", 10, 5, 1, "X", "magnet:?j", Type.SOFTWARE, "Windows plugin", "Audio plugin", 2024, -1, "", "");
 
         assertTrue(Classifier.externalLookupEligible(movie));
         assertFalse(Classifier.externalLookupEligible(course));
@@ -217,5 +219,118 @@ class ClassifierTest {
         assertFalse(Classifier.externalLookupEligible(paper));
         assertFalse(Classifier.externalLookupEligible(os));
         assertFalse(Classifier.externalLookupEligible(data));
+        assertFalse(Classifier.externalLookupEligible(samplePack));
+        assertFalse(Classifier.externalLookupEligible(plugin));
+    }
+
+    @Test
+    void classifiesAudioPluginsExpansionsAndSoundbanksInsteadOfOther() {
+        Classification nexusGeneric = Classifier.classify("reFX - Nexus 5.1.2 VSTi, VST3, AAX x64 {CE-V.R}");
+        assertEquals(Type.SOFTWARE, nexusGeneric.type());
+        assertEquals("Audio plugin", nexusGeneric.sub());
+        assertEquals("Audio plugin", nexusGeneric.label());
+
+        Classification nexusWin = Classifier.classify("reFX - Nexus 5.1.2 VSTi, VST3, AAX [WIN x64] {CE-V.R}");
+        assertEquals(Type.SOFTWARE, nexusWin.type());
+        assertEquals("Audio plugin", nexusWin.sub());
+        assertEquals("Windows plugin", nexusWin.label());
+
+        Classification nexusMac = Classifier.classify("reFX - Nexus 4.5.13 STANDALONE, VSTi, VST3, AU, AAX macOS");
+        assertEquals(Type.SOFTWARE, nexusMac.type());
+        assertEquals("Audio plugin", nexusMac.sub());
+        assertEquals("macOS plugin", nexusMac.label());
+
+        Classification kontakt = Classifier.classify("Native Instruments Kontakt 8.1.0 Portable");
+        assertEquals(Type.SOFTWARE, kontakt.type());
+        assertEquals("Audio plugin", kontakt.sub());
+
+        Classification expansion = Classifier.classify("reFX - Nexus Expansion: Future Bass & EDM Vol. 2");
+        assertEquals(Type.AUDIO, expansion.type());
+        assertEquals("Sample pack", expansion.label());
+        assertEquals("Sample pack", expansion.sub());
+
+        Classification presets = Classifier.classify("Vengeance Soundbank & Presets for Serum [FXP]");
+        assertEquals(Type.AUDIO, presets.type());
+        assertEquals("Sample pack", presets.label());
+
+        Classification samplePack = Classifier.classify("Cymatics Ultimate Drum Kit & Sample Pack [WAV]");
+        assertEquals(Type.AUDIO, samplePack.type());
+        assertEquals("Sample pack", samplePack.label());
+
+        Classification drumkit1 = Classifier.classify("Onlyxne 808 Mafia - Ashes Experimental Drumkit (WAV,FST)");
+        assertEquals(Type.AUDIO, drumkit1.type());
+        assertEquals("Sample pack", drumkit1.label());
+        assertEquals("Sample pack", drumkit1.sub());
+
+        Classification drumkit2 = Classifier.classify("Splice Sounds - Lex Luger Drumkit (WAV, AIF)");
+        assertEquals(Type.AUDIO, drumkit2.type());
+        assertEquals("Sample pack", drumkit2.label());
+        assertEquals("Sample pack", drumkit2.sub());
+
+        Classification drumkitUnderMusicCat = Classifier.classify(new Hints(
+                "Splice Sounds - Lex Luger Drumkit (WAV, AIF)", List.of(), List.of("Хип-хоп"), "", "rutracker", 2024));
+        assertEquals(Type.AUDIO, drumkitUnderMusicCat.type());
+        assertEquals("Sample pack", drumkitUnderMusicCat.label());
+
+        Classification kontaktLib = Classifier.classify("Spitfire Audio Albion One Kontakt Library [NKI]");
+        assertEquals(Type.AUDIO, kontaktLib.type());
+        assertEquals("Sample pack", kontaktLib.label());
+
+        // Software packaging tokens (Repack by software repacker, Portable, x64)
+        Classification swRepack = Classifier.classify("Adobe Photoshop 2024 v25.5.0 x64 Windows RePack by KpoJIuK");
+        assertEquals(Type.SOFTWARE, swRepack.type());
+        assertEquals("Windows", swRepack.label());
+
+        Classification portable = Classifier.classify("NexusFont 2.7.1 Portable x86/x64");
+        assertEquals(Type.SOFTWARE, portable.type());
+        assertEquals("Software", portable.label());
+
+        // Precision guardrails: generic essays or historical expansions must NOT misclassify as Sample pack
+        Classification essay = Classifier.classify("Sample Essay on Economic Expansion.pdf");
+        assertEquals(Type.BOOK, essay.type());
+        Classification unknownHistory = Classifier.classify("Expansion of the Roman Republic");
+        assertEquals(Type.OTHER, unknownHistory.type());
+    }
+
+    @Test
+    void classifiesRussianRuTrackerCategories() {
+        Classification synthForum = Classifier.classify(new Hints(
+                "reFX - Nexus v5.1.0 [Win]", List.of(),
+                List.of("Виртуальные инструменты и синтезаторы"), "", "rutracker", 2024));
+        assertEquals(Type.SOFTWARE, synthForum.type());
+        assertEquals("Audio plugin", synthForum.sub());
+
+        Classification samplesForum = Classifier.classify(new Hints(
+                "reFX - Complete Content Pack 2024", List.of(),
+                List.of("Библиотеки сэмплов"), "", "rutracker", 2024));
+        assertEquals(Type.AUDIO, samplesForum.type());
+        assertEquals("Sample pack", samplesForum.label());
+
+        Classification presetsForum = Classifier.classify(new Hints(
+                "Nexus 4 Banks Collection", List.of(),
+                List.of("Пресеты, банки звуков, патчи"), "", "rutracker", 2024));
+        assertEquals(Type.AUDIO, presetsForum.type());
+        assertEquals("Sample pack", presetsForum.label());
+
+        Classification tranceForum = Classifier.classify(new Hints(
+                "Nexus - Astral Projection (2022)", List.of(),
+                List.of("Электронная музыка / Транс"), "", "rutracker", 2022));
+        assertEquals(Type.AUDIO, tranceForum.type());
+
+        Classification graphicsForum = Classifier.classify(new Hints(
+                "Nexus Mod Manager 0.85", List.of(),
+                List.of("Утилиты и системные программы"), "", "rutracker", 2023));
+        assertEquals(Type.SOFTWARE, graphicsForum.type());
+
+        Classification cartoonForum = Classifier.classify(new Hints(
+                "Nexus Adventures", List.of(),
+                List.of("Мультфильмы"), "", "rutracker", 2021));
+        assertEquals(Type.VIDEO, cartoonForum.type());
+        assertEquals("Movie", cartoonForum.label());
+
+        Classification sheetMusic = Classifier.classify(new Hints(
+                "Nexus Piano Transcription", List.of(),
+                List.of("Ноты и табулатуры"), "", "rutracker", 2020));
+        assertEquals(Type.BOOK, sheetMusic.type());
     }
 }

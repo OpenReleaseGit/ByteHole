@@ -163,6 +163,8 @@ public final class Server implements AutoCloseable {
                 send(exchange, 200, "application/json", searchState());
             } else if (path.equals("/api/thumb") && exchange.getRequestMethod().equals("GET")) {
                 handleThumb(exchange, query);
+            } else if (path.equals("/api/result-magnet") && exchange.getRequestMethod().equals("GET")) {
+                handleResultMagnet(exchange, query);
             } else if (path.equals("/api/assistant") && exchange.getRequestMethod().equals("GET")) {
                 send(exchange, 200, "application/json", assistant.talk());
             } else if (path.equals("/api/folders") && exchange.getRequestMethod().equals("GET")) {
@@ -347,6 +349,11 @@ public final class Server implements AutoCloseable {
             case "chatgpt-connect" -> assistant.connect();
             case "chatgpt-cancel" -> assistant.signIn().cancel();
             case "chatgpt-disconnect" -> assistant.disconnect();
+            case "open-result" -> {
+                Search.Result r = lookupResult(q);
+                if (r == null || (!r.page().startsWith("https://") && !r.page().startsWith("http://"))) return false;
+                SignIn.browse(r.page());
+            }
             case "chatgpt-usage" -> SignIn.browse("https://chatgpt.com/settings/usage");
             case "voice-test" -> assistant.voice().say("This is how I sound. Your downloads are in good hands.");
             case "portcheck" -> checks.start(Checks.Kind.PORT);
@@ -381,6 +388,28 @@ public final class Server implements AutoCloseable {
     }
 
     private void tell(String problem, String success) { autopilot.say(problem == null ? success : problem); }
+
+    private Search.Result lookupResult(Map<String, String> query) {
+        int searchId, index;
+        try {
+            searchId = Integer.parseInt(query.getOrDefault("search", "-1"));
+            index = Integer.parseInt(query.getOrDefault("n", "-1"));
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        Search.Status s = search.status();
+        if (searchId != s.id() || index < 0 || index >= s.arrivals().size()) return null;
+        return s.arrivals().get(index);
+    }
+
+    private void handleResultMagnet(HttpExchange exchange, Map<String, String> query) throws IOException {
+        Search.Result r = lookupResult(query);
+        if (r == null || !r.link().startsWith("magnet:")) {
+            send(exchange, 404, "text/plain", "Not found");
+            return;
+        }
+        send(exchange, 200, "text/plain; charset=utf-8", r.link());
+    }
 
     private void handleThumb(HttpExchange exchange, Map<String, String> query) throws IOException {
         int searchId, index;
@@ -612,6 +641,7 @@ public final class Server implements AutoCloseable {
         for (Search.Result r : s.results()) {
             j.object().put("n", places.get(r)).put("title", r.title()).put("size", r.size()).put("seeds", r.seeds()).put("peers", r.peers()).put("source", r.source())
                     .put("type", r.type().name()).put("label", r.label()).put("sub", r.sub()).put("thumb", Thumbs.eligible(r))
+                    .put("magnet", r.link().startsWith("magnet:")).put("page", r.page().startsWith("https://") || r.page().startsWith("http://"))
                     .put("year", r.year()).put("popularity", r.popularity()).put("license", r.license()).endObject();
         }
         j.endArray().key("problems").array();

@@ -273,7 +273,7 @@ class ProvidersTest {
         String yaml = Files.readString(Path.of("src/main/resources/providers/internet-archive.yml")).replace("https://archive.org/", base);
         List<Result> found = new SiteProvider(Definition.read(yaml), new Vault(dir.resolve("v")), new Limits(config)).search("Night\" OR *:* (Dead");
         assertEquals(new Result("Night of the Living Dead", 42, -1, -1, "Internet Archive", base + "download/notld/notld_archive.torrent",
-                Type.VIDEO, "Movie", "Movie", 1968, 900, "Public domain", base + "services/img/notld"), found.getFirst());
+                Type.VIDEO, "Movie", "Movie", 1968, 900, "Public domain", base + "services/img/notld", base + "details/notld"), found.getFirst());
         assertEquals("b", found.get(1).title());
         assertEquals(Type.AUDIO, found.get(1).type());
         assertEquals("Audiobook", found.get(1).label());

@@ -30,12 +30,18 @@ public final class Search {
      * {@code image} is a provider-supplied poster/cover URL (never sent directly to the browser).
      */
     public record Result(String title, long size, int seeds, int peers, String source, String link, Type type,
-                         String label, String sub, int year, long popularity, String license, String image) {
+                         String label, String sub, int year, long popularity, String license, String image, String page) {
         public Result {
             label = label == null ? "" : label;
             sub = sub == null ? "" : sub;
             license = license == null ? "" : license;
             image = image == null ? "" : image;
+            page = page == null ? "" : page;
+        }
+
+        public Result(String title, long size, int seeds, int peers, String source, String link, Type type,
+                      String label, String sub, int year, long popularity, String license, String image) {
+            this(title, size, seeds, peers, source, link, type, label, sub, year, popularity, license, image, "");
         }
     }
 
@@ -247,10 +253,17 @@ public final class Search {
                     break;
                 }
             }
+            String page = "";
+            for (String pageKey : new String[] {"infoUrl", "guid"}) {
+                if (o.get(pageKey) instanceof String s && (s.startsWith("https://") || s.startsWith("http://"))) {
+                    page = s.strip();
+                    break;
+                }
+            }
             Classifier.Classification c = Classifier.classify(new Classifier.Hints(title, catIds, catNames, link.toString(), "prowlarr", year));
             results.add(new Result(title, number(o.get("size")), (int) number(o.get("seeders")), (int) number(o.get("leechers")),
                     o.get("indexer") == null ? "Prowlarr" : o.get("indexer").toString(), link.toString(),
-                    c.type(), c.label(), c.sub(), c.year(), number(o.get("grabs")), "", image));
+                    c.type(), c.label(), c.sub(), c.year(), number(o.get("grabs")), "", image, page));
         }
         return results;
     }

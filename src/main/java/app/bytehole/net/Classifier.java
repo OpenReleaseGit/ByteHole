@@ -29,8 +29,10 @@ public final class Classifier {
         AUDIOBOOK("Audiobook"),
         SOUNDTRACK("Soundtrack"),
         PODCAST("Podcast"),
+        SAMPLE_PACK("Sample pack"),
         GAME("Game"),
         APP("Software"),
+        PLUGIN("Audio plugin"),
         OS("OS"),
         EBOOK("eBook"),
         COMIC("Comic"),
@@ -131,7 +133,10 @@ public final class Classifier {
     private static final Pattern MAC_OS_SUBJECT = Pattern.compile("(?i)(?:^install\\s+macos|^macos\\s+(?:tahoe|sequoia|sonoma|ventura|monterey|big\\s+sur|catalina|mojave|high\\s+sierra))\\b");
 
     private static final Pattern SEMVER = Pattern.compile("(?i)(?<![\\p{L}\\d])v?\\d+\\.\\d+(?:\\.\\d+){0,2}(?![\\p{L}\\d])");
-    private static final Pattern SOFTWARE_CUE = Pattern.compile("(?i)\\b(portable|pre-?activated|multilingual|installer|setup|keygen|patch|cracked|appimage|flatpak|snap|deb|rpm|msi|exe|dmg|pkg|apk|xapk|x86_64|win64|win32|apple\\s+silicon|universal2|sdk|ide|plugin|vst3?|aax|driver|firmware|utility|software)\\b");
+    private static final Pattern AUDIO_PLUGIN_CUE = Pattern.compile("(?i)(?<![\\p{L}\\d])(vsti?|vst3|aax|rtas|clap|lv2|au(?=[\\s,/|+\\]\\)]+(?:vst|vsti|vst3|aax|rtas|clap|standalone|mac|macos|win|windows|x64))|standalone(?=[\\s,/|]+(?:vst|vsti|vst3|aax|au|clap))|kontakt(?![\\s._-]*librar)|synthesizer|virtual[\\s._-]instrument|audio[\\s._-]plugin|daw|ce-v\\.r|team[\\s._-]r2r)(?![\\p{L}\\d])");
+    private static final Pattern SAMPLE_PACK_CUE = Pattern.compile("(?i)(?:(?<![\\p{L}\\d])(soundbanks?|soundsets?|sound[\\s._-]?librar(?:y|ies)|presets?|preset[\\s._-]?packs?|sample[\\s._-]?packs?|sample[\\s._-]?librar(?:y|ies)|(?:drum|vocal|audio|synth|wav)[\\s._-]?samples?|drum[\\s._-]?kits?|loop[\\s._-]?kits?|midi[\\s._-]?(?:packs?|kits?)|one[\\s._-]?shot[\\s._-]?kits?|construction[\\s._-]?kits?|wavetables?|kontakt[\\s._-]?librar(?:y|ies)|impulse[\\s._-]?responses?|one[\\s._-]?shots?|sound[\\s._-]?effects?|sfx[\\s._-]?packs?|loops?[\\s._-]?packs?|vocal[\\s._-]?chops?|splice[\\s._-]+sounds|factory[\\s._-]+(?:content|library|bank)|fxp|fxb|nki|nks|sf2|sfz|fst|refx[\\s._-]+nexus|vengeance[\\s._-]+(?:sound|essential|electro|clubsounds)|nexus[\\s._-]?\\d*[\\s._-]+(?:expansion|exp|content|library|factory))(?![\\p{L}\\d])|[(\\[](?:wav|aiff?|rex|rx2)[\\s,/]+(?:aiff?|fst|midi|rex|rx2|nki|flp|wav)[)\\]]|\\bexp\\s*[-–:]\\s*\\p{L}|\\bexpansion[\\s._-]*(?:pack\\b)?[^\\n]{0,40}\\b(?:nexus|serum|massive|sylenth|spire|omnisphere|kontakt|synth|presets?|soundbank|wav|midi|refx|vengeance)\\b|\\b(?:nexus|serum|massive|sylenth|spire|omnisphere|kontakt|synth|refx|vengeance)\\b[^\\n]{0,40}\\bexpansions?\\b)");
+    private static final Pattern SOFTWARE_REPACK = Pattern.compile("(?i)\\brepack\\s+by\\s+(?:kpojiuk|m0nkrus|chovka|tryroo?m|diakov|lrepacks|elchupacabra)\\b");
+    private static final Pattern SOFTWARE_CUE = Pattern.compile("(?i)(?<![\\p{L}\\d])(portable|pre-?activated|multilingual|installer|setup|keygen|patch|cracked|crack|activated|appimage|flatpak|snap|deb|rpm|msi|exe|dmg|pkg|apk|xapk|x86_64|x64|x86|win64|win32|apple\\s+silicon|universal2|sdk|ide|plugin|vst3?|vsti|aax|driver|firmware|utility|software)(?![\\p{L}\\d])");
 
     private static final Pattern PLAT_WIN = Pattern.compile("(?i)(?<![\\p{L}\\d])(windows|win64|win32|win\\s*x64|win1[01]|x86_64-win|win/mac|win\\b)(?![\\p{L}\\d])");
     private static final Pattern PLAT_MAC = Pattern.compile("(?i)(?<![\\p{L}\\d])(macos|mac\\s*os|osx|os\\s*x|apple\\s+silicon|universal2|mac\\b)(?![\\p{L}\\d])");
@@ -206,6 +211,11 @@ public final class Classifier {
                 } else if (sig.console != Platform.NONE || ext.console != Platform.NONE || sig.strongGame) {
                     type = Type.GAME; subtype = Subtype.GAME;
                     platform = firstNonNone(ext.console, sig.console, platform, detectSoftwarePlatform(title, ext), Platform.WINDOWS);
+                } else if (sig.audioPlugin) {
+                    type = Type.SOFTWARE; subtype = Subtype.PLUGIN;
+                    platform = refinePlatform(Type.SOFTWARE, platform, title, ext, hints.sourceId());
+                } else if (sig.samplePack) {
+                    type = Type.AUDIO; subtype = Subtype.SAMPLE_PACK; platform = Platform.NONE;
                 } else if (isOsRelease(title, ext, hints.sourceId())) {
                     type = Type.SYSTEM; subtype = Subtype.OS;
                     platform = refinePlatform(Type.SYSTEM, platform, title, ext, hints.sourceId());
@@ -251,6 +261,11 @@ public final class Classifier {
             } else if (ext.console != Platform.NONE || sig.console != Platform.NONE || sig.strongGame) {
                 type = Type.GAME; subtype = Subtype.GAME;
                 platform = firstNonNone(ext.console, sig.console, detectSoftwarePlatform(title, ext), Platform.WINDOWS);
+            } else if (sig.audioPlugin) {
+                type = Type.SOFTWARE; subtype = Subtype.PLUGIN;
+                platform = refinePlatform(Type.SOFTWARE, ext.softwarePlatform, title, ext, hints.sourceId());
+            } else if (sig.samplePack) {
+                type = Type.AUDIO; subtype = Subtype.SAMPLE_PACK;
             } else if (isOsRelease(title, ext, hints.sourceId())) {
                 type = Type.SYSTEM; subtype = Subtype.OS;
                 platform = refinePlatform(Type.SYSTEM, Platform.NONE, title, ext, hints.sourceId());
@@ -294,12 +309,13 @@ public final class Classifier {
         return new Classification(type, subtype, platform, label, sub, year);
     }
 
-    /** Whether external metadata artwork lookup makes sense for this result (avoids OS ISOs, datasets, software). */
+    /** Whether external metadata artwork lookup makes sense for this result (avoids OS ISOs, datasets, software, sample packs). */
     public static boolean externalLookupEligible(Search.Result r) {
         if (r == null || r.title().isBlank()) return false;
         return switch (r.type()) {
             case VIDEO -> !Subtype.COURSE.label.equals(r.sub());
-            case AUDIO, GAME -> true;
+            case AUDIO -> !Subtype.SAMPLE_PACK.label.equals(r.sub());
+            case GAME -> true;
             case BOOK -> !Subtype.PAPER.label.equals(r.sub()) && !Subtype.MAGAZINE.label.equals(r.sub());
             default -> false;
         };
@@ -463,26 +479,65 @@ public final class Classifier {
         }
         if (lower.equals("software")) return new Meta(Type.SOFTWARE, Subtype.NONE, Platform.NONE, false, false);
         if (lower.contains("аниме") || lower.contains("anime")) return new Meta(Type.VIDEO, Subtype.ANIME, Platform.NONE, true, false);
-        if (lower.contains("сериал") || lower.contains("tv show") || lower.contains("tv series")) return new Meta(Type.VIDEO, Subtype.TV_SERIES, Platform.NONE, true, false);
+        if (lower.contains("сериал") || lower.contains("мультсериал") || lower.contains("tv show") || lower.contains("tv series") || lower.contains("тв-шоу") || lower.contains("телепередач")) {
+            return new Meta(Type.VIDEO, Subtype.TV_SERIES, Platform.NONE, true, false);
+        }
         if (lower.contains("документальн") || lower.contains("documentar")) return new Meta(Type.VIDEO, Subtype.DOCUMENTARY, Platform.NONE, true, false);
-        if (lower.contains("видеоурок") || lower.contains("обучающ") || lower.contains("tutorial") || lower.contains("courses")) return new Meta(Type.VIDEO, Subtype.COURSE, Platform.NONE, true, false);
-        if (lower.contains("фильм") || lower.contains("кино") || lower.contains("movie") || lower.contains("film")) return new Meta(Type.VIDEO, Subtype.MOVIE, Platform.NONE, true, false);
+        if (lower.contains("видеоурок") || lower.contains("обучающ") || lower.contains("лекци") || lower.contains("тренинг") || lower.contains("вебинар") || lower.contains("мастер-класс") || lower.contains("tutorial") || lower.contains("courses") || lower.contains("курс")) {
+            return new Meta(Type.VIDEO, Subtype.COURSE, Platform.NONE, true, false);
+        }
+        if (lower.contains("фильм") || lower.contains("кино") || lower.contains("мультфильм") || lower.contains("movie") || lower.contains("film")) {
+            return new Meta(Type.VIDEO, Subtype.MOVIE, Platform.NONE, true, false);
+        }
         if (lower.contains("саундтрек") || lower.contains("soundtrack")) return new Meta(Type.AUDIO, Subtype.SOUNDTRACK, Platform.NONE, true, false);
         if (lower.contains("дискографи") || lower.contains("discograph")) return new Meta(Type.AUDIO, Subtype.DISCOGRAPHY, Platform.NONE, true, false);
-        if (lower.contains("музык") || lower.contains("music") || lower.contains("рок") || lower.contains("джаз") || lower.contains("lossless") || lower.contains("mp3")) {
+        if (lower.contains("виртуальные инструмент") || lower.contains("синтезатор") || lower.contains("плагин") || lower.contains("обработки звука")
+                || lower.contains("аудиоредактор") || lower.contains("секвенсор") || lower.contains("виртуальные студи") || lower.contains("работа со звуком")
+                || lower.contains("vst") || lower.contains("daw")) {
+            return new Meta(Type.SOFTWARE, Subtype.PLUGIN, osPlatformFromText(lower), true, false);
+        }
+        if (lower.contains("сэмпл") || lower.contains("библиотеки сэмпл") || lower.contains("библиотеки для сэмпл")
+                || lower.contains("пресет") || lower.contains("банки звуков") || lower.contains("патчи") || lower.contains("лупы")
+                || lower.contains("минусовк") || lower.contains("soundbank") || lower.contains("sample pack")) {
+            return new Meta(Type.AUDIO, Subtype.SAMPLE_PACK, Platform.NONE, true, false);
+        }
+        if (lower.contains("концерт")) {
+            if (lower.contains("видео") || lower.contains("dvd") || lower.contains("hd") || lower.contains("blu-ray")) {
+                return new Meta(Type.VIDEO, Subtype.MOVIE, Platform.NONE, true, false);
+            }
+            return new Meta(Type.AUDIO, Subtype.LIVE, Platform.NONE, true, false);
+        }
+        if (lower.contains("музык") || lower.contains("music") || lower.contains("рок") || lower.contains("джаз") || lower.contains("lossless") || lower.contains("mp3")
+                || lower.contains("электронн") || lower.contains("транс") || lower.contains("хаус") || lower.contains("техно")
+                || lower.contains("рэп") || lower.contains("хип-хоп") || lower.contains("метал") || lower.contains("панк")
+                || lower.contains("блюз") || lower.contains("классическ") || lower.contains("шансон") || lower.contains("регги")
+                || lower.contains("фолк") || lower.contains("эмбиент") || lower.contains("инди") || lower.contains("альтернатив")
+                || lower.contains("фанк") || lower.contains("соул") || lower.contains("инструментальн") || lower.contains("вокал")
+                || lower.contains("поп-") || lower.contains("поп ") || lower.contains("flac") || lower.contains("hi-res") || lower.contains("vinyl")) {
             return new Meta(Type.AUDIO, Subtype.NONE, Platform.NONE, true, false);
         }
-        if (lower.contains("игр") || lower.contains("game")) {
+        if (lower.contains("игр") || lower.contains("game") || lower.contains("шутер") || lower.contains("симулятор") || lower.contains("стратег")
+                || lower.contains("аркад") || lower.contains("квест") || lower.contains("ролевые") || lower.contains("экшен")
+                || lower.contains("приключени") || lower.contains("русификатор") || lower.contains("моды")) {
             return new Meta(Type.GAME, Subtype.GAME, gamePlatformFromText(lower), true, false);
         }
         if (lower.contains("операционные системы") || lower.contains("дистрибутивы linux") || lower.contains("ос linux") || lower.contains("системы от microsoft") || lower.contains("системы по редакциям") || lower.equals("os") || lower.contains("operating system")) {
             return new Meta(Type.SYSTEM, Subtype.OS, osPlatformFromText(lower), true, false);
         }
-        if (lower.contains("программ") || lower.contains("софт") || lower.contains("приложени") || lower.contains("app") || lower.contains("software")) {
+        if (lower.contains("программ") || lower.contains("софт") || lower.contains("приложени") || lower.contains("app") || lower.contains("software")
+                || lower.contains("видеоредактор") || lower.contains("графика") || lower.contains("дизайн") || lower.contains("сапр")
+                || lower.contains("офис") || lower.contains("антивирус") || lower.contains("утилит") || lower.contains("драйвер")
+                || lower.contains("прошивк") || lower.contains("навигац") || lower.contains("виртуализац") || lower.contains("веб-разработк")
+                || lower.contains("системные") || lower.contains("шрифт") || lower.contains("текстур") || lower.contains("клипарт")) {
             return new Meta(Type.SOFTWARE, Subtype.APP, osPlatformFromText(lower), false, false);
         }
-        if (lower.contains("книг") || lower.contains("литератур") || lower.contains("учебник") || lower.contains("book") || lower.contains("ebook")) {
+        if (lower.contains("книг") || lower.contains("литератур") || lower.contains("учебник") || lower.contains("book") || lower.contains("ebook")
+                || lower.contains("фантастик") || lower.contains("детектив") || lower.contains("энциклопеди") || lower.contains("словарь")
+                || lower.contains("справочник") || lower.contains("пособи") || lower.contains("самоучитель") || lower.contains("ноты") || lower.contains("табулатур")) {
             return new Meta(Type.BOOK, Subtype.EBOOK, Platform.NONE, true, false);
+        }
+        if (lower.contains("спорт") || lower.contains("передач") || lower.contains("спектакл")) {
+            return new Meta(Type.VIDEO, Subtype.TV_SERIES, Platform.NONE, true, false);
         }
         return Meta.EMPTY;
     }
@@ -541,9 +596,9 @@ public final class Classifier {
 
     private record TitleSignal(
             boolean tvEpisode, boolean tvSource, boolean fansub, boolean anime, boolean documentary, boolean course, boolean videoSpec,
-            boolean audiobook, boolean podcast, boolean discography, boolean soundtrack, boolean liveMusic, boolean audioSpec,
+            boolean audiobook, boolean podcast, boolean discography, boolean soundtrack, boolean liveMusic, boolean samplePack, boolean audioSpec,
             boolean strongGame, boolean gameRepack, Platform console,
-            boolean softwareCue, boolean semver,
+            boolean audioPlugin, boolean softwareCue, boolean semver,
             boolean manga, boolean comic, boolean magazine, boolean paper, boolean ebook,
             boolean dataCue
     ) {}
@@ -568,11 +623,13 @@ public final class Classifier {
                 DISCOGRAPHY_CUE.matcher(title).find(),
                 SOUNDTRACK_CUE.matcher(title).find(),
                 LIVE_MUSIC_CUE.matcher(title).find(),
+                SAMPLE_PACK_CUE.matcher(title).find(),
                 AUDIO_SPEC.matcher(title).find(),
-                GAME_STRONG.matcher(title).find(),
-                GAME_REPACK.matcher(title).find(),
+                GAME_STRONG.matcher(title).find() && !SOFTWARE_REPACK.matcher(title).find(),
+                GAME_REPACK.matcher(title).find() && !SOFTWARE_REPACK.matcher(title).find(),
                 console,
-                SOFTWARE_CUE.matcher(title).find(),
+                AUDIO_PLUGIN_CUE.matcher(title).find(),
+                SOFTWARE_CUE.matcher(title).find() || SOFTWARE_REPACK.matcher(title).find(),
                 SEMVER.matcher(title).find(),
                 BOOK_MANGA.matcher(title).find(),
                 BOOK_COMIC.matcher(title).find(),
@@ -620,6 +677,7 @@ public final class Classifier {
             case AUDIO -> {
                 if (current == Subtype.AUDIOBOOK || sig.audiobook || ext.subtype == Subtype.AUDIOBOOK) yield Subtype.AUDIOBOOK;
                 if (current == Subtype.PODCAST || sig.podcast) yield Subtype.PODCAST;
+                if (current == Subtype.SAMPLE_PACK || sig.samplePack) yield Subtype.SAMPLE_PACK;
                 if (current == Subtype.DISCOGRAPHY || sig.discography) yield Subtype.DISCOGRAPHY;
                 if (current == Subtype.SOUNDTRACK || sig.soundtrack) yield Subtype.SOUNDTRACK;
                 if (current == Subtype.LIVE || sig.liveMusic) yield Subtype.LIVE;
@@ -634,7 +692,7 @@ public final class Classifier {
             }
             case GAME -> Subtype.GAME;
             case SYSTEM -> Subtype.OS;
-            case SOFTWARE -> Subtype.APP;
+            case SOFTWARE -> (current == Subtype.PLUGIN || sig.audioPlugin) ? Subtype.PLUGIN : Subtype.APP;
             case DATA -> current != Subtype.NONE ? current : Subtype.DATASET;
             case OTHER -> Subtype.NONE;
         };
@@ -703,7 +761,12 @@ public final class Classifier {
                 case BSD -> "BSD OS";
                 default -> "OS";
             };
-            case SOFTWARE -> platform != Platform.NONE ? platform.label : "Software";
+            case SOFTWARE -> {
+                if (subtype == Subtype.PLUGIN) {
+                    yield platform != Platform.NONE ? platform.label + " plugin" : "Audio plugin";
+                }
+                yield platform != Platform.NONE ? platform.label : "Software";
+            }
             case GAME -> switch (platform) {
                 case WINDOWS -> "PC game";
                 case LINUX -> "Linux game";
@@ -723,7 +786,8 @@ public final class Classifier {
 
     private static String formatSub(Type type, Subtype subtype, Platform platform) {
         return switch (type) {
-            case SYSTEM, SOFTWARE -> platform != Platform.NONE ? platform.label : "";
+            case SYSTEM -> platform != Platform.NONE ? platform.label : "";
+            case SOFTWARE -> subtype == Subtype.PLUGIN ? Subtype.PLUGIN.label : platform != Platform.NONE ? platform.label : "";
             case GAME -> platform == Platform.WINDOWS ? "PC" : platform != Platform.NONE ? platform.label : "";
             case VIDEO, AUDIO, BOOK, DATA -> subtype != Subtype.NONE ? subtype.label : "";
             case OTHER -> "";
