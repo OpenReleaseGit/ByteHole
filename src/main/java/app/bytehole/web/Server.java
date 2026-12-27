@@ -371,6 +371,7 @@ public final class Server implements AutoCloseable {
                 }
             }
             case "overdrive" -> overdrive.run(!overdrive.isApplied(), Settings.on(config, "antivirusSkip"), autopilot::say);
+            case "overdrive-reset" -> overdrive.reset(autopilot::say);
             case "rule" -> autopilot.security().turn(WindowsRule.Kind.valueOf(q.get("kind")), "1".equals(q.get("on")));
             case "alert-dismiss" -> autopilot.security().dismiss(id);
             case "defender" -> open("windowsdefender://history");
@@ -555,7 +556,7 @@ public final class Server implements AutoCloseable {
         j.key("line").object().put("state", checks.line.state().name().toLowerCase()).put("mbps", checks.line.mbps()).put("upMbps", checks.line.upMbps())
                 .put("problem", checks.line.problem()).endObject();
         j.key("wifi").object().put("state", checks.wifi.result().state().name().toLowerCase()).put("text", checks.wifi.result().text()).endObject();
-        j.key("overdrive").object().put("on", overdrive.isApplied()).put("busy", overdrive.isBusy()).endObject();
+        j.key("overdrive").object().put("on", overdrive.isApplied()).put("busy", overdrive.isBusy()).put("trouble", overdrive.trouble()).endObject();
         j.key("rules").object();
         for (WindowsRule.Kind kind : WindowsRule.Kind.values()) {
             WindowsRule rule = autopilot.security().rule(kind);
