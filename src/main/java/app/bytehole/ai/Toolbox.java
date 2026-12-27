@@ -260,6 +260,7 @@ final class Toolbox {
             row.put("seeds", r.seeds());
             row.put("source", r.source());
             row.put("kind", r.type().name().toLowerCase());
+            if (!r.label().isEmpty()) row.put("label", r.label());
             if (r.year() > 0) row.put("year", r.year());
             if (r.popularity() > 0) row.put("downloads_so_far", r.popularity());
             out.add(row);

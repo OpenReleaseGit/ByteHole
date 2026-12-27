@@ -4,9 +4,11 @@ import app.bytehole.core.Config;
 import app.bytehole.core.Json;
 import app.bytehole.core.Log;
 import app.bytehole.net.Search.Result;
+import app.bytehole.net.Thumbs;
 import app.bytehole.net.Web;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -187,6 +189,12 @@ public final class Providers {
     public Web.Reply fetch(Result result) throws IOException, InterruptedException {
         for (Provider p : all.values()) if (p.name().equals(result.source())) return p.fetch(result);
         return result.link().startsWith("magnet:") ? new Web.Reply(null, result.link()) : Web.get(result.link());
+    }
+
+    /** Fetches a same-site thumbnail through the provider it came from without affecting provider health. */
+    public Thumbs.Raw fetchImage(Result result, URI imageUri) throws IOException, InterruptedException {
+        for (Provider p : all.values()) if (p.name().equals(result.source())) return p.fetchImage(imageUri);
+        return null;
     }
 
     /** Tries a provider now, even one that is resting. Returns what is wrong, or null. */

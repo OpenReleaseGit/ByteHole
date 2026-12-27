@@ -2,8 +2,8 @@
 import { $, action, make, size } from './util.js';
 import { demoSearch, demoFeeds } from './demo.js';
 
-const GROUPS = { ALL: 'All', VIDEO: 'Video', AUDIO: 'Audio', BOOK: 'Books', APPS: 'Software', DATA: 'Data', OTHER: 'Other' };
-const group = (r) => (r.type === 'SYSTEM' || r.type === 'SOFTWARE' ? 'APPS' : r.type);
+const GROUPS = { ALL: 'All', VIDEO: 'Video', AUDIO: 'Audio', GAME: 'Games', SOFTWARE: 'Software', SYSTEM: 'OS', BOOK: 'Books', DATA: 'Data', OTHER: 'Other' };
+const group = (r) => (GROUPS[r.type] ? r.type : 'OTHER');
 const SORTS = {
   best: ['Best match'], seeds: ['Most seeds', (a, b) => b.seeds - a.seeds], popular: ['Most downloaded', (a, b) => b.popularity - a.popularity],
   size: ['Largest', (a, b) => b.size - a.size], year: ['Newest', (a, b) => b.year - a.year],
@@ -11,6 +11,7 @@ const SORTS = {
 const ICONS = {
   VIDEO: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/>',
   AUDIO: '<path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>',
+  GAME: '<rect x="3" y="8" width="18" height="10" rx="4"/><path d="M7 13h4M9 11v4"/><circle cx="15.5" cy="12" r=".9"/><circle cx="17.5" cy="14" r=".9"/>',
   BOOK: '<path d="M12 6c-2-1.5-5-2-9-2v14c4 0 7 .5 9 2 2-1.5 5-2 9-2V4c-4 0-7 .5-9 2zm0 0v14"/>',
   SYSTEM: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/>',
   SOFTWARE: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M4 9h16"/>',
@@ -22,7 +23,9 @@ const short = new Intl.NumberFormat('en', { notation: 'compact' });
 
 export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
   const box = $('discover');
-  let tab = 'results', found = null, timer = 0, sort = 'best', only = 'ALL', added = new Set();
+  const lightbox = $('lightbox');
+  let tab = 'results', found = null, timer = 0, sort = 'best', only = 'ALL', subOnly = 'ALL', added = new Set();
+  let lbTrigger = null, lbResult = null, lbRowGet = null;
 
   const read = async (what) => (demo ? (what === 'search' ? demoSearch() : demoFeeds()) : (await fetch('/api/' + what)).json());
 
@@ -31,12 +34,73 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     box.hidden = false;
     draw();
   }
-  function close() { box.hidden = true; }
+  function close() {
+    closeLightbox(false);
+    box.hidden = true;
+  }
+
+  function closeLightbox(restoreFocus = true) {
+    if (!lightbox || lightbox.hidden) return;
+    lightbox.hidden = true;
+    $('lb-img').removeAttribute('src');
+    const prev = lbTrigger;
+    lbTrigger = null;
+    lbResult = null;
+    lbRowGet = null;
+    if (restoreFocus && prev?.isConnected) prev.focus();
+  }
+
+  function openLightbox(r, src, trigger, facts, rowGet) {
+    if (!lightbox) return;
+    lbTrigger = trigger;
+    lbResult = r;
+    lbRowGet = rowGet;
+    const img = $('lb-img');
+    img.src = src;
+    img.alt = r.title;
+    $('lb-title').textContent = r.title;
+    $('lb-meta').textContent = facts.join('  ·  ');
+    const btn = $('lb-get');
+    const isAdded = added.has(r.n);
+    btn.textContent = isAdded ? 'Added' : 'Get';
+    btn.disabled = isAdded;
+    lightbox.hidden = false;
+    $('lb-close').focus();
+  }
+
+  if (lightbox) {
+    lightbox.addEventListener('click', (e) => {
+      if (e.target === lightbox || e.target.closest('#lb-close')) closeLightbox();
+    });
+    $('lb-get').addEventListener('click', async () => {
+      const r = lbResult;
+      if (!r || added.has(r.n)) return;
+      const btn = $('lb-get');
+      added.add(r.n);
+      btn.disabled = true;
+      btn.textContent = 'Added';
+      if (lbRowGet?.isConnected) {
+        lbRowGet.disabled = true;
+        lbRowGet.textContent = 'Added';
+      }
+      if (await send('grab', { search: found.id, n: r.n })) return;
+      added.delete(r.n);
+      btn.disabled = false;
+      btn.textContent = 'Get';
+      if (lbRowGet?.isConnected) {
+        lbRowGet.disabled = false;
+        lbRowGet.textContent = 'Get';
+      }
+      toast('That result is gone. Search again.');
+    });
+  }
 
   async function search(query) {
     found = { query, running: true, results: [], problems: [], waiting: [] };
     only = 'ALL';
+    subOnly = 'ALL';
     added = new Set();
+    closeLightbox(false);
     open('results');
     await send('search', { q: query });
     poll();
@@ -81,8 +145,15 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     }
     const counts = { ALL: found.results.length };
     for (const r of found.results) counts[group(r)] = (counts[group(r)] || 0) + 1;
-    if (!counts[only]) only = 'ALL';
-    const results = found.results.filter((r) => only === 'ALL' || group(r) === only);
+    if (!counts[only]) { only = 'ALL'; subOnly = 'ALL'; }
+    const primary = found.results.filter((r) => only === 'ALL' || group(r) === only);
+    const subCounts = {};
+    if (only !== 'ALL') {
+      for (const r of primary) if (r.sub) subCounts[r.sub] = (subCounts[r.sub] || 0) + 1;
+    }
+    const subKeys = Object.keys(subCounts).sort((a, b) => subCounts[b] - subCounts[a] || a.localeCompare(b));
+    if (subKeys.length < 2 || !subCounts[subOnly]) subOnly = 'ALL';
+    const results = subOnly === 'ALL' ? primary.slice() : primary.filter((r) => r.sub === subOnly);
     if (SORTS[sort][1]) results.sort(SORTS[sort][1]);
 
     const order = make('select');
@@ -90,11 +161,23 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     for (const [key, [label]] of Object.entries(SORTS)) order.append(new Option(label, key, false, key === sort));
     order.addEventListener('change', () => { sort = order.value; draw(); });
     const filters = make('div', 'filters', '', ...Object.entries(GROUPS).filter(([key]) => counts[key]).map(([key, label]) => {
-      const pill = action(label, () => { only = key; draw(); }, 'pill' + (key === only ? ' on' : ''));
+      const pill = action(label, () => { only = key; subOnly = 'ALL'; draw(); }, 'pill' + (key === only ? ' on' : ''));
       pill.append(make('span', '', String(counts[key])));
       return pill;
     }));
-    if (results.length) body.append(make('div', 'row', '', filters, order));
+    if (primary.length) body.append(make('div', 'row', '', filters, order));
+    if (only !== 'ALL' && subKeys.length >= 2) {
+      const subBar = make('div', 'filters sub');
+      const allSub = action('All', () => { subOnly = 'ALL'; draw(); }, 'pill' + (subOnly === 'ALL' ? ' on' : ''));
+      allSub.append(make('span', '', String(primary.length)));
+      subBar.append(allSub);
+      for (const key of subKeys) {
+        const pill = action(key, () => { subOnly = key; draw(); }, 'pill' + (key === subOnly ? ' on' : ''));
+        pill.append(make('span', '', String(subCounts[key])));
+        subBar.append(pill);
+      }
+      body.append(subBar);
+    }
     if (found.running) body.append(make('p', 'faint searching', found.waiting?.length ? 'Still searching ' + found.waiting.join(', ') : `Searching for “${found.query}”`));
     for (const problem of found.problems) body.append(make('p', 'warning', problem));
     const list = make('div', 'results');
@@ -109,9 +192,7 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     if (health[1] === 'always online') health[0] = 'good';
     const seeds = make('span', 'seeds', '', make('i', 'dot'), health[1]);
     seeds.dataset.level = health[0];
-    const icon = make('span', 'kind');
-    icon.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[r.type] || ICONS.OTHER}</svg>`;
-    const facts = [r.size > 0 && size(r.size), r.year > 0 && String(r.year), r.popularity > 0 && short.format(r.popularity) + ' downloads', r.license, r.source].filter(Boolean);
+    const facts = [r.label, r.size > 0 && size(r.size), r.year > 0 && String(r.year), r.popularity > 0 && short.format(r.popularity) + ' downloads', r.license, r.source].filter(Boolean);
     const title = make('b', '', '', ...marked(r.title));
     title.title = r.title;
     const get = action(added.has(r.n) ? 'Added' : 'Get', async () => {
@@ -120,9 +201,38 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
       get.textContent = 'Added';
       if (await send('grab', { search: found.id, n: r.n })) return;
       added.delete(r.n);
+      get.disabled = false;
+      get.textContent = 'Get';
       toast('That result is gone. Search again.');
     }, 'primary');
     get.disabled = added.has(r.n);
+
+    const thumbUrl = demo ? r.thumbUrl : (r.thumb && found.id != null && r.n != null ? `/api/thumb?search=${encodeURIComponent(found.id)}&n=${encodeURIComponent(r.n)}` : '');
+    let icon;
+    if (thumbUrl) {
+      icon = make('button', 'kind thumb');
+      icon.type = 'button';
+      icon.tabIndex = -1;
+      icon.setAttribute('aria-label', 'Preview image for ' + r.title);
+      icon.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[r.type] || ICONS.OTHER}</svg>`;
+      const img = document.createElement('img');
+      img.loading = 'lazy';
+      img.decoding = 'async';
+      img.alt = '';
+      img.addEventListener('load', () => {
+        if (img.naturalWidth < 24 || img.naturalHeight < 24) { img.remove(); return; }
+        icon.classList.add('loaded');
+        icon.tabIndex = 0;
+        icon.title = 'Click to view larger';
+        icon.addEventListener('click', () => openLightbox(r, img.src, icon, facts, get));
+      });
+      img.addEventListener('error', () => img.remove());
+      img.src = thumbUrl;
+      icon.append(img);
+    } else {
+      icon = make('span', 'kind');
+      icon.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[r.type] || ICONS.OTHER}</svg>`;
+    }
     return make('div', 'found', '', icon, make('div', '', '', title, make('small', 'faint', facts.join('  ·  '))), seeds, get);
   }
 
@@ -165,5 +275,5 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     await providers.draw(box);
   }
 
-  return { search, open, close, toggle: (which) => (box.hidden || tab !== which ? open(which) : close()), isOpen: (which) => !box.hidden && tab === which, redraw: (which) => { if (!box.hidden && tab === which) draw(); }, hasResults: () => !!found?.query };
+  return { search, open, close, closeLightbox, toggle: (which) => (box.hidden || tab !== which ? open(which) : close()), isOpen: (which) => !box.hidden && tab === which, redraw: (which) => { if (!box.hidden && tab === which) draw(); }, hasResults: () => !!found?.query };
 }

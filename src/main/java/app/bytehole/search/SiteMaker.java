@@ -82,6 +82,8 @@ final class SiteMaker {
     private static final String NO_PASSWORD = "body:not(:has(input[type=password]))";
     private static final Pattern SIGN_IN = Pattern.compile("\\b(log|sign)[-_ ]?(in|on)\\b", Pattern.CASE_INSENSITIVE);
     private static final Pattern PUZZLE = Pattern.compile("captcha|turnstile", Pattern.CASE_INSENSITIVE);
+    private static final Pattern NON_POSTER_IMG = Pattern.compile("(?i)(?:icon|badge|sprite|logo|avatar|star|flag|arrow|bullet|smiley|emoji|verified|vip|freeleech|spacer|pixel|blank|loading)");
+    private static final List<String> IMG_ATTRS = List.of("data-src", "data-original", "data-lazy-src", "src");
 
     private final Vault vault;
     private final Account account;
@@ -739,7 +741,62 @@ final class SiteMaker {
         else if (fits(rows, Element::text, t -> Pattern.compile(SIZE).matcher(t.replace('\u00a0', ' ')).find())) fields.put("size", rule("", null, spaces, filter("regexp", SIZE)));
         count(fields, "seeders", rows, table, "seed", "s|se|seeds?|seeders?", SEEDS);
         count(fields, "leechers", rows, table, "leech", "l|le|leech(er)?s?|peers?|downloaders?", LEECHES);
+        Map<String, Object> poster = poster(rows);
+        if (poster != null) fields.put("poster", poster);
         return fields;
+    }
+
+    /** Auto-detects a per-row poster/cover {@code <img>} when most rows carry distinct non-icon images. */
+    private static Map<String, Object> poster(List<Element> rows) {
+        if (rows.size() < 2) return null;
+        Map<Element, Element> chosen = new LinkedHashMap<>();
+        Map<String, Integer> attrCounts = new LinkedHashMap<>();
+        Set<String> distinctUrls = new HashSet<>();
+        for (Element row : rows) {
+            for (Element img : row.select("img")) {
+                String attr = null, url = "";
+                for (String candidate : IMG_ATTRS) {
+                    String val = img.attr(candidate).strip();
+                    if (!val.isEmpty()) { attr = candidate; url = val; break; }
+                }
+                if (attr == null || url.startsWith("data:") || url.replaceAll("[?#].*$", "").toLowerCase(Locale.ROOT).endsWith(".svg")) continue;
+                String meta = url + " " + img.className() + " " + img.id() + " " + img.attr("alt");
+                if (NON_POSTER_IMG.matcher(meta).find()) continue;
+                if (tinyDimension(img.attr("width")) || tinyDimension(img.attr("height"))) continue;
+                chosen.put(row, img);
+                attrCounts.merge(attr, 1, Integer::sum);
+                distinctUrls.add(url);
+                break;
+            }
+        }
+        if (chosen.size() < rows.size() * MOST || distinctUrls.size() <= chosen.size() / 2) return null;
+        String bestAttr = attrCounts.entrySet().stream().max(Map.Entry.comparingByValue()).map(Map.Entry::getKey).orElse("src");
+        Set<String> tries = new LinkedHashSet<>();
+        for (Element img : chosen.values().stream().limit(3).toList()) {
+            for (String c : classes(img)) tries.add("img." + c);
+            Element parent = img.parent();
+            if (parent != null) {
+                for (String c : classes(parent)) tries.add(parent.tagName() + "." + c + " img");
+                if (parent.tagName().equals("td")) tries.add("td:nth-child(" + (parent.elementSiblingIndex() + 1) + ") img");
+            }
+        }
+        tries.add("img");
+        String sel = null;
+        long bestFits = 0;
+        for (String s : tries) {
+            long fits = chosen.entrySet().stream().filter(e -> e.getKey().selectFirst(s) == e.getValue()).count();
+            if (fits > bestFits) { bestFits = fits; sel = s; }
+        }
+        if (sel == null || bestFits < rows.size() * MOST) return null;
+        Map<String, Object> rule = rule(sel, bestAttr);
+        rule.put("optional", true);
+        return rule;
+    }
+
+    private static boolean tinyDimension(String raw) {
+        String digits = raw == null ? "" : raw.strip().replaceAll("px$", "");
+        if (!digits.matches("\\d{1,4}")) return false;
+        return Integer.parseInt(digits) <= 24;
     }
 
     /** Finds a count by its column's heading, by a class name, or by the word in front of it. */

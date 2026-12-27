@@ -23,6 +23,22 @@ class SourcesTest {
         assertEquals(new Rss.Item("Sintel", "http://x/7.torrent", "7", 1000, 12, 20), item);
         assertEquals("magnet:?xt=urn:btih:aa", rss("<item><title>B</title><link>magnet:?xt=urn:btih:aa</link></item>").getFirst().link());
         assertEquals("magnet:?a", rss("<item><title>C</title><link>http://x</link><torznab:attr name=\"magneturl\" value=\"magnet:?a\"/></item>").getFirst().link());
+
+        // Categories, coverurl, pubDate, and image enclosure not clobbering the torrent link
+        Rss.Item rich = rss("<item><title>Frieren S01E01</title><guid>9</guid><link>http://x/9.torrent</link>"
+                + "<enclosure url=\"https://cdn.example/poster.jpg\" length=\"24000\" type=\"image/jpeg\"/>"
+                + "<category>TV/Anime</category><torznab:attr name=\"category\" value=\"5070\"/>"
+                + "<pubDate>Fri, 29 Sep 2023 12:00:00 GMT</pubDate><size>420000</size></item>").getFirst();
+        assertEquals("http://x/9.torrent", rich.link());
+        assertEquals(420000, rich.size());
+        assertEquals("https://cdn.example/poster.jpg", rich.image());
+        assertEquals(List.of(5070), rich.categoryIds());
+        assertEquals(List.of("TV/Anime"), rich.categories());
+        assertEquals(2023, rich.year());
+
+        Rss.Item coverAttr = rss("<item><title>Dune</title><link>http://x/dune.torrent</link>"
+                + "<torznab:attr name=\"coverurl\" value=\"https://img.example/dune.png\"/></item>").getFirst();
+        assertEquals("https://img.example/dune.png", coverAttr.image());
     }
 
     @Test
@@ -45,11 +61,23 @@ class SourcesTest {
     void readsSearchAnswers() throws IOException {
         var prowlarr = Search.prowlarr("[{\"title\":\"A\",\"size\":9,\"seeders\":3,\"leechers\":1,\"indexer\":\"X\",\"protocol\":\"torrent\",\"downloadUrl\":\"http://p/1\"},{\"title\":\"N\",\"protocol\":\"usenet\",\"downloadUrl\":\"u\"}]");
         assertEquals(List.of(result("A", 9, 3, "X", "http://p/1", Search.Type.OTHER, 0, -1)), prowlarr);
+
+        var rich = Search.prowlarr("[{\"title\":\"Elden Ring\",\"size\":50000,\"seeders\":44,\"leechers\":5,\"grabs\":900,\"indexer\":\"GGn\","
+                + "\"protocol\":\"torrent\",\"downloadUrl\":\"http://p/2\",\"publishDate\":\"2022-02-25T00:00:00Z\","
+                + "\"posterUrl\":\"https://img.example/elden.jpg\",\"categories\":[{\"id\":4050,\"name\":\"PC/Games\"}]}]");
+        assertEquals(1, rich.size());
+        Search.Result r = rich.getFirst();
+        assertEquals(Search.Type.GAME, r.type());
+        assertEquals("PC game", r.label());
+        assertEquals("PC", r.sub());
+        assertEquals(2022, r.year());
+        assertEquals(900, r.popularity());
+        assertEquals("https://img.example/elden.jpg", r.image());
         assertThrows(IOException.class, () -> Search.prowlarr("<html>"));
     }
 
     private static Search.Result result(String title, long size, int seeds, String source, String link, Search.Type type, int year, long popularity) {
-        return new Search.Result(title, size, seeds, seeds < 0 ? -1 : 1, source, link, type, year, popularity, "");
+        return new Search.Result(title, size, seeds, seeds < 0 ? -1 : 1, source, link, type, "", "", year, popularity, "", "");
     }
 
     private static List<String> ranked(String query, Search.Result... results) {

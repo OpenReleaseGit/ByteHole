@@ -18,6 +18,7 @@ import app.bytehole.net.Feeds;
 import app.bytehole.net.Link;
 import app.bytehole.net.LinkWatch;
 import app.bytehole.net.Search;
+import app.bytehole.net.Thumbs;
 import app.bytehole.net.Web;
 import app.bytehole.search.Provider;
 import app.bytehole.search.Providers;
@@ -145,6 +146,8 @@ public final class Server implements AutoCloseable {
                 send(exchange, 200, "application/json", state());
             } else if (path.equals("/api/search") && exchange.getRequestMethod().equals("GET")) {
                 send(exchange, 200, "application/json", searchState());
+            } else if (path.equals("/api/thumb") && exchange.getRequestMethod().equals("GET")) {
+                handleThumb(exchange, query);
             } else if (path.equals("/api/assistant") && exchange.getRequestMethod().equals("GET")) {
                 send(exchange, 200, "application/json", assistant.talk());
             } else if (path.equals("/api/folders") && exchange.getRequestMethod().equals("GET")) {
@@ -339,6 +342,42 @@ public final class Server implements AutoCloseable {
 
     private void tell(String problem, String success) { autopilot.say(problem == null ? success : problem); }
 
+    private void handleThumb(HttpExchange exchange, Map<String, String> query) throws IOException {
+        int searchId, index;
+        try {
+            searchId = Integer.parseInt(query.getOrDefault("search", "-1"));
+            index = Integer.parseInt(query.getOrDefault("n", "-1"));
+        } catch (NumberFormatException e) {
+            send(exchange, 404, "text/plain", "Not found");
+            return;
+        }
+        Search.Status s = search.status();
+        if (searchId != s.id() || index < 0 || index >= s.arrivals().size()) {
+            send(exchange, 404, "text/plain", "Not found");
+            return;
+        }
+        Thumbs.Image img;
+        try {
+            img = search.fetchThumb(s.arrivals().get(index));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            send(exchange, 503, "text/plain", "Interrupted");
+            return;
+        }
+        if (img == null) {
+            exchange.getResponseHeaders().add("Content-Type", "text/plain");
+            exchange.getResponseHeaders().add("Cache-Control", "private, max-age=300");
+            exchange.sendResponseHeaders(404, -1);
+            return;
+        }
+        exchange.getResponseHeaders().add("Content-Type", img.contentType());
+        exchange.getResponseHeaders().add("X-Content-Type-Options", "nosniff");
+        exchange.getResponseHeaders().add("Content-Security-Policy", "default-src 'none'");
+        exchange.getResponseHeaders().add("Cache-Control", "private, max-age=3600");
+        exchange.sendResponseHeaders(200, img.bytes().length);
+        exchange.getResponseBody().write(img.bytes());
+    }
+
     private void handleBrowserSignIn(HttpExchange exchange, byte[] body) throws IOException {
         Map<?, ?> given = body.length == 0 ? Map.of() : Json.parse(new String(body, StandardCharsets.UTF_8)) instanceof Map<?, ?> m ? m : Map.of();
         String providerId = given.get("id") instanceof String s ? s.strip() : "";
@@ -498,7 +537,8 @@ public final class Server implements AutoCloseable {
         for (int i = 0; i < s.arrivals().size(); i++) places.putIfAbsent(s.arrivals().get(i), i);
         for (Search.Result r : s.results()) {
             j.object().put("n", places.get(r)).put("title", r.title()).put("size", r.size()).put("seeds", r.seeds()).put("peers", r.peers()).put("source", r.source())
-                    .put("type", r.type().name()).put("year", r.year()).put("popularity", r.popularity()).put("license", r.license()).endObject();
+                    .put("type", r.type().name()).put("label", r.label()).put("sub", r.sub()).put("thumb", Thumbs.eligible(r))
+                    .put("year", r.year()).put("popularity", r.popularity()).put("license", r.license()).endObject();
         }
         j.endArray().key("problems").array();
         s.problems().forEach(j::value);

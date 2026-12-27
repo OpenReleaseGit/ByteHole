@@ -771,7 +771,7 @@ document.addEventListener('click', (e) => {
   }
   if (e.target.classList.contains('veil') && e.target.id === 'settings') e.target.hidden = true;
   $('menu').hidden = true;
-  if (!e.target.closest('#discover, #omni, #menu, [data-act=feeds]') && e.target.isConnected) discover.close();
+  if (!e.target.closest('#discover, #lightbox, #omni, #menu, [data-act=feeds]') && e.target.isConnected) discover.close();
   if (!e.target.closest('#link-card, #link')) $('link-card').hidden = true;
 });
 addEventListener('keydown', (e) => {
@@ -780,6 +780,7 @@ addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (strip.current() !== 'full') strip.become('full');
     else if (!$('menu').hidden) $('menu').hidden = true;
+    else if (!$('lightbox').hidden) discover.closeLightbox();
     else if (!$('picker').hidden) $('picker').hidden = true;
     else if (!$('review').hidden) review.later();
     else if (!$('discover').hidden) { discover.close(); $('omni-input').blur(); }
@@ -787,7 +788,7 @@ addEventListener('keydown', (e) => {
     else if (!$('link-card').hidden) $('link-card').hidden = true;
     else if (selectedId) select(null);
   } else if (e.ctrlKey && e.key.toLowerCase() === 'o') { e.preventDefault(); ACTIONS.add(); }
-  else if (typing || !$('wizard').hidden || !$('review').hidden || !$('picker').hidden) return;
+  else if (typing || !$('wizard').hidden || !$('review').hidden || !$('picker').hidden || !$('lightbox').hidden) return;
   else if (e.key === 'Tab') { e.preventDefault(); chooseView(view === 'list' ? 'orbit' : 'list'); }
   else if (e.key === '/' || e.ctrlKey && e.key.toLowerCase() === 'f') { e.preventDefault(); $('omni-input').focus(); }
   else if (e.key === ' ' && current) { e.preventDefault(); send(current.phase === 'paused' || current.phase === 'done' ? 'resume' : 'pause', { id: current.id }); }

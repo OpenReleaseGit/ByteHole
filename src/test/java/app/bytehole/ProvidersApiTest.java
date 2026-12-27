@@ -201,5 +201,20 @@ class ProvidersApiTest {
         assertTrue(provsAfter.stream().anyMatch(p -> Boolean.TRUE.equals(p.get("own")) && "BridgeSite".equals(p.get("name"))),
                 listedAfter.body());
         assertFalse(provsAfter.isEmpty());
+
+        // 5. /api/thumb rejects unauthenticated requests and out-of-range search/n indices safely (no SSRF).
+        HttpResponse<byte[]> thumbNoCookie = client.send(HttpRequest.newBuilder(URI.create(origin + "/api/thumb?search=0&n=0"))
+                .GET().build(), HttpResponse.BodyHandlers.ofByteArray());
+        assertEquals(403, thumbNoCookie.statusCode());
+
+        HttpResponse<byte[]> thumbBadIndex = client.send(HttpRequest.newBuilder(URI.create(origin + "/api/thumb?search=999&n=0"))
+                .header("Cookie", "bytehole=" + key)
+                .GET().build(), HttpResponse.BodyHandlers.ofByteArray());
+        assertEquals(404, thumbBadIndex.statusCode());
+
+        HttpResponse<byte[]> thumbNegative = client.send(HttpRequest.newBuilder(URI.create(origin + "/api/thumb?search=0&n=-1"))
+                .header("Cookie", "bytehole=" + key)
+                .GET().build(), HttpResponse.BodyHandlers.ofByteArray());
+        assertEquals(404, thumbNegative.statusCode());
     }
 }

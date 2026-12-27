@@ -23,7 +23,7 @@ final class OpenFilms implements Provider {
             String words = String.join(" ", Ranking.words(film[0] + " " + film[1] + " blender open free film films movie movies creative commons"));
             if (wanted.isEmpty() || !wanted.stream().allMatch(words::contains)) continue;
             found.add(new Result(film[0], -1, -1, -1, NAME, "https://webtorrent.io/torrents/" + film[2] + ".torrent",
-                    Type.VIDEO, Integer.parseInt(film[1]), -1, "Creative Commons"));
+                    Type.VIDEO, "Movie", "Movie", Integer.parseInt(film[1]), -1, "Creative Commons", ""));
         }
         return found;
     }

@@ -18,15 +18,25 @@ public final class Search {
     public enum Kind { PROWLARR, JACKETT, TORZNAB }
 
     /** What a result is, as far as its source or title tells. */
-    public enum Type { VIDEO, AUDIO, BOOK, SOFTWARE, SYSTEM, DATA, OTHER }
+    public enum Type { VIDEO, AUDIO, GAME, SOFTWARE, SYSTEM, BOOK, DATA, OTHER }
 
     public record Source(Kind kind, String name, String url, String key) {}
 
     /**
      * {@code link} is a magnet link or the address of a torrent file. Negative seeds, peers or popularity mean the source
-     * does not say, and so do year 0 and an empty license. Popularity counts downloads.
+     * does not say, and so do year 0 and an empty license. Popularity counts downloads. {@code label} is a short human
+     * subtype/platform badge (e.g. "Linux OS", "TV Series"), {@code sub} is the secondary sub-filter bucket, and
+     * {@code image} is a provider-supplied poster/cover URL (never sent directly to the browser).
      */
-    public record Result(String title, long size, int seeds, int peers, String source, String link, Type type, int year, long popularity, String license) {}
+    public record Result(String title, long size, int seeds, int peers, String source, String link, Type type,
+                         String label, String sub, int year, long popularity, String license, String image) {
+        public Result {
+            label = label == null ? "" : label;
+            sub = sub == null ? "" : sub;
+            license = license == null ? "" : license;
+            image = image == null ? "" : image;
+        }
+    }
 
     /**
      * One search as it stands. {@code id} grows with every new search. {@code results} are best first and change order as
@@ -40,6 +50,7 @@ public final class Search {
 
     private final Config config;
     private final Providers providers;
+    private final Thumbs thumbs;
     private volatile Status status = new Status(0, "", false, List.of(), List.of(), List.of(), List.of());
 
     public Search(Config config) {
@@ -48,6 +59,7 @@ public final class Search {
                 new ListProvider("fosstorrents", "FOSS Torrents", "Linux systems and open-source apps", "https://fosstorrents.com/feed/torrents.xml", config.beside("catalog-foss.txt")),
                 new ListProvider("academictorrents", "Academic Torrents", "Datasets, courses and papers", "https://academictorrents.com/database.xml", config.beside("catalog-academic.txt")),
                 new OpenFilms()));
+        thumbs = new Thumbs(providers::fetchImage);
     }
 
     public Status status() { return status; }
@@ -143,6 +155,9 @@ public final class Search {
     /** Fetches a result as a torrent file or magnet link, through the site it came from. */
     public Web.Reply fetch(Result result) throws IOException, InterruptedException { return providers.fetch(result); }
 
+    /** Fetches and validates a thumbnail for a search result (provider image or external artwork fallback). */
+    public Thumbs.Image fetchThumb(Result result) throws InterruptedException { return thumbs.get(result); }
+
     private static List<Result> best(String query, List<Result> found) {
         List<Result> ranked = Ranking.rank(query, found);
         return ranked.subList(0, Math.min(MAX_RESULTS, ranked.size()));
@@ -172,7 +187,12 @@ public final class Search {
             String base = source.kind() == Kind.JACKETT && !source.url().contains("/api/") ? source.url() + "/api/v2.0/indexers/all/results/torznab/api" : source.url();
             String address = base + (base.contains("?") ? "&" : "?") + "t=search&apikey=" + Web.encode(source.key()) + "&q=" + Web.encode(query);
             return Rss.parse(Web.get(address).body()).stream()
-                    .map(i -> new Result(i.title(), i.size(), i.seeds(), i.peers(), source.name(), i.link(), guess(i.title()), 0, -1, "")).toList();
+                    .map(i -> {
+                        Classifier.Classification c = Classifier.classify(new Classifier.Hints(
+                                i.title(), i.categoryIds(), i.categories(), i.link(), source.kind().name().toLowerCase(), i.year()));
+                        return new Result(i.title(), i.size(), i.seeds(), i.peers(), source.name(), i.link(),
+                                c.type(), c.label(), c.sub(), c.year(), -1, "", i.image());
+                    }).toList();
         }
     }
 
@@ -182,20 +202,45 @@ public final class Search {
             if ("usenet".equals(o.get("protocol"))) continue;
             Object link = o.get("magnetUrl") != null ? o.get("magnetUrl") : o.get("downloadUrl");
             if (link == null || o.get("title") == null) continue;
-            results.add(new Result(o.get("title").toString(), number(o.get("size")), (int) number(o.get("seeders")), (int) number(o.get("leechers")),
-                    o.get("indexer") == null ? "Prowlarr" : o.get("indexer").toString(), link.toString(), guess(o.get("title").toString()), 0, -1, ""));
+            String title = o.get("title").toString();
+            List<Integer> catIds = new ArrayList<>();
+            List<String> catNames = new ArrayList<>();
+            if (o.get("categories") instanceof List<?> cats) {
+                for (Object each : cats) {
+                    if (each instanceof Map<?, ?> m) {
+                        long id = number(m.get("id"));
+                        if (id > 0) catIds.add((int) id);
+                        if (m.get("name") != null) catNames.add(m.get("name").toString());
+                    } else if (each instanceof Number n) {
+                        catIds.add(n.intValue());
+                    } else if (each != null) {
+                        catNames.add(each.toString());
+                    }
+                }
+            }
+            int year = 0;
+            if (o.get("publishDate") != null) {
+                String pub = o.get("publishDate").toString().strip();
+                if (pub.length() >= 4 && pub.substring(0, 4).matches("(19|20)\\d{2}")) year = Integer.parseInt(pub.substring(0, 4));
+            }
+            String image = "";
+            for (String imgKey : new String[] {"posterUrl", "poster", "image"}) {
+                if (o.get(imgKey) instanceof String s && (s.startsWith("https://") || s.startsWith("http://"))) {
+                    image = s.strip();
+                    break;
+                }
+            }
+            Classifier.Classification c = Classifier.classify(new Classifier.Hints(title, catIds, catNames, link.toString(), "prowlarr", year));
+            results.add(new Result(title, number(o.get("size")), (int) number(o.get("seeders")), (int) number(o.get("leechers")),
+                    o.get("indexer") == null ? "Prowlarr" : o.get("indexer").toString(), link.toString(),
+                    c.type(), c.label(), c.sub(), c.year(), number(o.get("grabs")), "", image));
         }
         return results;
     }
 
     /** The kind of thing a title describes, for sources that do not say. */
     public static Type guess(String title) {
-        String t = " " + String.join(" ", Ranking.words(title)) + " ";
-        if (t.matches(".* (\\d{3,4}p|x26[45]|h26[45]|hevc|bluray|webrip|dvdrip|s\\d\\de\\d\\d|mkv|mp4) .*")) return Type.VIDEO;
-        if (t.matches(".* (flac|mp3|aac|ogg|audiobook) .*")) return Type.AUDIO;
-        if (t.matches(".* (epub|pdf|mobi|azw3|cbz) .*")) return Type.BOOK;
-        if (t.matches(".* (iso|linux|ubuntu|debian|fedora) .*")) return Type.SYSTEM;
-        return Type.OTHER;
+        return Classifier.classify(title).type();
     }
 
     private static Object parse(String json) throws IOException {
