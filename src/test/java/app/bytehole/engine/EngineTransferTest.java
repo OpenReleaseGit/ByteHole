@@ -300,6 +300,33 @@ class EngineTransferTest {
     }
 
     @Test
+    void skipsAndTakesSeveralFilesAtOnceAndGivesTheMagnetLink() throws Exception {
+        Path folder = Files.createDirectories(temp.resolve("seed/ByteHole/pack"));
+        Files.write(folder.resolve("a-film.mkv"), new byte[3 << 20]);
+        Files.write(folder.resolve("b-notes.txt"), new byte[1 << 20]);
+        Files.write(folder.resolve("c-cover.jpg"), new byte[1 << 20]);
+        Path torrent = temp.resolve("pack.torrent");
+        Files.write(torrent, new TorrentBuilder().path(folder.toFile()).setPrivate(true).generate().entry().bencode());
+        try (TorrentEngine engine = new TorrentEngine(Home.at(temp.resolve("p")), config("p", temp.resolve("seed/ByteHole")))) {
+            engine.addFile(torrent, false);
+            TorrentView all = await(engine, t -> t.phase() == Phase.SEEDING);
+            assertEquals(3, engine.files(all.id()).size());
+            assertTrue(all.extra().playable() != null && all.extra().playable().endsWith("a-film.mkv"), all.extra().playable());
+
+            engine.setFilesWanted(all.id(), java.util.Set.of(0, 2, 9), false);
+            await(engine, t -> t.extra().playable() == null);
+            assertEquals(java.util.List.of(false, true, false), engine.files(all.id()).stream().map(TorrentView.FileView::wanted).toList());
+
+            engine.setFilesWanted(all.id(), java.util.Set.of(0, 2), true);
+            await(engine, t -> t.extra().playable() != null);
+            assertTrue(engine.files(all.id()).stream().allMatch(TorrentView.FileView::wanted));
+
+            assertTrue(engine.magnet(all.id()).startsWith("magnet:?xt=urn:bt") && engine.magnet(all.id()).contains("dn=pack"), engine.magnet(all.id()));
+            assertEquals("", engine.magnet("no such download"));
+        }
+    }
+
+    @Test
     void aTestHoldsTransfersAndLetsThemGoAgain() throws Exception {
         try (TorrentEngine engine = new TorrentEngine(Home.at(temp.resolve("j")), config("j", temp))) {
             engine.quiet(true);

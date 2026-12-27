@@ -78,43 +78,46 @@
     <dl id="totals"><div><dt>Down</dt><dd></dd></div><div><dt>Up</dt><dd></dd></div><div><dt>All done</dt><dd></dd></div><div><dt>Downloads</dt><dd></dd></div></dl>
     <button id="pause-all" class="ghost"></button>
   </header>
-  <div class="columns"><span>Name</span><span>Progress</span><span>Finishes</span><span>Download</span><span>Upload</span><span class="extra">Size</span><span class="extra">Uploaded</span><span class="act">Actions</span><span></span></div>
-  <div id="list-rows"></div>
+  <div id="list-tools" hidden>
+    <div id="list-chips" class="filters" role="group" aria-label="Show downloads that are"></div>
+    <label class="seek"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <input id="list-filter" type="search" placeholder="Filter by name" aria-label="Filter downloads by name" spellcheck="false" autocomplete="off"></label>
+  </div>
+  <div id="list-bulk" role="toolbar" aria-label="What to do with the selected downloads" hidden>
+    <b></b>
+    <button data-bulk="pause">Pause</button><button data-bulk="resume">Resume</button><button data-bulk="first">Go first</button>
+    <button data-bulk="recheck">Check files</button><button data-bulk="remove" class="danger" data-menu>Remove…</button>
+    <button data-bulk="clear" class="ghost">Clear selection</button>
+  </div>
+  <div class="columns" role="row">
+    <span data-sort="name" role="columnheader"><button type="button">Name</button></span>
+    <span data-sort="progress" role="columnheader"><button type="button">Progress</button></span>
+    <span data-sort="when" role="columnheader"><button type="button">Finishes</button></span>
+    <span data-sort="down" role="columnheader"><button type="button">Download</button></span>
+    <span data-sort="up" role="columnheader"><button type="button">Upload</button></span>
+    <span data-sort="size" role="columnheader" class="extra"><button type="button">Size</button></span>
+    <span data-sort="uploaded" role="columnheader" class="extra"><button type="button">Uploaded</button></span>
+  </div>
+  <div id="list-rows" role="rowgroup"></div>
+  <div id="list-empty" hidden><p></p><button class="ghost">Show all downloads</button></div>
 </main>
 
-<aside id="detail" class="glass drawer right" hidden>
-  <header><span id="d-phase" class="badge"></span><button class="x" data-close>×</button></header>
+<aside id="detail" class="glass drawer right" aria-label="Details of the selected download" hidden>
+  <header><span id="d-phase" class="badge"></span><button class="x" data-close aria-label="Close details">×</button></header>
   <h2 id="d-name"></h2>
-  <div id="d-alert" class="warning confirm" hidden><p></p>
-    <p>Leave it if you do not know the file. If you are sure it is safe, restore it in Windows Security, then check the files again. Checking without restoring downloads it again.</p>
-    <span class="pair"><button data-op="defender">Open Windows Security</button><button data-op="recheck">Check files again</button><button data-op="alert-dismiss">Dismiss</button></span></div>
-  <div class="bar"><i id="d-bar"></i></div>
-  <p class="row"><b id="d-percent"></b><span id="d-size" class="faint"></span></p>
-  <dl id="d-stats"></dl>
-  <div id="d-verdict"><i class="dot"></i><div><b id="d-headline"></b><p id="d-why" class="faint"></p></div></div>
-  <p id="d-warning" class="warning" hidden></p>
-  <div id="d-speeds-box" hidden><canvas id="d-speeds"></canvas><p id="d-speeds-text" class="faint"></p></div>
+  <div id="d-progress">
+    <div class="bar"><i id="d-bar"></i></div>
+    <p class="row"><b id="d-percent"></b><span id="d-size" class="faint"></span></p>
+  </div>
   <div id="d-actions">
-    <button data-op="play" id="d-play" class="primary"></button>
-    <button data-op="toggle" id="d-toggle"></button>
-    <button data-op="open">Open folder</button>
-    <button data-op="first" id="d-first">Go first</button>
-    <button data-op="relocate" id="d-relocate">Move to ByteHole folder</button>
-    <button data-op="hunt">Find peers</button>
-    <button data-op="find-matching" id="d-match">Find matching torrents</button>
-    <button data-op="recheck">Recheck</button>
-    <button data-op="remove" class="danger">Remove</button>
+    <button id="d-main" class="primary"></button>
+    <button id="d-second" class="ghost"></button>
+    <button id="d-more" class="ghost" data-menu aria-haspopup="menu">More</button>
   </div>
-  <div id="d-confirm" hidden>
-    <span>Remove it from ByteHole?</span>
-    <button data-op="remove-keep">Keep the files</button>
-    <button data-op="remove-all" class="danger">Delete the files too</button>
-    <button data-op="remove-cancel" class="ghost">Cancel</button>
-  </div>
-  <div id="d-old" hidden><p class="faint"></p><button data-op="delete-old" class="ghost">Delete old copy</button></div>
+  <div id="d-notes" hidden></div>
+  <div id="d-figures"></div>
+  <div id="d-speeds-box" hidden><canvas id="d-speeds"></canvas><p id="d-speeds-text" class="faint"></p></div>
   <p id="d-where" class="faint"></p>
-  <h3 id="d-files-title">Files</h3>
-  <div id="d-files"></div>
 </aside>
 
 <section id="review" class="veil" hidden>

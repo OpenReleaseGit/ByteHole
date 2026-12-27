@@ -1,11 +1,13 @@
 // Everything around the scene: the speed readout, dock, panels, settings and first-run setup.
 import { createScene } from './scene.js';
-import { demoState } from './demo.js';
+import { demoFiles, demoState } from './demo.js';
 import { $, action, duration, make, rate, rateText, size, text, toggle } from './util.js';
 import { createDiscover } from './discover.js';
 import { createProviders } from './providers.js';
 import { createReview } from './review.js';
 import { createDownloads, isStopped, percentText as percent, speedOf } from './downloads.js';
+import { createDetail, PLAY_FROM } from './detail.js';
+import { closeMenu, menuIsOpen, openMenu } from './menu.js';
 import { createPicker } from './picker.js';
 import { createStrip } from './strip.js';
 import { createAssistant, isQuestion } from './assistant.js';
@@ -38,7 +40,8 @@ const picker = createPicker({ send, demo });
 const chooseFolder = () => picker.open(state.settings.chosenDir, true, (path) => send('folder', { path }));
 const chooseWatched = () => picker.open(state.settings.watchDir || state.settings.chosenDir, false, (path) => send('folder', { path, for: 'watch' }));
 
-const downloads = createDownloads({ send, pick });
+const downloads = createDownloads({ send, pick, demoFiles: demo && demoFiles });
+const detail = createDetail({ send, play, chooseFiles: (id) => review.open(id), more: (t, button) => openMenu(torrentItems(t, 'detail'), button) });
 const strip = createStrip({ send, shell, scene, fullView: () => (view === 'list' ? 'bare' : 'full'), set: (key, value) => set(key, value) });
 const assistant = createAssistant({ send, demo, select: (id) => { discover.close(); select(id); }, set: (key, value) => set(key, value),
   show: () => discover.open('answers'), redraw: () => discover.redraw('answers') });
@@ -135,7 +138,7 @@ function render() {
   downloads.render(state, selectedId);
   strip.render(state);
   assistant.render(state);
-  renderDetail();
+  detail.render(state, torrents.find((t) => t.id === selectedId));
   if (!$('settings').hidden) renderSettings(false);
   if (wizardStep < 0 && state.settings.setupDone !== 'true') openWizard();
 }
@@ -238,134 +241,15 @@ function select(id) {
   scene.select(id);
   $('detail').hidden = !id;
   layout();
-  $('d-confirm').hidden = true;
-  $('d-actions').hidden = false;
-  $('d-files').dataset.key = '';
   send('focus', { id: id || '' });
   if (state) render();
 }
-
-function renderDetail() {
-  const t = state.torrents.find((x) => x.id === selectedId);
-  if (!t) return;
-  text($('d-phase'), t.phaseLabel);
-  text($('d-name'), t.name);
-  $('d-bar').style.width = t.progress * 100 + '%';
-  text($('d-percent'), percent(t));
-  text($('d-size'), t.size ? `${size(t.done)} of ${size(t.size)}` : '');
-  const stats = [
-    ['True speed', t.true > 0 ? rateText(t.true) : '—'], ['Live speed', rateText(t.live)],
-    ['Time left', duration(t.eta > 0 ? t.eta : t.etaLive) || '—'], ['Average', t.average > 0 ? rateText(t.average) : '—'],
-    ['Peers', `${t.connected} connected, ${t.offering} sending`], ['Seeds', `${t.seeds} here, ${t.swarmSeeds} known`],
-    ['Uploading', rateText(t.up)], ['Uploaded', size(t.uploaded)],
-    ['Time spent', duration(t.active) || '—'], ['Wasted data', size(t.wasted)],
-    ['Matching torrents', t.helping ? t.helping + ' helping' : t.matching ? 'checking ' + t.matching : 'none in use'], ['Came from them', size(t.merged)],
-  ];
-  const dl = $('d-stats');
-  if (!dl.children.length) dl.innerHTML = stats.map(() => '<div><dt></dt><dd></dd></div>').join('');
-  stats.forEach(([name, value], i) => { text(dl.children[i].children[0], name); text(dl.children[i].children[1], value); });
-  const verdict = t.error ? { level: 'blocked', headline: 'Stopped by an error', detail: t.error } : t.verdict;
-  $('d-verdict').hidden = !verdict;
-  if (verdict) {
-    $('d-verdict').dataset.level = verdict.level;
-    text($('d-headline'), verdict.headline);
-    text($('d-why'), verdict.detail);
-  }
-  const alerts = state.threats.filter((a) => a.torrent === t.id);
-  $('d-alert').hidden = !alerts.length;
-  if (alerts.length) {
-    text($('d-alert').firstChild, alerts.map((a) => `Defender ${a.gone ? 'removed' : 'blocked'} ${a.file.split(/[\\/]/).pop()} (${a.threat}).`).join(' '));
-  }
-  $('d-warning').hidden = !t.warning;
-  text($('d-warning'), t.warning || '');
-  const playable = t.plays && t.ready >= PLAY_FROM, watching = t.watch || t.progress >= 1;
-  $('d-play').hidden = !t.plays;
-  $('d-play').disabled = watching && !playable;
-  text($('d-play'), playable ? 'Play' : watching ? `Ready to play soon (${Math.floor(Math.max(0, t.ready) * 100)}%)` : 'Watch while downloading');
-  text($('d-where'), 'Saved in ' + t.saveDir);
-  $('d-old').hidden = !t.oldCopy;
-  text($('d-old').firstChild, t.oldCopy ? `Moved and checked. The old copy in ${t.oldCopy} is no longer needed by ByteHole. Keep it if another torrent app still uses it.` : '');
-  $('d-match').hidden = !t.mergeable || t.phase !== 'downloading';
-  $('d-relocate').hidden = !t.outside;
-  $('d-first').hidden = state.torrents[0].id === t.id || t.progress >= 1;
-  drawSpeeds(t);
-  text($('d-toggle'), t.phase === 'paused' || t.phase === 'done' || t.phase === 'failed' ? 'Resume' : 'Pause');
-
-  const files = $('d-files'), key = t.id + ':' + t.files.length;
-  $('d-files-title').hidden = !t.files.length;
-  if (files.dataset.key !== key) {
-    files.dataset.key = key;
-    files.replaceChildren(...t.files.map((f) => {
-      const row = document.createElement('label');
-      row.className = 'file' + (f.suspect ? ' suspect' : '');
-      row.innerHTML = '<input type="checkbox"><span></span><em></em>';
-      row.querySelector('span').textContent = f.name.split(/[\\/]/).pop();
-      row.title = f.name;
-      row.querySelector('input').addEventListener('change', (e) => send('want', { id: t.id, index: f.index, on: e.target.checked ? 1 : 0 }));
-      return row;
-    }));
-  }
-  t.files.forEach((f, i) => {
-    const row = files.children[i], box = row.querySelector('input');
-    if (document.activeElement !== box) box.checked = f.wanted;
-    text(row.querySelector('em'), f.size ? Math.floor(f.done / f.size * 100) + '% of ' + size(f.size) : '');
-  });
-}
-
-/** Enough of the file, from its start, for a player to open it and stay ahead. */
-const PLAY_FROM = 0.03;
 
 function play(t) {
   if (t.ready >= PLAY_FROM) return send('play', { id: t.id });
   toast('Downloading it in order now. Play it as soon as the start is here.');
   return send('watch', { id: t.id, on: 1 });
 }
-
-/** The download's speed over its whole life, with its true average as a line across. */
-function drawSpeeds(t) {
-  const canvas = $('d-speeds'), points = t.speeds;
-  $('d-speeds-box').hidden = points.length < 3;
-  if (points.length < 3) return;
-  const w = canvas.clientWidth, h = canvas.clientHeight, r = devicePixelRatio || 1, g = canvas.getContext('2d');
-  canvas.width = w * r;
-  canvas.height = h * r;
-  g.scale(r, r);
-  const top = Math.max(...points) * 1.08 || 1, x = (i) => i / (points.length - 1) * w, y = (v) => h - v / top * (h - 2);
-  g.beginPath();
-  g.moveTo(0, h);
-  points.forEach((v, i) => g.lineTo(x(i), y(v)));
-  g.lineTo(w, h);
-  g.fillStyle = '#3b2a8c';
-  g.fill();
-  g.beginPath();
-  points.forEach((v, i) => g[i ? 'lineTo' : 'moveTo'](x(i), y(v)));
-  g.strokeStyle = '#ffb4ec';
-  g.lineWidth = 2;
-  g.lineJoin = 'round';
-  g.stroke();
-  const mean = points.reduce((sum, v) => sum + v, 0) / points.length;
-  g.setLineDash([3, 4]);
-  g.strokeStyle = '#7fe3ff';
-  g.lineWidth = 1;
-  g.beginPath();
-  g.moveTo(0, y(mean));
-  g.lineTo(w, y(mean));
-  g.stroke();
-  text($('d-speeds-text'), `Average ${rateText(mean)}  ·  best ${rateText(Math.max(...points))}  ·  over ${duration(points.length * t.speedStep)}`);
-}
-
-$('detail').addEventListener('click', (e) => {
-  const op = e.target.dataset.op, t = state && state.torrents.find((x) => x.id === selectedId);
-  if (!op || !t) return;
-  const confirming = op === 'remove';
-  if (op === 'toggle') send(e.target.textContent === 'Resume' ? 'resume' : 'pause', { id: t.id });
-  else if (op === 'remove-keep' || op === 'remove-all') { send('remove', { id: t.id, files: op === 'remove-all' ? 1 : 0 }); select(null); return; }
-  else if (op === 'play') play(t);
-  else if (op === 'first') send('move', { id: t.id, place: 0 });
-  else if (!op.startsWith('remove')) send(op, { id: t.id });
-  $('d-confirm').hidden = !confirming;
-  $('d-actions').hidden = confirming;
-});
 
 // ---- Settings ----
 
@@ -740,26 +624,94 @@ addEventListener('drop', (e) => {
 
 $('space').addEventListener('pointerdown', (e) => { if (strip.current() === 'mini' && e.button === 0) shell('drag'); });
 
-/** The menu on a right-click, for a planet or a row in the list. */
-function openMenu(id, x, y) {
-  const t = state.torrents.find((item) => item.id === id), menu = $('menu');
-  if (!t) return;
-  const items = t.phase === 'review' ? [['Choose files', () => review.open(id)]] : [
-    [isStopped(t) ? 'Resume' : 'Pause', () => send(isStopped(t) ? 'resume' : 'pause', { id })],
-    t.plays && [t.ready >= PLAY_FROM ? 'Play' : 'Watch while downloading', () => play(t)],
-    t.progress < 1 && ['Go first', () => send('move', { id, place: 0 })],
-    ['Open folder', () => send('open', { id })],
-    t.progress < 1 && ['Find more peers', () => send('hunt', { id })],
-    t.mergeable && t.phase === 'downloading' && ['Find matching torrents', () => send('find-matching', { id })],
-    ['Ask about this', () => assistant.ask('How is this download doing, and can it go faster?', id)],
-    ['Details', () => select(id)],
-  ];
-  items.push(['Remove…', () => { select(id); $('d-confirm').hidden = false; $('d-actions').hidden = true; }, 'danger']);
-  menu.replaceChildren(...items.filter(Boolean).map(([label, run, style]) => action(label, run, style)));
-  menu.hidden = false;
-  menu.style.left = Math.min(x, innerWidth - menu.offsetWidth - 8) + 'px';
-  menu.style.top = Math.min(y, innerHeight - menu.offsetHeight - 8) + 'px';
+/** Opens a download's file list, which lives under its row in the list view. */
+function showFiles(id) {
+  if (view !== 'list') chooseView('list');
+  downloads.showFiles(id);
 }
+
+async function copyMagnet(t) {
+  const link = demo ? 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=' + encodeURIComponent(t.name)
+    : await fetch('/api/magnet?id=' + encodeURIComponent(t.id)).then((reply) => (reply.ok ? reply.text() : '')).catch(() => '');
+  if (!link) return toast('The magnet link could not be read. Try again in a moment.');
+  try {
+    await navigator.clipboard.writeText(link);
+  } catch {
+    // Without clipboard permission, the older way still works from a click.
+    const box = make('textarea');
+    box.value = link;
+    document.body.append(box);
+    box.select();
+    document.execCommand('copy');
+    box.remove();
+  }
+  toast('Magnet link copied.');
+}
+
+/** The question "Remove…" asks in place of the menu it was chosen from. */
+function removeStep(ids) {
+  const one = ids.length === 1 && state.torrents.find((t) => t.id === ids[0]);
+  const remove = (files) => () => {
+    for (const id of ids) send('remove', { id, files });
+    if (ids.includes(selectedId)) select(null);
+    downloads.clearPicked();
+  };
+  return { title: one ? `Remove “${one.name}” from ByteHole?` : `Remove ${ids.length} downloads from ByteHole?`,
+    items: [['Keep the files', remove(0)], ['Delete the files too', remove(1), 'danger'], ['Cancel', () => {}]] };
+}
+
+/** Everything that can be done with one download: the menu on a right-click or the menu key, and behind "More" in its panel. */
+function torrentItems(t, from = 'row') {
+  const id = t.id, stopped = isStopped(t), finished = t.progress >= 1;
+  if (t.phase === 'review') return [['Choose files', () => review.open(id)], '-', ['Remove…', () => removeStep([id]), 'danger']];
+  return [
+    [stopped ? (finished ? 'Share again' : 'Resume') : finished ? 'Stop sharing' : 'Pause', () => send(stopped ? 'resume' : 'pause', { id })],
+    t.plays && [t.ready >= PLAY_FROM ? 'Play' : 'Watch while downloading', () => play(t)],
+    !finished && state.torrents[0].id !== id && ['Go first', () => send('move', { id, place: 0 })],
+    '-',
+    [view === 'list' && downloads.filesOpen(id) ? 'Hide files' : 'Show files', () => (view === 'list' && downloads.filesOpen(id) ? downloads.toggleFiles(id, false) : showFiles(id))],
+    ['Open folder', () => send('open', { id })],
+    ['Copy magnet link', () => { copyMagnet(t); }],
+    '-',
+    !finished && ['Find more peers', () => send('hunt', { id })],
+    t.mergeable && t.phase === 'downloading' && ['Find matching torrents', () => send('find-matching', { id })],
+    ['Check files again', () => send('recheck', { id })],
+    t.outside && ['Move to ByteHole folder', () => send('relocate', { id })],
+    t.oldCopy && ['Delete old copy', () => send('delete-old', { id })],
+    '-',
+    ['Ask about this', () => assistant.ask('How is this download doing, and can it go faster?', id)],
+    from !== 'detail' && ['Details', () => select(id)],
+    '-',
+    ['Remove…', () => removeStep([id]), 'danger'],
+  ];
+}
+
+/** The same for several downloads picked in the list. */
+function bulkItems(ids) {
+  const each = (op, query = {}) => () => { for (const id of ids) send(op, { id, ...query }); };
+  const chosen = state.torrents.filter((t) => ids.includes(t.id));
+  return [
+    chosen.some((t) => !isStopped(t) && t.phase !== 'review') && ['Pause', each('pause')],
+    chosen.some(isStopped) && ['Resume', each('resume')],
+    chosen.some((t) => t.progress < 1) && ['Go first', goFirst(ids)],
+    ['Check files again', each('recheck')],
+    '-',
+    ['Clear selection', () => downloads.clearPicked()],
+    ['Remove…', () => removeStep(ids), 'danger'],
+  ];
+}
+/** Moves several downloads to the front, keeping the order they had among themselves. */
+const goFirst = (ids) => () => {
+  state.torrents.filter((t) => ids.includes(t.id) && t.phase !== 'review').reverse().forEach((t) => send('move', { id: t.id, place: 0 }));
+};
+$('list-bulk').addEventListener('click', (e) => {
+  const op = e.target.dataset.bulk, ids = downloads.picked();
+  if (!op || !ids.length) return;
+  if (op === 'clear') downloads.clearPicked();
+  else if (op === 'remove') { const step = removeStep(ids); openMenu(step.items, e.target, { title: step.title, focus: true }); }
+  else if (op === 'first') goFirst(ids)();
+  else for (const t of state.torrents) if (ids.includes(t.id) && t.phase !== 'review') send(op, { id: t.id });
+});
 
 const ACTIONS = {
   add: () => $('file').click(),
@@ -795,7 +747,7 @@ document.addEventListener('click', (e) => {
     layout();
   }
   if (e.target.classList.contains('veil') && e.target.id === 'settings') e.target.hidden = true;
-  $('menu').hidden = true;
+  if (!e.target.closest('[data-menu]')) closeMenu();
   if (!e.target.closest('#discover, #lightbox, #omni, #menu, [data-act=feeds]') && e.target.isConnected) discover.close();
   if (!e.target.closest('#link-card, #link')) $('link-card').hidden = true;
   if (!e.target.closest('#update-card, #update-chip')) updater.closeCard();
@@ -805,7 +757,7 @@ addEventListener('keydown', (e) => {
   const current = state && state.torrents.find((t) => t.id === selectedId);
   if (e.key === 'Escape') {
     if (strip.current() !== 'full') strip.become('full');
-    else if (!$('menu').hidden) $('menu').hidden = true;
+    else if (menuIsOpen()) closeMenu(true);
     else if (!$('lightbox').hidden) discover.closeLightbox();
     else if (!$('picker').hidden) $('picker').hidden = true;
     else if (!$('review').hidden) review.later();
@@ -813,25 +765,44 @@ addEventListener('keydown', (e) => {
     else if (!$('settings').hidden) $('settings').hidden = true;
     else if (!$('link-card').hidden) $('link-card').hidden = true;
     else if (updater.isCardOpen()) updater.closeCard();
+    else if (downloads.picked().length) downloads.clearPicked();
     else if (selectedId) select(null);
   } else if (e.ctrlKey && e.key.toLowerCase() === 'o') { e.preventDefault(); ACTIONS.add(); }
   else if (typing || !$('wizard').hidden || !$('review').hidden || !$('picker').hidden || !$('lightbox').hidden) return;
   else if (e.key === 'Tab') { e.preventDefault(); chooseView(view === 'list' ? 'orbit' : 'list'); }
   else if (e.key === '/' || e.ctrlKey && e.key.toLowerCase() === 'f') { e.preventDefault(); $('omni-input').focus(); }
-  else if (e.key === ' ' && current) { e.preventDefault(); send(current.phase === 'paused' || current.phase === 'done' ? 'resume' : 'pause', { id: current.id }); }
-  else if (e.key === 'Delete' && current) { $('d-confirm').hidden = false; $('d-actions').hidden = true; }
-  else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && state?.torrents.length) {
-    const i = state.torrents.findIndex((t) => t.id === selectedId), n = state.torrents.length;
-    select(state.torrents[(i + (e.key === 'ArrowDown' ? 1 : n - 1) + (i < 0 && e.key === 'ArrowUp' ? 1 : 0)) % n].id);
+  else if (e.target.closest?.('button, .files')) return;   // a focused button, or a tick box in a file list, takes its own keys
+  else if (e.ctrlKey && e.key.toLowerCase() === 'a' && view === 'list') { e.preventDefault(); downloads.pickAll(); }
+  else if (e.key === ' ' && current) { e.preventDefault(); send(isStopped(current) ? 'resume' : 'pause', { id: current.id }); }
+  else if (e.key === 'Delete' && (current || downloads.picked().length)) {
+    const ids = downloads.picked().length ? downloads.picked() : [current.id], step = removeStep(ids);
+    const row = view === 'list' && document.querySelector(`.item[data-id="${CSS.escape(ids[0])}"]`);
+    openMenu(step.items, row || ($('detail').hidden ? { x: innerWidth / 2 - 120, y: innerHeight / 3 } : $('d-more')), { title: step.title, focus: true });
+  } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && state?.torrents.length) {
+    e.preventDefault();
+    const ids = view === 'list' ? downloads.order() : state.torrents.map((t) => t.id), i = ids.indexOf(selectedId), n = ids.length;
+    if (!n) return;
+    const next = ids[(i + (e.key === 'ArrowDown' ? 1 : n - 1) + (i < 0 && e.key === 'ArrowUp' ? 1 : 0)) % n];
+    select(next);
+    if (view === 'list') document.querySelector(`.item[data-id="${CSS.escape(next)}"]`)?.focus();
   }
 });
 addEventListener('contextmenu', (e) => {
   if (e.target.matches?.('input')) return;
   e.preventDefault();
-  $('menu').hidden = true;
+  closeMenu();
   if (strip.current() !== 'full') return;
-  const id = e.target.id === 'space' ? scene.at(e.offsetX, e.offsetY) : e.target.closest?.('.item')?.dataset.id;
-  if (id) openMenu(id, e.clientX, e.clientY);
+  const row = e.target.closest?.('.item'), id = e.target.id === 'space' ? scene.at(e.offsetX, e.offsetY) : row?.dataset.id;
+  const t = id && state.torrents.find((item) => item.id === id);
+  if (!t) return;
+  // The menu key and Shift+F10 arrive here too, without a pointer: then the menu hangs under the row and takes the keyboard.
+  const keys = e.button !== 2 && e.pointerType !== 'touch' && e.pointerType !== 'pen' && row && document.activeElement === row;
+  const at = keys && row ? row.querySelector('.name') : { x: e.clientX, y: e.clientY }, many = downloads.picked();
+  if (row && many.length > 1 && many.includes(id)) openMenu(bulkItems(many), at, { focus: !!keys, title: `${many.length} downloads` });
+  else {
+    downloads.clearPicked();
+    openMenu(torrentItems(t), at, { focus: !!keys });
+  }
 });
 
 refresh();

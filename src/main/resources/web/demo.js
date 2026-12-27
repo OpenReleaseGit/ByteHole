@@ -13,14 +13,15 @@ export function demoState(seconds, options = {}) {
     const start = [0.34, 0.62, 0.12, 0.88, 0.05, 1][i % 6];
     const progress = i % 6 === 5 ? 1 : Math.min(0.995, start + seconds * speed / size);
     const asking = options.review && i === 1;
-    const phase = asking ? 'review' : i % 6 === 5 ? 'seeding' : i === 7 ? 'paused' : 'downloading';
+    const failed = options.failed && i === 3;
+    const phase = asking ? 'review' : failed ? 'failed' : i % 6 === 5 ? 'seeding' : i === 7 ? 'paused' : i === 6 ? 'queued' : 'downloading';
     const live = phase === 'downloading' ? speed : 0;
     return {
-      id: 'demo' + i, name, phase, phaseLabel: asking ? 'Choose files' : phase[0].toUpperCase() + phase.slice(1), progress: asking ? 0 : progress, done: size * progress, size,
+      id: 'demo' + i, name, phase, phaseLabel: asking ? 'Choose files' : failed ? 'Stopped by an error' : phase === 'queued' ? 'Waiting its turn' : phase[0].toUpperCase() + phase.slice(1), progress: asking ? 0 : progress, done: size * progress, size,
       live, true: live * 0.96, average: live * 0.9, up: phase === 'seeding' ? 2.1e6 : live * 0.04,
       eta: live ? size * (1 - progress) / live : -1, etaLive: live ? size * (1 - progress) / live : -1, active: 600 + seconds, wasted: 3e5,
       uploaded: size * progress * 0.18, shared: phase === 'seeding' ? 4200 : 0, mergeable: true, helping: i === 0 ? 1 : 0, matching: 0, merged: i === 0 ? size * progress * 0.3 : 0, outside: !!options.moved && (i === 2 || i === 5), oldCopy: options.moved && i === 1 ? 'C:\\Users\\you\\Downloads\\ByteHole' : null, finishedAt: phase === 'seeding' ? Date.now() - 42e5 : 0,
-      connected: 40 + i * 23, seeds: 12 + i * 9, offering: 9 + i * 4, swarmSeeds: 300 + i * 120, error: null, saveDir: options.moved && i === 1 ? 'D:\\Downloads\\Torrents' : 'C:\\Users\\you\\Downloads\\ByteHole',
+      connected: 40 + i * 23, seeds: 12 + i * 9, offering: 9 + i * 4, swarmSeeds: 300 + i * 120, error: failed ? 'The disk is full. Free some space, then try again.' : null, saveDir: options.moved && i === 1 ? 'D:\\Downloads\\Torrents' : 'C:\\Users\\you\\Downloads\\ByteHole',
       verdict: phase === 'downloading' ? [
         { level: 'good', headline: 'At full pull', detail: 'Within 10% of the fastest this connection has gone this session.' },
         { level: 'limited', headline: 'The swarm is the bottleneck', detail: '13 of 63 peers will send to you, averaging 1.6 MB/s each. More seeds are the only thing that raises this.' },
@@ -51,6 +52,25 @@ export function demoState(seconds, options = {}) {
       reviewAdds: 'true', notifyDone: 'true', autoSort: 'false', whenDone: 'nothing', gentle: 'hours', gentleFrom: '08:00', gentleTo: '23:00', gentleDownKb: '2000', gentleUpKb: '200',
       activeDownloads: '5', vpnGuard: 'false', vpnName: '', defenderScan: 'false', watchDir: '', watchFolder: 'false', clipboard: 'false', phoneRemote: options.phone ? 'true' : 'false' },
   };
+}
+
+/** The files of a made-up download, as the service would list them for the row that opens in the list. */
+const demoChoices = new Map();
+export function demoFiles(t) {
+  if (!t) return [];
+  if (!demoChoices.has(t.id)) {
+    const films = ['Sintel', 'Tears of Steel', 'Cosmos Laundromat', 'Spring', 'Charge', 'Wing It'];
+    const names = t.id === 'demo1' ? films.flatMap((film, k) => [[`${t.name}/${film}/${film}.2160p.mkv`, 0.16], [`${t.name}/${film}/${film}.en.srt`, 0.0001]]).concat([[`${t.name}/Posters/all-posters.zip`, 0.03], [`${t.name}/readme.txt`, 0.00001]])
+      : t.id === 'demo4' ? Array.from({ length: 64 }, (_, k) => [`${t.name}/${['africa', 'asia', 'europe', 'north-america'][k % 4]}/region-${String(k + 1).padStart(2, '0')}.osm.pbf`, 1 / 64])
+      : [[t.name, 1]];
+    demoChoices.set(t.id, names.map(([name, share], index) => ({ index, name, share, wanted: !(t.id === 'demo1' && index === 8), suspect: false })));
+  }
+  const files = demoChoices.get(t.id), total = files.reduce((sum, f) => sum + f.share, 0);
+  for (const f of files) {
+    f.size = Math.round(t.size * f.share / total);
+    f.done = f.wanted ? Math.round(f.size * Math.min(1, t.progress * (1.3 - 0.6 * ((f.index * 7) % 10) / 10))) : 0;
+  }
+  return files;
 }
 
 export function demoTalk(state) {

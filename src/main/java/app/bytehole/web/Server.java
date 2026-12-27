@@ -161,6 +161,10 @@ public final class Server implements AutoCloseable {
                 send(exchange, 200, "application/json", state());
             } else if (path.equals("/api/search") && exchange.getRequestMethod().equals("GET")) {
                 send(exchange, 200, "application/json", searchState());
+            } else if (path.equals("/api/files") && exchange.getRequestMethod().equals("GET")) {
+                send(exchange, 200, "application/json", files(query.getOrDefault("id", "")));
+            } else if (path.equals("/api/magnet") && exchange.getRequestMethod().equals("GET")) {
+                send(exchange, 200, "text/plain", downloads.magnet(query.getOrDefault("id", "")));
             } else if (path.equals("/api/thumb") && exchange.getRequestMethod().equals("GET")) {
                 handleThumb(exchange, query);
             } else if (path.equals("/api/assistant") && exchange.getRequestMethod().equals("GET")) {
@@ -277,6 +281,9 @@ public final class Server implements AutoCloseable {
             case "focus" -> downloads.focus(id);
             case "remove" -> downloads.remove(id, "1".equals(q.get("files")));
             case "want" -> downloads.setFileWanted(id, Integer.parseInt(q.get("index")), "1".equals(q.get("on")));
+            // A whole folder at once: one file number on each line.
+            case "want-many" -> downloads.setFilesWanted(id, new String(body, StandardCharsets.UTF_8).lines().map(String::strip)
+                    .filter(line -> line.matches("\\d{1,9}")).map(Integer::valueOf).collect(java.util.stream.Collectors.toSet()), "1".equals(q.get("on")));
             case "open" -> downloads.view().torrents().stream().filter(t -> t.id().equals(id)).findFirst().ifPresent(t -> open(t.saveDir()));
             case "accept" -> downloads.accept(id, new String(body, StandardCharsets.UTF_8).strip().equals("all") ? null
                     : new String(body, StandardCharsets.UTF_8).lines().map(Integer::valueOf).collect(java.util.stream.Collectors.toSet()), "1".equals(q.get("watch")));
@@ -576,6 +583,18 @@ public final class Server implements AutoCloseable {
         return j.endObject().toString();
     }
 
+    /** The files of one download, for the list that opens under its row. */
+    private String files(String id) {
+        Json j = new Json().object().put("id", id).key("files").array();
+        downloads.files(id).forEach(f -> file(j, f));
+        return j.endArray().endObject().toString();
+    }
+
+    private static void file(Json j, TorrentView.FileView f) {
+        j.object().put("index", f.index()).put("name", f.name()).put("size", f.size())
+                .put("done", f.done()).put("wanted", f.wanted()).put("suspect", f.suspect()).endObject();
+    }
+
     private static void torrent(Json j, TorrentView t) {
         j.object().put("id", t.id()).put("name", t.name()).put("phase", t.phase().name().toLowerCase()).put("phaseLabel", t.phase().label)
                 .put("progress", t.progress()).put("done", t.done()).put("size", t.wanted())
@@ -592,8 +611,7 @@ public final class Server implements AutoCloseable {
                 .put("down", p.down()).put("up", p.up()).put("progress", p.progress()).endObject());
         j.endArray();
         j.key("files").array();
-        t.files().forEach(f -> j.object().put("index", f.index()).put("name", f.name()).put("size", f.size())
-                .put("done", f.done()).put("wanted", f.wanted()).put("suspect", f.suspect()).endObject());
+        t.files().forEach(f -> file(j, f));
         j.endArray();
         TorrentView.Extra x = t.extra();
         j.put("watch", x.watch()).put("ready", x.ready()).put("plays", x.playable() != null).put("warning", x.warning()).put("speedStep", x.speedStep())

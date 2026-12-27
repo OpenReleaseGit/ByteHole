@@ -62,6 +62,9 @@ public interface Downloads {
     /** The files of one torrent. Waits a moment for the engine; empty when there are none yet. */
     List<TorrentView.FileView> files(String id);
 
+    /** A magnet link for one torrent, to copy and pass on. Empty when the torrent is gone. */
+    String magnet(String id);
+
     void pause(String id);
 
     void resume(String id);
@@ -69,6 +72,9 @@ public interface Downloads {
     void recheck(String id);
 
     void setFileWanted(String id, int index, boolean wanted);
+
+    /** Takes or skips several files in one go, such as a whole folder. */
+    void setFilesWanted(String id, Set<Integer> indexes, boolean wanted);
 
     /** Copies a download to the folder new ones go to, checks it there, and carries on from there. */
     void relocate(String id);

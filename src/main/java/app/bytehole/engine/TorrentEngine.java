@@ -361,6 +361,21 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
     }
 
     @Override
+    public String magnet(String id) {
+        try {
+            return worker.submit(() -> {
+                Entry e = entries.get(id);
+                return e == null || !e.handle.isValid() ? "" : e.handle.makeMagnetUri();
+            }).get(3, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (ExecutionException | TimeoutException | RejectedExecutionException e) {
+            Log.info("Magnet link: " + e);
+        }
+        return "";
+    }
+
+    @Override
     public void merge(String id, byte[] source, boolean magnet) {
         with(id, e -> merger.offer(target(e), source, magnet, entries::containsKey));
     }
@@ -423,10 +438,19 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
 
     @Override
     public void setFileWanted(String id, int index, boolean wanted) {
+        setFilesWanted(id, Set.of(index), wanted);
+    }
+
+    @Override
+    public void setFilesWanted(String id, Set<Integer> indexes, boolean wanted) {
         with(id, e -> {
-            Priority[] before = e.handle.filePriorities();
-            e.handle.filePriority(index, wanted ? Priority.DEFAULT : Priority.IGNORE);
-            if (choosePlayFile(e, i -> i == index ? wanted : i >= before.length || before[i] != Priority.IGNORE)) applyWatch(e);
+            Priority[] priorities = e.handle.filePriorities();
+            for (int index : indexes) {
+                if (index < 0 || index >= priorities.length) continue;
+                priorities[index] = wanted ? Priority.DEFAULT : Priority.IGNORE;
+                e.handle.filePriority(index, priorities[index]);
+            }
+            if (choosePlayFile(e, i -> i >= priorities.length || priorities[i] != Priority.IGNORE)) applyWatch(e);
             e.trueSpeed.reset();
             requestSave(e);
         });
