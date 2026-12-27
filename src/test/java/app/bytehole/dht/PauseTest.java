@@ -9,6 +9,7 @@ import app.bytehole.core.Settings;
 import app.bytehole.dht.Pause.Around;
 import app.bytehole.dht.Pause.Bound;
 import java.net.InetAddress;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -73,12 +74,14 @@ class PauseTest {
         assertFalse(state.on() || state.asked() || state.running() || state.paused());
         assertEquals("", state.reason());
         assertEquals(512_000_000L, state.capBytes());
+        assertFalse(Files.exists(dir.resolve("dht/index.db")), "nothing is set up for an index nobody asked for");
 
         Settings.set(config, "dhtIndex", "true");
         Settings.set(config, "dhtFetchPerMinute", "45");
         indexer.tick();
         assertEquals(List.of("open 0.0.0.0:41000,[::]:41000 via ", "tick 45"), calls);
         assertTrue(indexer.state().on() && indexer.state().running() && !indexer.state().paused());
+        assertTrue(Files.exists(dir.resolve("dht/index.db")));
 
         Settings.set(config, "dhtIndex", "false");
         indexer.tick();

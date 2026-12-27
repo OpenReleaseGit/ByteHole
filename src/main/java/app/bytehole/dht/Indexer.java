@@ -69,7 +69,7 @@ public final class Indexer implements AutoCloseable {
 
     private final Config config;
     private final Supplier<Pause.Around> around;
-    private final Index index;
+    private final Path file;
     private final Harvest harvest;
     private final Net net;
     private final int port;
@@ -80,11 +80,13 @@ public final class Indexer implements AutoCloseable {
         return thread;
     });
     private Pause.Bound bound;
+    /** Opened when it is first needed, so a copy that never builds an index never loads SQLite either. */
+    private volatile Index index;
     private volatile String reason = "";
-    private volatile boolean running, closed;
+    private volatile boolean running, closed, broken;
 
     public Indexer(Home home, Config config) {
-        this(home.data().resolve("dht"), config, () -> {
+        this(unpackingInto(home.data().resolve("dht")), config, () -> {
             boolean guard = Settings.on(config, "vpnGuard");
             return new Pause.Around(Schedule.isGentle(config, LocalTime.now(), Windows.idleSeconds()), guard, guard ? Vpn.addresses(Settings.get(config, "vpnName")) : List.of());
         }, (dir, port, harvest, found) -> new Crawler(dir, config, port, harvest, found));
@@ -95,7 +97,8 @@ public final class Indexer implements AutoCloseable {
     Indexer(Path dir, Config config, Supplier<Pause.Around> around, NetMaker maker) {
         this.config = config;
         this.around = around;
-        this.index = open(dir);
+        this.file = dir.resolve("index.db");
+        if (Settings.on(config, "dhtIndex") || Files.exists(file)) open();
         this.harvest = new Harvest(System::currentTimeMillis, this::known);
         this.port = port(config);
         this.net = maker.make(dir, port, harvest, this::found);
@@ -105,15 +108,23 @@ public final class Indexer implements AutoCloseable {
      * SQLite unpacks its Windows library before it can load it, by default into the temporary folder, where antivirus
      * programs and company rules are most likely to refuse a new DLL. The app's own data folder is always writable.
      */
-    private static Index open(Path dir) {
-        try {
-            if (System.getProperty("org.sqlite.tmpdir") == null && System.getProperty("org.sqlite.lib.path") == null) {
+    private static Path unpackingInto(Path dir) {
+        if (System.getProperty("org.sqlite.tmpdir") == null && System.getProperty("org.sqlite.lib.path") == null) {
+            try {
                 System.setProperty("org.sqlite.tmpdir", Files.createDirectories(dir.resolve("native")).toString());
+            } catch (IOException e) {
+                Log.error("SQLite will unpack into the temporary folder, as " + dir + " cannot be used", e);
             }
-            return new Index(dir.resolve("index.db"));
+        }
+        return dir;
+    }
+
+    private void open() {
+        try {
+            index = new Index(file);
         } catch (IOException e) {
+            broken = true;
             Log.error("The DHT index is unavailable", e);
-            return null;
         }
     }
 
@@ -128,12 +139,14 @@ public final class Indexer implements AutoCloseable {
     }
 
     private boolean known(String hash) {
+        Index index = this.index;
         if (index == null || !index.knows(hash)) return false;
         index.seen(hash);
         return true;
     }
 
     private void found(Index.Torrent torrent) {
+        Index index = this.index;
         if (index == null) return;
         index.add(torrent);
         synchronized (added) {
@@ -145,6 +158,7 @@ public final class Indexer implements AutoCloseable {
 
     public State state() {
         boolean on = Settings.on(config, "dhtIndex");
+        Index index = this.index;
         Index.Stats stats = index == null ? new Index.Stats(0, 0, 0) : index.stats();
         String why = on ? reason : "";
         int lately;
@@ -168,6 +182,7 @@ public final class Indexer implements AutoCloseable {
     /** Forgets every torrent found so far. */
     public void clear() {
         harvest.forget();
+        Index index = this.index;
         if (index != null) index.clear();
         synchronized (added) {
             added.clear();
@@ -184,6 +199,7 @@ public final class Indexer implements AutoCloseable {
             Thread.currentThread().interrupt();
         }
         stop();
+        Index index = this.index;
         if (index != null) index.close();
     }
 
@@ -200,6 +216,7 @@ public final class Indexer implements AutoCloseable {
     private void look() {
         if (closed) return;
         boolean on = Settings.on(config, "dhtIndex");
+        if (on && index == null && !broken) open();
         if (index != null) index.cap(Settings.number(config, "dhtIndexMb") * 1_000_000L);
         Pause.Around now = on ? around.get() : null;
         String why = !on ? "" : index == null ? BROKEN : Pause.reason(now);

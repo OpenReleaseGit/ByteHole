@@ -42,6 +42,8 @@ class DhtApiTest {
 
     @BeforeEach
     void start() throws Exception {
+        // Otherwise the indexer has SQLite unpack into its data folder, which here is gone when the test is over.
+        if (System.getProperty("org.sqlite.tmpdir") == null) System.setProperty("org.sqlite.tmpdir", System.getProperty("java.io.tmpdir"));
         home = Home.at(dir.resolve("home"));
         config = new Config(home.config());
         Settings.set(config, "vpnGuard", "true");
