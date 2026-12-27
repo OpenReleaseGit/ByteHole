@@ -351,6 +351,7 @@ public final class Server implements AutoCloseable {
             case "ask" -> { return assistant.ask(new String(body, StandardCharsets.UTF_8), q.get("id")); }
             case "decide" -> { return assistant.decide(Integer.parseInt(q.get("card")), "1".equals(q.get("yes"))); }
             case "assistant-clear" -> assistant.clear();
+            case "assistant-stop" -> assistant.stop();
             case "chatgpt-connect" -> assistant.connect();
             case "chatgpt-cancel" -> assistant.signIn().cancel();
             case "chatgpt-disconnect" -> assistant.disconnect();

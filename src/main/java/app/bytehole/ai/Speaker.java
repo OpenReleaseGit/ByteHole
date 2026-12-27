@@ -18,7 +18,7 @@ import java.nio.file.Path;
  * The program that turns text into sound. {@link Voice} runs it apart from the app, so that the voice is ready at once
  * while there is something to say, gives its memory back afterwards, and cannot take the downloads down with it.
  *
- * <p>It is started with the voice's folder. Each request is a voice number, a language and the text; each answer is the
+ * <p>It is started with the voice's folder. Each request is a voice number, a speed, a language and the text; each answer is the
  * sample rate, the number of samples and the samples as 16-bit sound. No samples means it did not work.
  */
 public final class Speaker {
@@ -72,11 +72,12 @@ public final class Speaker {
 
             while (true) {
                 int speaker = in.readInt();
+                float speed = Math.clamp(in.readFloat(), 0.5f, 2f);
                 String language = in.readUTF(), text = in.readUTF();
                 try (Arena once = Arena.ofConfined()) {
                     MemorySegment how = once.allocate(offset(GENERATION, count(GENERATION)), 8);
                     how.set(ValueLayout.JAVA_FLOAT, 0, 1f);
-                    how.set(ValueLayout.JAVA_FLOAT, 4, 1f);
+                    how.set(ValueLayout.JAVA_FLOAT, 4, speed);
                     how.set(ValueLayout.JAVA_INT, 8, speaker);
                     how.set(ValueLayout.JAVA_INT, offset(GENERATION, 7), STEPS);
                     how.set(pointer, offset(GENERATION, 8), once.allocateFrom("{\"lang\":\"" + language + "\"}"));

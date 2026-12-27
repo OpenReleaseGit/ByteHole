@@ -48,7 +48,7 @@ export function demoState(seconds, options = {}) {
       models: [{ id: 'a', name: 'Standard' }, { id: 'b', name: 'Large' }] },
     rules: { SCRIPTS: { folder: null, busy: false }, UNSCANNED: { folder: null, busy: false } },
     threats: options.alert ? [{ torrent: 'demo3', file: 'D:\\Downloads\\ByteHole\\setup.exe', threat: 'Trojan:Win32/Wacatac.B!ml', gone: true, at: Date.now() }] : [],
-    settings: { swarmMerge: 'true', aiWatch: 'true', aiActs: 'true', aiModel: '', aiWelcomed: options.welcome ? 'false' : 'true', voice: 'false', voiceName: 'clara', fileLock: 'true', folderLock: 'true', programBlock: 'true', internetMark: 'true', defenderAlerts: 'true', view: options.list ? 'list' : 'orbit', topDock: 'true', folderGuard: 'true', chosenDir: 'D:\\Downloads', dockShows: options.shows ?? 'cycle', downloadDir: options.moved ? 'D:\\Downloads\\Torrents' : 'C:\\Users\\you\\Downloads\\ByteHole', seedAfter: 'true', extraTrackers: 'true', keepAwake: 'true', guardUplink: 'true', dht: 'true', lsd: 'true', portMapping: 'true', closeToTray: 'true', sequential: 'false', preallocate: 'false', antivirusSkip: 'false', setupDone: options.wizard ? 'false' : 'true', maxConnections: '1500', downLimitKb: '0', upLimitKb: '0', seedRatioPercent: '0', listenPort: '41872', encryption: 'allow', utp: 'auto',
+    settings: { swarmMerge: 'true', aiWatch: 'true', aiActs: 'true', aiWeb: 'true', voiceSpeed: '105', voiceVolume: '100', voicePause: 'short', voiceSays: 'both', aiModel: '', aiWelcomed: options.welcome ? 'false' : 'true', voice: options.voice ? 'true' : 'false', voiceName: 'clara', fileLock: 'true', folderLock: 'true', programBlock: 'true', internetMark: 'true', defenderAlerts: 'true', view: options.list ? 'list' : 'orbit', topDock: 'true', folderGuard: 'true', chosenDir: 'D:\\Downloads', dockShows: options.shows ?? 'cycle', downloadDir: options.moved ? 'D:\\Downloads\\Torrents' : 'C:\\Users\\you\\Downloads\\ByteHole', seedAfter: 'true', extraTrackers: 'true', keepAwake: 'true', guardUplink: 'true', dht: 'true', lsd: 'true', portMapping: 'true', closeToTray: 'true', sequential: 'false', preallocate: 'false', antivirusSkip: 'false', setupDone: options.wizard ? 'false' : 'true', maxConnections: '1500', downLimitKb: '0', upLimitKb: '0', seedRatioPercent: '0', listenPort: '41872', encryption: 'allow', utp: 'auto',
       reviewAdds: 'true', notifyDone: 'true', autoSort: 'false', whenDone: 'nothing', gentle: 'hours', gentleFrom: '08:00', gentleTo: '23:00', gentleDownKb: '2000', gentleUpKb: '200',
       activeDownloads: '5', vpnGuard: 'false', vpnName: '', defenderScan: 'false', watchDir: '', watchFolder: 'false', clipboard: 'false', phoneRemote: options.phone ? 'true' : 'false' },
   };
@@ -74,10 +74,19 @@ export function demoFiles(t) {
 }
 
 export function demoTalk(state) {
-  return { notes: !state.assistant.connected ? [] : [
+  const live = !!state.assistant.thinking && state.assistant.connected;
+  return { draft: live ? 'The official installer is the one to take. It is the newest version, and' : '',
+    steps: live ? ['Searched for \u201clibreoffice\u201d in software', 'Searched for \u201clibreoffice 25.8 windows\u201d', 'Read what a result holds', 'Looked it up on the web'] : [],
+    notes: !state.assistant.connected ? [] : [
     { id: 2, from: 'you', text: 'I need Ubuntu before 8 tonight', torrent: null, did: [], cards: [] },
     { id: 3, from: 'ai', text: 'Easily. Ubuntu is first in line now and will be done in about 2 minutes. Debian has been stuck without seeds, so here is a healthier copy.', torrent: null, did: ['Moved Ubuntu 26.10 Desktop amd64.iso to the front'],
-      cards: [{ id: 9, label: 'Get Debian 14.2 netinst amd64', why: '390 seeds, same size as yours', state: 'open' }] }] };
+      cards: [{ id: 9, label: 'Get Debian 14.2 netinst amd64', why: '390 seeds, same size as yours', state: 'open' }] },
+    { id: 4, from: 'you', text: 'Find me the best copy of LibreOffice', torrent: null, did: [], cards: [] },
+    ...(live ? [] : [{ id: 5, from: 'ai', text: 'I would take the first one: it comes from the makers themselves and is the newest version. The second is the same thing for older PCs.', torrent: null, did: [], cards: [], search: 'libreoffice',
+      picks: [
+        { id: 11, state: 'open', name: 'LibreOffice 25.8, Windows 64-bit', title: 'LibreOffice_25.8.4_Win_x86-64.msi', facts: '0.4 GB \u00b7 always online \u00b7 FOSS Torrents \u00b7 official installer, all languages', why: 'The newest release, straight from the makers, and the size matches their website.', risks: '' },
+        { id: 12, state: 'open', name: 'LibreOffice 25.8, Windows 32-bit', title: 'LibreOffice_25.8.4_Win_x86.msi', facts: '0.3 GB \u00b7 always online \u00b7 FOSS Torrents \u00b7 official installer', why: 'The same release for older PCs.', risks: 'Only worth it when your Windows is 32-bit.' },
+        { id: 13, state: 'done', name: 'LibreOffice 24.2 portable', title: 'LibreOffice Portable 24.2.7 MultilingualStandard', facts: '0.2 GB \u00b7 38 seeds \u00b7 Prowlarr \u00b7 runs without installing', why: 'Handy on a USB stick.', risks: 'Two versions behind, and not from the makers: check it with Defender before running.' }] }])] };
 }
 
 export function demoSearch() {

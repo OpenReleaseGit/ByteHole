@@ -12,7 +12,7 @@ public final class Settings {
 
     static {
         for (String on : new String[] {"seedAfter", "extraTrackers", "keepAwake", "guardUplink", "dht", "lsd", "portMapping", "closeToTray",
-                "reviewAdds", "folderGuard", "fileLock", "folderLock", "programBlock", "internetMark", "defenderAlerts", "notifyDone", "topDock", "aiWatch", "aiActs", "swarmMerge"}) flag(on, true);
+                "reviewAdds", "folderGuard", "fileLock", "folderLock", "programBlock", "internetMark", "defenderAlerts", "notifyDone", "topDock", "aiWatch", "aiActs", "aiWeb", "swarmMerge"}) flag(on, true);
         for (String off : new String[] {"sequential", "preallocate", "antivirusSkip", "setupDone",
                 "vpnGuard", "autoSort", "defenderScan", "watchFolder", "clipboard", "phoneRemote", "voice", "aiWelcomed"}) flag(off, false);
         range("maxConnections", 1500, 50, 5000);
@@ -40,6 +40,10 @@ public final class Settings {
         choice("encryption", "allow", "require", "off");
         choice("voiceName", "clara", "mia", "grace", "ruby", "lily", "leo", "marcus", "james", "noah", "henry");
         choice("utp", "auto", "on", "off");
+        range("voiceSpeed", 105, 70, 160);
+        range("voiceVolume", 100, 10, 100);
+        choice("voicePause", "short", "normal", "long");
+        choice("voiceSays", "both", "alerts", "answers");
     }
 
     private Settings() {}

@@ -33,7 +33,8 @@ async function send(op, query = {}, body) {
 }
 
 const providers = createProviders({ send, demo });
-const discover = createDiscover({ send, toast, demo, providers, drawAnswers: (body) => assistant.draw(body) });
+const discover = createDiscover({ send, toast, demo, providers, drawAnswers: (body) => assistant.draw(body),
+  askBest: (query) => assistant.ask(`Find me the best copy of "${query}". Search for it, read what the best candidates hold, and give me a ranked shortlist.`) });
 const updater = createUpdater({ toast, demo, onStateChange: () => { if (!$('settings').hidden && settingsTab === 'app') renderSettings(false); } });
 const review = createReview({ send, demo });
 const picker = createPicker({ send, demo });
@@ -44,7 +45,8 @@ const downloads = createDownloads({ send, pick, demoFiles: demo && demoFiles });
 const detail = createDetail({ send, play, chooseFiles: (id) => review.open(id), more: (t, button) => openMenu(torrentItems(t, 'detail'), button) });
 const strip = createStrip({ send, shell, scene, fullView: () => (view === 'list' ? 'bare' : 'full'), set: (key, value) => set(key, value) });
 const assistant = createAssistant({ send, demo, select: (id) => { discover.close(); select(id); }, set: (key, value) => set(key, value),
-  show: () => discover.open('answers'), redraw: () => discover.redraw('answers') });
+  show: () => discover.open('answers'), redraw: () => discover.redraw('answers'),
+  browse: (words) => { $('omni-input').value = words; discover.search(words); } });
 Object.assign(window.bytehole, { dock: strip.dock, shape: strip.shape });
 
 /** Asks the Windows shell around the page to do something only it can. Resolves to null outside the app's window. */

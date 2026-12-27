@@ -46,8 +46,9 @@ import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream;
 
 /**
  * Speaks with Supertonic, a small and very fast voice, entirely on this PC. The voice is large, so it is fetched the
- * first time the user turns speech on. {@link Speaker} makes the sound one phrase at a time, and the pauses between
- * phrases are put in here: a comma is a short breath, more commas in a row a longer one.
+ * first time the user turns speech on. {@link Speaker} makes the sound a sentence or two at a time, so that the voice
+ * phrases them as a person would, and the next part is made while the one before is heard. How fast it speaks, how
+ * long it rests between sentences and how loud it is are the user's to set.
  */
 public final class Voice implements AutoCloseable {
     public enum State { MISSING, FETCHING, READY, FAILED, BROKEN }
@@ -70,8 +71,13 @@ public final class Voice implements AutoCloseable {
     private static final String EDITION = "supertonic-3 sherpa-onnx-2.0.4";
     /** The voices in the order the model has them. The names are ours. */
     public static final List<String> SPEAKERS = List.of("clara", "mia", "grace", "ruby", "lily", "leo", "marcus", "james", "noah", "henry");
-    private static final int LONGEST = 420, WAITING = 3, IDLE_SECONDS = 90, SLOWEST_PHRASE_SECONDS = 40;
-    private static final Pattern BREAK = Pattern.compile("(,(?:\\s*,)*|\\.{2,}|\u2026|[.!?]+|[;:]|\\s[\u2013\u2014-])(?=\\s|$)");
+    private static final int LONGEST = 420, BRIEF = 260, WAITING = 3, IDLE_SECONDS = 600, SLOWEST_PHRASE_SECONDS = 40;
+    /** A part is made in one go. The first is kept short so that the voice starts soon; later ones may hold a few sentences. */
+    private static final int OPENING = 25, FIRST_PART = 90, PART = 220, LONGEST_PART = 320;
+    private static final int REST_MILLIS = 320, BREATH_MILLIS = 120;
+    /** Sound is held back until this much is ready, so that a short opening is not followed by a gap. */
+    private static final double HEAD_START_SECONDS = 1.4;
+    private static final Pattern END = Pattern.compile("(\\.{2,}|\u2026|[.!?]+)(?=\\s|$)");
 
     private final Path folder;
     private final Config config;
@@ -125,6 +131,24 @@ public final class Voice implements AutoCloseable {
         });
     }
 
+    /** Gets the voice ready to speak, which takes a moment, so that the words to come are heard without a wait. */
+    public void warm() {
+        if (state != State.READY || !Settings.on(config, "voice")) return;
+        speaking.execute(() -> {
+            try {
+                program();
+                restLater();
+            } catch (IOException e) {
+                Log.info("Could not start the voice: " + e);
+            }
+        });
+    }
+
+    private void restLater() {
+        if (rest != null) rest.cancel(false);
+        rest = speaking.schedule(this::stopProgram, IDLE_SECONDS, TimeUnit.SECONDS);
+    }
+
     /** Speaks when the user wants that, and returns at once. False means the words will not be heard. */
     public boolean say(String text) {
         if (state != State.READY || !Settings.on(config, "voice")) return false;
@@ -143,8 +167,7 @@ public final class Voice implements AutoCloseable {
                 Log.info("Could not speak: " + e);
             } finally {
                 waiting.decrementAndGet();
-                if (rest != null) rest.cancel(false);
-                rest = speaking.schedule(this::stopProgram, IDLE_SECONDS, TimeUnit.SECONDS);
+                restLater();
             }
         });
         return true;
@@ -161,6 +184,8 @@ public final class Voice implements AutoCloseable {
     static String spoken(String text) {
         String plain = text.replaceAll("https?://\\S+", "").replaceAll("[*`#<>|\\[\\]\"]", "").replace('_', ' ')
                 .replaceAll("(?i)(?<=\\w)\\.(iso|mkv|mp4|avi|mp3|flac|zip|rar|7z|exe|epub|pdf|torrent)\\b", "").replaceAll("\\s+", " ")
+                // Commas in a row were once asked for as pauses. They only make the voice stumble.
+                .replaceAll(",(\\s*,)+", ",")
                 .replaceAll("(?<=\\d) ?MB/s", " megabytes per second").replaceAll("(?<=\\d) ?KB/s", " kilobytes per second").replaceAll("(?<=\\d) ?GB\\b", " gigabytes")
                 .replaceAll("(?<=\\d) ?Mbps", " megabits per second").strip();
         if (plain.length() <= LONGEST) return plain;
@@ -168,45 +193,98 @@ public final class Voice implements AutoCloseable {
         return end > 40 ? plain.substring(0, end + 1) : plain.substring(0, plain.lastIndexOf(' ', LONGEST)) + ".";
     }
 
-    /** Splits words where a person would breathe. A comma right after a word or two, as in "Hi, you", is said in one go. */
-    static List<Phrase> phrases(String words) {
-        List<Phrase> all = new ArrayList<>();
-        Matcher breaks = BREAK.matcher(words);
+    /** A long answer is for reading. Its opening is spoken, and the rest is left on screen. */
+    static String brief(String text) {
+        String plain = spoken(text.replaceAll("(?m)^\\s*([-\u2022]|\\d+[.)])\\s+.*$", ""));
+        if (plain.length() <= BRIEF) return plain;
+        StringBuilder out = new StringBuilder();
+        for (String sentence : sentences(plain)) {
+            if (!out.isEmpty() && out.length() + sentence.length() > BRIEF) break;
+            out.append(out.isEmpty() ? "" : " ").append(sentence);
+            if (out.length() > BRIEF) break;
+        }
+        return out + " The rest is on screen.";
+    }
+
+    private static List<String> sentences(String words) {
+        List<String> all = new ArrayList<>();
+        Matcher ends = END.matcher(words);
         int from = 0;
-        while (breaks.find()) {
-            String mark = breaks.group().strip(), before = words.substring(from, breaks.start()).strip();
-            int commas = (int) mark.chars().filter(c -> c == ',').count();
-            if (before.isEmpty() || commas == 1 && before.length() < 6) continue;
-            int pause = commas > 0 ? Math.min(200 + 250 * (commas - 1), 1500) : switch (mark.charAt(0)) {
-                case ';', ':' -> 330;
-                case '\u2013', '\u2014', '-' -> 280;
-                case '\u2026' -> 700;
-                case '.' -> mark.length() > 1 ? 700 : 480;
-                default -> 480;
-            };
-            all.add(new Phrase(before + ("!?".indexOf(mark.charAt(0)) >= 0 ? mark.substring(0, 1) : pause >= 480 && commas == 0 ? "." : ","), pause));
-            from = breaks.end();
+        while (ends.find()) {
+            String sentence = words.substring(from, ends.end()).strip();
+            // "e.g." and initials are not the end of anything.
+            if (sentence.length() - ends.group().length() < 3 || words.substring(from, ends.start()).matches(".*\\b\\p{L}")) continue;
+            all.add(sentence);
+            from = ends.end();
         }
         String last = words.substring(from).strip();
-        if (last.chars().anyMatch(Character::isLetterOrDigit)) all.add(new Phrase(last + ".", 0));
+        if (last.chars().anyMatch(Character::isLetterOrDigit)) all.add(last + ".");
         return all;
     }
 
+    /**
+     * Splits words into the parts that are made in one go: whole sentences, several together when they are short, so that
+     * the voice keeps its own rhythm inside them. {@code rest} scales the silence between parts, 1 being the usual.
+     */
+    static List<Phrase> phrases(String words, double rest) {
+        List<Phrase> all = new ArrayList<>();
+        StringBuilder part = new StringBuilder();
+        for (String sentence : sentences(words)) {
+            for (String piece : pieces(sentence)) {
+                // The opening is made alone unless it is only a word or two, so that the voice starts soon.
+                boolean opening = all.isEmpty();
+                if (!part.isEmpty() && (opening && part.length() >= OPENING || part.length() + 1 + piece.length() > (opening ? FIRST_PART : PART))) {
+                    all.add(new Phrase(part.toString(), (int) ((part.charAt(part.length() - 1) == ',' ? BREATH_MILLIS : REST_MILLIS) * rest)));
+                    part.setLength(0);
+                }
+                part.append(part.isEmpty() ? "" : " ").append(piece);
+            }
+        }
+        if (!part.isEmpty()) all.add(new Phrase(part.toString(), 0));
+        return all;
+    }
+
+    /** A sentence too long to make in one go is cut at a comma near its middle. */
+    private static List<String> pieces(String sentence) {
+        if (sentence.length() <= LONGEST_PART) return List.of(sentence);
+        int middle = sentence.length() / 2, cut = sentence.lastIndexOf(", ", middle);
+        if (cut < 40) cut = sentence.indexOf(", ", middle);
+        if (cut < 0) cut = sentence.lastIndexOf(' ', middle) - 1;
+        if (cut < 0) return List.of(sentence);
+        List<String> out = new ArrayList<>(pieces(sentence.substring(0, cut + 1).strip()));
+        out.addAll(pieces(sentence.substring(cut + 1).strip()));
+        return out;
+    }
+
+    private double rest() {
+        return switch (Settings.get(config, "voicePause")) { case "long" -> 1.8; case "normal" -> 1; default -> 0.5; };
+    }
+
     private void aloud(String words, int asked) throws IOException, LineUnavailableException {
+        double gain = Settings.number(config, "voiceVolume") / 100.0;
+        long[] ready = {0};
+        boolean[] started = {false};
         try {
-            sound(words, Math.max(0, SPEAKERS.indexOf(Settings.get(config, "voiceName"))), (sound, rate) -> {
+            sound(words, Math.max(0, SPEAKERS.indexOf(Settings.get(config, "voiceName"))), Settings.number(config, "voiceSpeed") / 100f, rest(), (sound, rate) -> {
                 SourceDataLine line = playing;
                 if (line == null) {
                     AudioFormat format = new AudioFormat(rate, 16, 1, true, false);
                     line = AudioSystem.getSourceDataLine(format);
-                    // Long enough that the next phrase is ready before this one has been heard.
-                    line.open(format, rate * 2 * 8);
+                    // Long enough that the next part is ready before this one has been heard.
+                    line.open(format, rate * 2 * 12);
                     playing = line;
+                }
+                if (!started[0] && (ready[0] += sound.length) >= rate * 2 * HEAD_START_SECONDS) {
+                    started[0] = true;
                     line.start();
                 }
-                line.write(sound, 0, sound.length);
+                line.write(quieter(sound, gain), 0, sound.length);
             }, () -> asked != hushes.get());
-            if (playing != null && asked == hushes.get()) playing.drain();
+            SourceDataLine line = playing;
+            if (line != null && asked == hushes.get()) {
+                if (!started[0]) line.start();
+                line.drain();
+            }
         } finally {
             SourceDataLine line = playing;
             playing = null;
@@ -214,14 +292,25 @@ public final class Voice implements AutoCloseable {
         }
     }
 
-    /** Makes the sound of the words, phrase by phrase, with the pauses in between. */
-    void sound(String words, int speaker, Ear ear, BooleanSupplier enough) throws IOException, LineUnavailableException {
+    /** Turns 16-bit sound down, lowest byte first. */
+    static byte[] quieter(byte[] sound, double gain) {
+        if (gain >= 1) return sound;
+        for (int i = 0; i + 1 < sound.length; i += 2) {
+            int sample = (int) ((short) (sound[i + 1] << 8 | sound[i] & 0xff) * gain);
+            sound[i] = (byte) sample;
+            sound[i + 1] = (byte) (sample >> 8);
+        }
+        return sound;
+    }
+
+    /** Makes the sound of the words, part by part, with the rests in between. {@code speed} is 1 for the voice's own pace. */
+    void sound(String words, int speaker, float speed, double rest, Ear ear, BooleanSupplier enough) throws IOException, LineUnavailableException {
         // Text with accents or another alphabet is not English, and the voice then works out the language by itself.
         String language = words.chars().filter(Character::isLetter).allMatch(c -> c < 128) ? "en" : "na";
         Process program = program();
         DataOutputStream to = new DataOutputStream(program.getOutputStream());
         DataInputStream from = new DataInputStream(new BufferedInputStream(program.getInputStream(), 1 << 16));
-        for (Phrase phrase : phrases(words)) {
+        for (Phrase phrase : phrases(words, rest)) {
             if (enough.getAsBoolean()) return;
             CompletableFuture<Void> patience = CompletableFuture.runAsync(program::destroyForcibly, CompletableFuture.delayedExecutor(SLOWEST_PHRASE_SECONDS, TimeUnit.SECONDS));
             int rate;
@@ -230,6 +319,7 @@ public final class Voice implements AutoCloseable {
                 java.io.ByteArrayOutputStream request = new java.io.ByteArrayOutputStream();
                 DataOutputStream fields = new DataOutputStream(request);
                 fields.writeInt(speaker);
+                fields.writeFloat(speed);
                 fields.writeUTF(language);
                 fields.writeUTF(phrase.text);
                 to.write(request.toByteArray());

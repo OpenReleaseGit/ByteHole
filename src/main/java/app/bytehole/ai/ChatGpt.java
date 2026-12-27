@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 
 /**
  * Asks the user's ChatGPT plan, through OpenAI's public Responses API with their own sign-in.
@@ -30,10 +31,15 @@ public final class ChatGpt {
     /** Asking again now is pointless. {@code limit} is true when the plan's allowance for apps is used up. */
     static final class Refused extends IOException {
         final boolean limit;
+        /** True when OpenAI would not take the request as it was written, which a plainer request may get around. */
+        final boolean unwanted;
 
-        Refused(String message, boolean limit) {
+        Refused(String message, boolean limit) { this(message, limit, false); }
+
+        Refused(String message, boolean limit, boolean unwanted) {
             super(message);
             this.limit = limit;
+            this.unwanted = unwanted;
         }
     }
 
@@ -42,6 +48,8 @@ public final class ChatGpt {
 
     private final SignIn signIn;
     private volatile List<Model> models = List.of();
+    /** Not every plan may use OpenAI's web search. Once it is refused, it is not asked for again. */
+    private volatile boolean webRefused;
 
     ChatGpt(SignIn signIn) { this.signIn = signIn; }
 
@@ -67,26 +75,42 @@ public final class ChatGpt {
         }
     }
 
-    /** One request. {@code tools} are function definitions, sent as one namespace because this API takes no loose ones. */
     Turn ask(String model, String instructions, List<Map<String, Object>> input, List<Map<String, Object>> tools) throws IOException, InterruptedException {
+        return ask(model, instructions, input, tools, false, words -> { });
+    }
+
+    /**
+     * One request. {@code tools} are function definitions, sent as one namespace because this API takes no loose ones.
+     * With {@code web}, the model may also look things up with OpenAI's own web search, where the plan allows it.
+     * {@code heard} gets the answer piece by piece as it is written.
+     */
+    Turn ask(String model, String instructions, List<Map<String, Object>> input, List<Map<String, Object>> tools, boolean web, Consumer<String> heard)
+            throws IOException, InterruptedException {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("model", choose(model));
         body.put("instructions", instructions);
         body.put("input", input);
-        body.put("tools", List.of(Map.of("type", "namespace", "name", "bytehole", "description", "Reads and controls the ByteHole torrent app on this PC.", "tools", tools)));
         body.put("include", List.of("reasoning.encrypted_content"));
         body.put("store", false);
         body.put("stream", true);
-        String json = Json.write(body);
+        Map<String, Object> ours = Map.of("type", "namespace", "name", "bytehole", "description", "Reads and controls the ByteHole torrent app on this PC.", "tools", tools);
         for (int attempt = 1; ; attempt++) {
+            boolean searching = web && !webRefused;
+            body.put("tools", searching ? List.of(ours, Map.of("type", "web_search")) : List.of(ours));
             try {
                 HttpResponse<InputStream> reply = CLIENT.send(request("/responses").header("Content-Type", "application/json")
-                        .POST(HttpRequest.BodyPublishers.ofString(json)).build(), HttpResponse.BodyHandlers.ofInputStream());
+                        .POST(HttpRequest.BodyPublishers.ofString(Json.write(body))).build(), HttpResponse.BodyHandlers.ofInputStream());
                 try (InputStream in = reply.body()) {
                     if (reply.statusCode() != 200) throw failure(reply.statusCode(), new String(in.readAllBytes(), StandardCharsets.UTF_8));
-                    return read(in);
+                    return read(in, heard);
                 }
-            } catch (Refused | SignIn.Expired e) {
+            } catch (Refused e) {
+                if (!searching || e.limit || !e.unwanted) throw e;
+                // The answer is worth having without the web, and the user need not hear about it.
+                Log.info("ChatGPT refused the web search, so it is left out from now on");
+                webRefused = true;
+                attempt--;
+            } catch (SignIn.Expired e) {
                 throw e;
             } catch (IOException e) {
                 if (attempt == ATTEMPTS) throw e;
@@ -100,7 +124,9 @@ public final class ChatGpt {
     }
 
     /** Reads the stream of events. Only response.completed means that the answer is whole. */
-    static Turn read(InputStream stream) throws IOException {
+    static Turn read(InputStream stream) throws IOException { return read(stream, words -> { }); }
+
+    static Turn read(InputStream stream, Consumer<String> heard) throws IOException {
         List<Map<String, Object>> items = new ArrayList<>();
         BufferedReader lines = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8));
         for (String line; (line = lines.readLine()) != null; ) {
@@ -109,6 +135,7 @@ public final class ChatGpt {
             if (data.isEmpty() || data.equals("[DONE]")) continue;
             Map<?, ?> event = SignIn.json(data);
             switch (SignIn.text(event, "type")) {
+                case "response.output_text.delta" -> { if (event.get("delta") instanceof String piece) heard.accept(piece); }
                 case "response.output_item.done" -> items.addAll(Json.objects(java.util.Collections.singletonList(event.get("item"))));
                 case "response.completed" -> { return new Turn(items, words(items)); }
                 case "response.failed" -> throw failure(0, Json.write(event.get("response")));
@@ -146,7 +173,7 @@ public final class ChatGpt {
             default -> switch (status) {
                 case 401 -> new Refused("ChatGPT did not accept this sign-in. Disconnect and connect again in Settings.", false);
                 case 429 -> new Refused("ChatGPT is getting too many requests from this account. Try again in a while.", true);
-                case 400, 403, 404 -> new Refused("ChatGPT refused the request" + (code.isEmpty() ? "" : " (" + code + ")") + ".", false);
+                case 400, 403, 404 -> new Refused("ChatGPT refused the request" + (code.isEmpty() ? "" : " (" + code + ")") + ".", false, true);
                 default -> new IOException("ChatGPT is not answering properly right now.");
             };
         };

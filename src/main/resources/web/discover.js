@@ -29,7 +29,7 @@ const ICONS = {
 const IDEAS = ['Linux Mint', 'Night of the Living Dead', 'Sherlock Holmes', 'Grateful Dead', 'Blender', 'Audacity'];
 const short = new Intl.NumberFormat('en', { notation: 'compact' });
 
-export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
+export function createDiscover({ send, toast, demo, providers, drawAnswers, askBest }) {
   const box = $('discover');
   const lightbox = $('lightbox');
   let tab = 'results', found = null, timer = 0, sort = 'best', only = 'ALL', subOnly = 'ALL', category = 'all', sourceFilter = 'ALL', added = new Set();
@@ -136,14 +136,18 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
   async function draw() {
     const body = make('div', 'scroll');
     const shown = tab;
+    // The Answers tab brings the box to reply in, which stays below the answers as they scroll.
+    let foot = null;
     if (tab === 'results') drawResults(body);
-    else if (tab === 'answers') drawAnswers(body);
+    else if (tab === 'answers') foot = drawAnswers(body);
     else if (tab === 'feeds') await drawFeeds(body);
     else await drawSources(body);
     if (tab !== shown) return;     // another tab was opened while this one was loading
     const old = box.querySelector('.scroll'), scrolled = old?.scrollTop || 0;
     body.classList.toggle('answers', tab === 'answers');
-    box.replaceChildren(header(), body);
+    const held = foot?.contains(document.activeElement) ? document.activeElement : null;
+    box.replaceChildren(header(), body, ...(foot ? [foot] : []));
+    held?.focus();
     body.scrollTop = tab === 'answers' ? body.scrollHeight : scrolled;
   }
 
@@ -198,6 +202,11 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     for (const [key, [label]] of Object.entries(SORTS)) order.append(new Option(label, key, false, key === sort));
     order.addEventListener('change', () => { sort = order.value; draw(); });
     controls.append(order);
+    if (found.results.length > 1 && askBest) {
+      const best = action('Ask AI to pick the best', () => askBest(found.query), 'ghost best');
+      best.title = 'The assistant searches, reads what the best results hold, and gives you a ranked shortlist';
+      controls.append(best);
+    }
 
     const filters = make('div', 'filters', '', ...Object.entries(GROUPS).filter(([key]) => counts[key]).map(([key, label]) => {
       const pill = action(label, () => { only = key; subOnly = 'ALL'; draw(); }, 'pill' + (key === only ? ' on' : ''));
