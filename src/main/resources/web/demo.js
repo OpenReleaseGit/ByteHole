@@ -203,14 +203,22 @@ export function demoPostDetails(r) {
 
 export function demoProviders() {
   const site = (id, name, about, state, more = {}) => ({ id, name, about, on: true, own: false, login: false, state, millis: 640, found: 34, at: 0, problem: null, restUntil: 0, fields: [], ...more });
-  const field = (name, type, label, value = '') => ({ name, type, label, value, saved: !!value, options: [] });
-  return { version: 1, browserSignIn: false, limits: {},
+  const field = (name, type, label, value = '', options = []) => ({ name, type, label, value, saved: !!value, options });
+  const ago = (minutes) => Date.now() - minutes * 60000;
+  return { version: 1, accountFor: '', browserSignIn: true, limits: {},
     python: { available: true, bundled: true, version: '3.12.10' },
     plugins: [{ id: 'sample_plugin', name: 'Sample qBittorrent Plugin', url: 'https://example.org', sourceUrl: 'https://example.org/sample_plugin.py', enabled: true, hasDownload: false, categories: ['all', 'movies', 'tv', 'software'] }],
     servers: [{ name: 'Prowlarr', url: 'http://localhost:9696' }], providers: [
-    site('fosstorrents', 'FOSS Torrents', 'Linux systems and open-source apps', 'GOOD'), site('academictorrents', 'Academic Torrents', 'Datasets, courses and papers', 'GOOD', { millis: 2300, found: 120 }),
-    site('openfilms', 'Blender open films', 'Creative Commons films from Blender', 'UNTRIED', { on: false }), site('internet-archive', 'Internet Archive', 'Films, music, books and software', 'FAILING', { problem: 'it answered with error 500' }),
-    site('ubuntu', 'Ubuntu releases', "Ubuntu's own desktop and server downloads", 'GOOD', { found: 8 }),
+    site('fosstorrents', 'FOSS Torrents', 'Linux systems and open-source apps', 'GOOD', { at: ago(4) }),
+    site('academictorrents', 'Academic Torrents', 'Datasets, courses and papers', 'GOOD', { millis: 2300, found: 120, at: ago(4), fields: [
+      field('sort', 'select', 'Sort results by', 'seeders', [['seeders', 'Most seeders'], ['date', 'Newest'], ['size', 'Largest']]),
+      field('verified', 'checkbox', 'Only verified uploads', 'true'),
+      field('note', 'info', '', 'These options apply to every search on this site.')] }),
+    site('openfilms', 'Blender open films', 'Creative Commons films from Blender', 'UNTRIED', { on: false }),
+    site('internet-archive', 'Internet Archive', 'Films, music, books and software', 'FAILING', { problem: 'it answered with error 500', millis: 5200, found: 0, at: ago(4) }),
+    site('libre-library', 'Libre Library', 'Free-culture books and music', 'RESTING', { problem: 'it asked for fewer requests (error 429)', millis: 900, found: 0, at: ago(38), restUntil: Date.now() + 25 * 60000 }),
+    site('ubuntu', 'Ubuntu releases', "Ubuntu's own desktop and server downloads", 'GOOD', { found: 8, at: ago(190) }),
+    site('linuxtracker', 'Linux Tracker', 'A site you added', 'GOOD', { own: true, millis: 810, found: 57, at: ago(12) }),
     site('members', 'Members library', 'A site file you added', 'SIGN_IN', { own: true, login: true, fields: [field('username', 'text', 'User name'), field('password', 'password', 'Password')] })] };
 }
 

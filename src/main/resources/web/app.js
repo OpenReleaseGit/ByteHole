@@ -394,12 +394,7 @@ const TABS = {
     ['upLimitKb', 'Upload limit, KB/s', '0 lets ByteHole manage it.', 'number'],
     ['maxConnections', 'Connections at once', 'More peers means more sources. Weak routers may want 300 to 500.', 'number'],
   ]],
-  search: ['Search', 'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5 20 20', [
-    ['#', 'Limits for each site'],
-    ['providerSeconds', 'Give up on a site after', 'Seconds. The other sites carry on meanwhile.', 'number'],
-    ['providerCacheMinutes', 'Remember pages for', 'Minutes. Searching again within that time does not ask the site twice. 0 always asks.', 'number'],
-    ['providerGapMs', 'Pause between requests', 'Milliseconds. Some sites ask for more, and get it.', 'number'],
-  ]],
+  search: ['Search', 'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5 20 20', []],     // its list comes from providers.js
   security: ['Security', 'M12 3.5 5 6v5.5c0 4.2 2.9 7.6 7 9 4.1-1.4 7-4.8 7-9V6zM9 12l2.2 2.2L15.2 10', [
     ['#', 'ByteHole folder'],
     ['folderGuard', 'Protect the ByteHole folder', 'While ByteHole runs, its files can be copied but not deleted, renamed or moved. Remove downloads here instead.'],
@@ -427,6 +422,10 @@ const TABS = {
     ['dht', 'DHT', 'Finds peers without a tracker.'],
     ['lsd', 'Local peer discovery', 'Finds peers on your own network.'],
     ['extraTrackers', 'Add public trackers to public torrents'],
+    ['#', 'Search sites'],
+    ['providerSeconds', 'Give up on a site after', 'Seconds. The other sites carry on meanwhile.', 'number'],
+    ['providerCacheMinutes', 'Remember pages for', 'Minutes. Searching again within that time does not ask the site twice. 0 always asks.', 'number'],
+    ['providerGapMs', 'Pause between requests', 'Milliseconds. Some sites ask for more, and get it.', 'number'],
   ]],
   assistant: ['Assistant', 'M12 4l1.7 4.8 4.8 1.7-4.8 1.7L12 17l-1.7-4.8-4.8-1.7 4.8-1.7zM18.5 16v4M16.5 18h4', []],     // its rows come from assistant.js
   app: ['App', 'M4 5h16v11H4zM9 20h6M12 16v4', [
