@@ -182,7 +182,8 @@ final class Toolbox {
             tested.put(kind, System.currentTimeMillis());
         }
         return switch (kind) {
-            case LINE -> Map.of("measured_internet_mbps", app.checks.line.mbps(), "state", app.checks.line.state().name().toLowerCase());
+            case LINE -> Map.of("measured_internet_mbps", app.checks.line.mbps(), "measured_upload_mbps", app.checks.line.upMbps(),
+                    "state", app.checks.line.state().name().toLowerCase(), "problem", app.checks.line.problem());
             case WIFI -> Map.of("result", app.checks.wifi.result().text(), "state", app.checks.wifi.result().state().name().toLowerCase());
             case PORT -> Map.of("port", app.checks.port.state().name().toLowerCase());
         };

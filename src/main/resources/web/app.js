@@ -143,8 +143,9 @@ function render() {
 /** The three connection tests: what each one looks at, its last result as [level, words], and how to run it. */
 const CHECKS = [
   { kind: 'line', op: 'linetest', name: 'Internet speed', about: 'How fast your plan delivers', busy: 'Measuring your internet speed…',
-    result: ({ line }) => line.mbps > 0 ? ['good', `${Math.round(line.mbps)} Mbps, up to ${(line.mbps / 8).toFixed(line.mbps < 80 ? 1 : 0)} MB/s`]
-      : line.state === 'failed' ? ['bad', 'No answer. Try again in a minute.'] : null },
+    result: ({ line }) => line.state === 'failed' ? ['bad', line.problem || 'The speed test servers did not answer. Try again in a minute.']
+      : line.mbps > 0 ? ['good', `${Math.round(line.mbps)} Mbps down${line.upMbps > 0 ? `, ${Math.round(line.upMbps)} Mbps up` : ''}. Downloads can reach ${(line.mbps / 8).toFixed(line.mbps < 80 ? 1 : 0)} MB/s`]
+      : null },
   { kind: 'wifi', op: 'wifitest', name: 'Wi-Fi', about: 'How steady it is between this PC and your router', busy: 'Checking the link to your router…',
     result: ({ wifi }) => wifi.text ? [{ good: 'good', fair: 'warn', poor: 'bad' }[wifi.state] || '', wifi.text] : null },
   { kind: 'port', op: 'portcheck', name: 'Incoming peers', about: 'Whether other people can connect to you', busy: 'Asking a server to knock on your door…',

@@ -35,7 +35,7 @@ public final class Checks {
         this.config = config;
         this.link = link;
         this.say = say;
-        line.restore(config.number("lineMbps", 0));
+        line.restore(config.number("lineMbps", 0), config.number("lineUpMbps", 0));
     }
 
     /** The test that is running now, or null. */
@@ -82,7 +82,11 @@ public final class Checks {
 
     private void measureLine() throws InterruptedException {
         double mbps = line.run();
-        if (mbps > 0) config.set("lineMbps", Long.toString(Math.round(mbps)));
-        else say.accept("The speed test server did not answer. Try again in a minute.");
+        if (mbps > 0) {
+            config.set("lineMbps", Long.toString(Math.round(mbps)));
+            config.set("lineUpMbps", Long.toString(Math.round(line.upMbps())));
+        } else {
+            say.accept(line.problem());
+        }
     }
 }

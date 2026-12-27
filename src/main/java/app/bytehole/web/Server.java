@@ -552,7 +552,8 @@ public final class Server implements AutoCloseable {
         j.endArray().endObject();
         Checks.Kind running = checks.running();
         j.put("testing", running == null ? "" : running.name().toLowerCase());
-        j.key("line").object().put("state", checks.line.state().name().toLowerCase()).put("mbps", checks.line.mbps()).endObject();
+        j.key("line").object().put("state", checks.line.state().name().toLowerCase()).put("mbps", checks.line.mbps()).put("upMbps", checks.line.upMbps())
+                .put("problem", checks.line.problem()).endObject();
         j.key("wifi").object().put("state", checks.wifi.result().state().name().toLowerCase()).put("text", checks.wifi.result().text()).endObject();
         j.key("overdrive").object().put("on", overdrive.isApplied()).put("busy", overdrive.isBusy()).endObject();
         j.key("rules").object();

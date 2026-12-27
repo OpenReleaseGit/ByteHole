@@ -48,6 +48,7 @@ final class Situation {
         net.put("pc_has_cable_port", link.hasEthernetPort());
         net.put("vpn_active", link.vpn());
         net.put("measured_internet_mbps", checks.line.mbps() > 0 ? checks.line.mbps() : null);
+        net.put("measured_upload_mbps", checks.line.upMbps() > 0 ? checks.line.upMbps() : null);
         net.put("port_test", checks.port.state().name().toLowerCase());
         if (!checks.wifi.result().text().isEmpty()) net.put("wifi_test", checks.wifi.result().text());
         out.put("network", net);
