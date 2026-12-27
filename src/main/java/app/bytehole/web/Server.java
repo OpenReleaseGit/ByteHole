@@ -11,6 +11,7 @@ import app.bytehole.core.Json;
 import app.bytehole.core.Log;
 import app.bytehole.core.Settings;
 import app.bytehole.core.Updater;
+import app.bytehole.dht.Indexer;
 import app.bytehole.engine.Downloads;
 import app.bytehole.engine.SessionView;
 import app.bytehole.engine.TorrentView;
@@ -76,15 +77,20 @@ public final class Server implements AutoCloseable {
     private final Assistant assistant;
     private final Scout scout;
     private final Updater updater;
+    /** The search index built from the DHT, or null when this copy runs without one. */
+    private final Indexer dht;
     /** The address of the last site that could not be added for want of an account. */
     private volatile String accountFor = "";
     private final AtomicInteger arrivals = new AtomicInteger();
 
-    public Server(Downloads downloads, Config config, Home home, Autopilot autopilot) throws IOException {
+    public Server(Downloads downloads, Config config, Home home, Autopilot autopilot) throws IOException { this(downloads, config, home, autopilot, null); }
+
+    public Server(Downloads downloads, Config config, Home home, Autopilot autopilot, Indexer dht) throws IOException {
         this.downloads = downloads;
         this.config = config;
         this.autopilot = autopilot;
-        this.search = new Search(config);
+        this.dht = dht;
+        this.search = new Search(config, dht == null ? null : dht.provider());
         if (downloads != null) search.peek(downloads::peek);
         this.updater = new Updater(home.data(), this::activeDownloadCount);
         this.phone = new PhoneDoor(config, this::handlePhone);
@@ -399,6 +405,7 @@ public final class Server implements AutoCloseable {
                 downloads.settingsChanged();
                 if (q.get("key").equals("phoneRemote")) openPhone();
                 if (q.get("key").equals("voice")) assistant.voice().settingChanged();
+                if (dht != null && q.get("key").startsWith("dht")) dht.settingsChanged();
             }
             case "folder" -> {
                 if ("watch".equals(q.get("for"))) watchFolder(q.getOrDefault("path", ""));
@@ -416,6 +423,16 @@ public final class Server implements AutoCloseable {
             case "alert-dismiss" -> autopilot.security().dismiss(id);
             case "defender" -> open("windowsdefender://history");
             case "linetest" -> checks.start(Checks.Kind.LINE);
+            case "dht-choose" -> {
+                Settings.set(config, "dhtIndex", Boolean.toString("1".equals(q.get("on"))));
+                Settings.set(config, "dhtAsked", "true");
+                if (dht != null) dht.settingsChanged();
+            }
+            case "dht-clear" -> {
+                if (dht == null) return false;
+                dht.clear();
+                autopilot.say("The DHT index is empty. It fills up again while ByteHole runs.");
+            }
             default -> { return false; }
         }
         return true;
@@ -658,6 +675,7 @@ public final class Server implements AutoCloseable {
         j.endArray();
 
         assistant.summary(j);
+        (dht == null ? Indexer.State.none(config) : dht.state()).write(j);
         j.key("settings").object().put("downloadDir", config.downloadDir().toString()).put("chosenDir", config.chosenDir().toString());
         for (String name : Settings.ALL.keySet()) {
             j.put(name, name.equals("listenPort") ? Integer.toString(config.listenPort()) : Settings.get(config, name));
