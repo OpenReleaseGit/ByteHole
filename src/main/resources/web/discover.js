@@ -1,6 +1,7 @@
 // What opens under the bar at the top: search results, answers, feeds, and the places that are searched.
 import { $, action, make, size } from './util.js';
-import { demoSearch, demoFeeds, demoPostDetails } from './demo.js';
+import { demoSearch, demoFeeds, demoPostDetails, demoResultFiles } from './demo.js';
+import { addToken, chipLabel, copiesOf, dropRaw, dropToken, filterPanel, hasToken, matches, mergeSame, parseQuery, sourcesOf, splitSearch, subsOf, tagsOf } from './filters.js';
 
 const GROUPS = { ALL: 'All', VIDEO: 'Video', AUDIO: 'Audio', GAME: 'Games', SOFTWARE: 'Software', SYSTEM: 'OS', BOOK: 'Books', DATA: 'Data', OTHER: 'Other' };
 const CATEGORIES = [
@@ -41,6 +42,7 @@ const UI_SVG = {
   external: '<path d="M14 4h6v6M10 14 20 4M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5"/>',
   check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
   chevron: '<path d="m6 9 6 6 6-6"/>',
+  sliders: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
 };
 const IDEAS = ['Linux Mint', 'Night of the Living Dead', 'Sherlock Holmes', 'Grateful Dead', 'Blender', 'Audacity'];
 const PAGE_SIZE = 60;
@@ -64,6 +66,7 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
   let tab = 'results', found = null, timer = 0, sort = 'best', only = 'ALL', subOnly = 'ALL', category = 'all', sourceFilter = 'ALL', filterText = '', added = new Set();
   let visibleLimit = PAGE_SIZE, currentItems = [], currentTerms = [], moreObserver = null;
   let expanded = new Set(), detailsCache = new Map();
+  let panelOpen = false, merge = true, fileLists = new Map(), fileNames = new Map();
   let lbTrigger = null, lbResult = null, lbRowGet = null;
   let resultsRefs = null; // pinned toolbar & list references to avoid dropping filter focus
 
@@ -135,13 +138,17 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     });
   }
 
-  async function search(query, cat = category) {
+  /** Filters typed with the search ("blender os:linux size:<1gb") stay here; the sites are asked for the words alone. */
+  async function search(text, cat = category) {
+    const { words: query, filters } = splitSearch(text);
     category = cat || 'all';
     found = { query, category, running: true, results: [], problems: [], waiting: [] };
     only = 'ALL';
     subOnly = 'ALL';
     sourceFilter = 'ALL';
-    filterText = '';
+    filterText = filters;
+    fileLists = new Map();
+    fileNames = new Map();
     visibleLimit = PAGE_SIZE;
     added = new Set();
     expanded = new Set();
@@ -233,6 +240,7 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
 
     const statusWrap = make('div', 'toolbar-status');
     const countEl = make('span', 'results-count');
+    countEl.setAttribute('role', 'status');
     const liveEl = make('span', 'stream-pill');
     liveEl.hidden = true;
     statusWrap.append(countEl, liveEl);
@@ -240,7 +248,7 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     const utilityWrap = make('div', 'toolbar-controls');
     const scopeSelect = buildScopeSelect();
 
-    // Instant in-results filter input (kept mounted so focus never drops while typing or polling)
+    // Kept mounted, so typing in it is never interrupted by results arriving.
     const filterBox = make('div', 'filter-box');
     const filterIcon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     filterIcon.setAttribute('viewBox', '0 0 24 24');
@@ -248,36 +256,35 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     filterIcon.innerHTML = UI_SVG.search;
     const filterInput = make('input', 'filter-input');
     filterInput.type = 'search';
-    filterInput.placeholder = 'Filter results…';
-    filterInput.setAttribute('aria-label', 'Filter current results');
+    filterInput.placeholder = 'Filter: words, -not, size:>1gb';
+    filterInput.setAttribute('aria-label', 'Filter these results. Words, -word, size:>1gb, seeds:>10, os:windows and more.');
+    filterInput.spellcheck = false;
     filterInput.value = filterText;
-    const filterClear = action('×', () => {
-      filterText = '';
+    const setText = (value, focus) => {
+      filterText = value;
       visibleLimit = PAGE_SIZE;
-      filterInput.value = '';
-      filterClear.hidden = true;
+      if (filterInput.value !== value) filterInput.value = value;
+      filterClear.hidden = !value;
       updateResultsView();
-      filterInput.focus();
-    }, 'filter-clear');
+      if (focus) filterInput.focus();
+    };
+    const filterClear = action('×', () => setText('', true), 'filter-clear');
     filterClear.setAttribute('aria-label', 'Clear result filter');
     filterClear.hidden = !filterText;
-    filterInput.addEventListener('input', () => {
-      filterText = filterInput.value;
-      visibleLimit = PAGE_SIZE;
-      filterClear.hidden = !filterText;
-      updateResultsView();
-    });
+    filterInput.addEventListener('input', () => setText(filterInput.value));
     filterInput.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && filterText) {
         e.stopPropagation();
-        filterText = '';
-        visibleLimit = PAGE_SIZE;
-        filterInput.value = '';
-        filterClear.hidden = true;
-        updateResultsView();
+        setText('');
       }
     });
     filterBox.append(filterIcon, filterInput, filterClear);
+
+    const filterBtn = make('button', 'tool-btn');
+    filterBtn.type = 'button';
+    filterBtn.setAttribute('aria-controls', 'filter-panel');
+    filterBtn.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${UI_SVG.sliders}</svg><span>Filters</span><b hidden></b>`;
+    filterBtn.addEventListener('click', () => { panelOpen = !panelOpen; updateResultsView(); });
 
     const order = make('select', 'tool-select sort-select');
     order.setAttribute('aria-label', 'Sort results');
@@ -288,19 +295,24 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
       updateResultsView();
     });
 
-    utilityWrap.append(filterBox, scopeSelect, order);
+    utilityWrap.append(filterBox, filterBtn, scopeSelect, order);
     topBar.append(statusWrap, utilityWrap);
 
     const filterRow = make('div', 'toolbar-filters');
     const subRow = make('div', 'filters sub');
     subRow.hidden = true;
+    const panel = make('div', 'filter-panel');
+    panel.id = 'filter-panel';
+    panel.hidden = true;
+    const chips = make('div', 'filter-chips');
+    chips.hidden = true;
 
-    toolbar.append(topBar, filterRow, subRow);
+    toolbar.append(topBar, filterRow, subRow, panel, chips);
 
     const scroll = make('div', 'scroll results-scroll');
     const alerts = make('div', 'results-alerts');
     const colHead = make('div', 'results-head', '',
-      make('span', '', 'Result — click any row for post details'),
+      make('span', '', 'Result — click any row for details and files'),
       make('span', 'col-size', 'Size'),
       make('span', 'col-swarm', 'Swarm'),
       make('span', 'col-act', 'Actions'));
@@ -320,7 +332,7 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
       moreObserver.observe(moreWrap);
     }
 
-    resultsRefs = { countEl, liveEl, filterRow, subRow, alerts, colHead, list, moreWrap, empty, filterInput, filterClear, scroll };
+    resultsRefs = { countEl, liveEl, filterRow, subRow, alerts, colHead, list, moreWrap, empty, panel, chips, filterBtn, setText, scroll };
     updateResultsView();
     return [toolbar, scroll];
   }
@@ -349,52 +361,54 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     moreWrap.replaceChildren(btn);
   }
 
-  function filterTerms() {
-    return filterText.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  }
-
-  function matchesFilter(r, terms) {
-    if (!terms.length) return true;
-    const hay = `${r.title} ${r.label || ''} ${r.sub || ''} ${r.source || ''} ${r.year || ''}`.toLowerCase();
-    return terms.every((t) => hay.includes(t));
+  function resetFilters() {
+    only = 'ALL';
+    subOnly = 'ALL';
+    sourceFilter = 'ALL';
+    resultsRefs.setText('');
   }
 
   function updateResultsView() {
     if (!resultsRefs || !found?.query) return;
-    const { countEl, liveEl, filterRow, subRow, alerts, colHead, list, moreWrap, empty, filterInput, filterClear } = resultsRefs;
+    const { countEl, liveEl, filterRow, subRow, alerts, colHead, list, moreWrap, empty, panel, chips, filterBtn, setText } = resultsRefs;
 
-    const all = found.results || [];
-    const terms = filterTerms();
+    const raw = found.results || [];
+    const all = merge ? mergeSame(raw) : raw;
+    const merged = raw.length - all.length;
+    const tokens = parseQuery(filterText);
+    const ctx = { files: fileNames };
+    const terms = tokens.filter((t) => !t.key && !t.not).flatMap((t) => t.value.split(/\s+/));
 
-    const byText = terms.length ? all.filter((r) => matchesFilter(r, terms)) : all;
+    const byText = tokens.length ? all.filter((r) => matches(r, tokens, ctx)) : all;
     const sourceCounts = {};
-    for (const r of byText) if (r.source) sourceCounts[r.source] = (sourceCounts[r.source] || 0) + 1;
-    const allSources = [...new Set(all.map((r) => r.source).filter(Boolean))].sort();
+    for (const r of byText) for (const s of sourcesOf(r)) sourceCounts[s] = (sourceCounts[s] || 0) + 1;
+    const allSources = [...new Set(raw.map((r) => r.source).filter(Boolean))].sort();
     if (sourceFilter !== 'ALL' && !allSources.includes(sourceFilter)) sourceFilter = 'ALL';
 
-    const bySource = sourceFilter === 'ALL' ? byText : byText.filter((r) => r.source === sourceFilter);
+    const bySource = sourceFilter === 'ALL' ? byText : byText.filter((r) => sourcesOf(r).includes(sourceFilter));
     const counts = { ALL: bySource.length };
     for (const r of bySource) counts[group(r)] = (counts[group(r)] || 0) + 1;
     if (only !== 'ALL' && !counts[only]) { only = 'ALL'; subOnly = 'ALL'; }
 
     const primary = only === 'ALL' ? bySource : bySource.filter((r) => group(r) === only);
+    // A result that runs on several systems is counted under each of them.
     const subCounts = {};
     if (only !== 'ALL') {
-      for (const r of primary) if (r.sub) subCounts[r.sub] = (subCounts[r.sub] || 0) + 1;
+      for (const r of primary) for (const sub of subsOf(r)) subCounts[sub] = (subCounts[sub] || 0) + 1;
     }
     const subKeys = Object.keys(subCounts).sort((a, b) => subCounts[b] - subCounts[a] || a.localeCompare(b));
     if (subKeys.length < 2 || !subCounts[subOnly]) subOnly = 'ALL';
 
-    const results = subOnly === 'ALL' ? primary.slice() : primary.filter((r) => r.sub === subOnly);
+    const results = subOnly === 'ALL' ? primary.slice() : primary.filter((r) => subsOf(r).includes(subOnly));
     if (SORTS[sort]?.[1]) results.sort(SORTS[sort][1]);
 
-    // Live count & streaming provider status
     const filtered = results.length !== all.length;
-    countEl.textContent = !all.length && found.running
+    countEl.textContent = (!all.length && found.running
       ? `Searching “${found.query}”`
       : filtered
         ? `${results.length.toLocaleString()} of ${all.length.toLocaleString()} results`
-        : `${all.length.toLocaleString()} ${all.length === 1 ? 'result' : 'results'}`;
+        : `${all.length.toLocaleString()} ${all.length === 1 ? 'result' : 'results'}`)
+      + (merged ? `  ·  ${merged} on more than one site` : '');
 
     if (found.running) {
       liveEl.hidden = false;
@@ -404,7 +418,6 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
       liveEl.hidden = true;
     }
 
-    // Category pills + Source/Provider filter bar (calm monochrome styling for visual hierarchy)
     filterRow.replaceChildren();
     if (all.length > 0) {
       const catPills = make('div', 'filters');
@@ -446,7 +459,6 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
       filterRow.hidden = true;
     }
 
-    // Progressive subtype pills
     subRow.replaceChildren();
     if (only !== 'ALL' && subKeys.length >= 2) {
       subRow.hidden = false;
@@ -462,11 +474,41 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
       subRow.hidden = true;
     }
 
-    // Warnings / provider problems
+    // The Filters button, its panel and the chips that say what is narrowing the list.
+    const active = tokens.length + (only !== 'ALL') + (subOnly !== 'ALL') + (sourceFilter !== 'ALL');
+    const badge = filterBtn.querySelector('b');
+    badge.hidden = !active;
+    badge.textContent = String(active);
+    filterBtn.classList.toggle('on', panelOpen);
+    filterBtn.setAttribute('aria-expanded', String(panelOpen));
+    filterBtn.setAttribute('aria-label', active ? `Filters, ${active} in use` : 'Filters');
+    panel.hidden = !panelOpen || !all.length;
+    const focused = panel.contains(document.activeElement) ? document.activeElement : null;
+    if (!panel.hidden && focused?.tagName !== 'INPUT') {
+      const scoped = all.filter((r) => (sourceFilter === 'ALL' || sourcesOf(r).includes(sourceFilter)) && (only === 'ALL' || group(r) === only) && (subOnly === 'ALL' || subsOf(r).includes(subOnly)));
+      panel.replaceChildren(...filterPanel({ results: scoped, tokens, ctx, text: filterText, setText, merge, merged,
+        setMerge: (on) => { merge = on; visibleLimit = PAGE_SIZE; updateResultsView(); } }));
+      if (focused?.dataset.focus) [...panel.querySelectorAll('[data-focus]')].find((el) => el.dataset.focus === focused.dataset.focus)?.focus();
+    }
+
+    const chosen = [];
+    if (only !== 'ALL') chosen.push([GROUPS[only], () => { only = 'ALL'; subOnly = 'ALL'; updateResultsView(); }]);
+    if (subOnly !== 'ALL') chosen.push([subOnly, () => { subOnly = 'ALL'; updateResultsView(); }]);
+    if (sourceFilter !== 'ALL') chosen.push([sourceFilter, () => { sourceFilter = 'ALL'; updateResultsView(); }]);
+    for (const t of tokens) if (t.key || t.not || t.phrase) chosen.push([chipLabel(t), () => setText(dropRaw(filterText, t.raw)), t.bad]);
+    chips.hidden = !chosen.length;
+    chips.replaceChildren(...chosen.map(([label, drop, bad]) => {
+      const chip = make('button', 'fchip' + (bad ? ' bad' : ''), '', make('span', '', label), make('i', '', '×'));
+      chip.type = 'button';
+      chip.setAttribute('aria-label', 'Remove filter: ' + label);
+      chip.addEventListener('click', () => { visibleLimit = PAGE_SIZE; drop(); });
+      return chip;
+    }), ...(chosen.length > 1 ? [action('Clear all', resetFilters, 'plain fchip-clear')] : []));
+
     alerts.replaceChildren(...(found.problems || []).map((problem) => make('p', 'warning', problem)));
     alerts.hidden = !alerts.childElementCount;
 
-    // Incremental batch rendering for 500+ results without DOM jank
+    // Drawn in batches, so that hundreds of results do not stall the page.
     currentItems = results;
     currentTerms = terms;
     colHead.hidden = !results.length;
@@ -476,7 +518,6 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     list.replaceChildren(frag);
     renderMoreFooter(moreWrap);
 
-    // Loading / Empty states
     empty.replaceChildren();
     if (!results.length && found.running) {
       empty.hidden = false;
@@ -485,15 +526,11 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
       empty.append(skel);
     } else if (!results.length) {
       empty.hidden = false;
-      if (all.length > 0 && (only !== 'ALL' || subOnly !== 'ALL' || sourceFilter !== 'ALL' || terms.length)) {
+      if (all.length > 0 && active) {
         empty.append(
-          make('p', 'empty-title', 'No results match your active filters'),
-          make('p', 'faint', `There ${all.length === 1 ? 'is' : 'are'} ${all.length.toLocaleString()} total ${all.length === 1 ? 'result' : 'results'} for “${found.query}”.`),
-          action('Reset filters', () => {
-            only = 'ALL'; subOnly = 'ALL'; sourceFilter = 'ALL'; filterText = ''; visibleLimit = PAGE_SIZE;
-            filterInput.value = ''; filterClear.hidden = true;
-            updateResultsView();
-          }, 'ghost')
+          make('p', 'empty-title', 'No results match your filters'),
+          make('p', 'faint', `There ${all.length === 1 ? 'is' : 'are'} ${all.length.toLocaleString()} ${all.length === 1 ? 'result' : 'results'} for “${found.query}”. Remove a filter above, or all of them.`),
+          action('Clear all filters', resetFilters, 'ghost')
         );
       } else {
         empty.append(
@@ -591,6 +628,21 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     head.append(bylineWrap, headLinks);
     panel.append(head);
 
+    const others = copiesOf(r).filter((c) => c.n !== r.n);
+    if (others.length) {
+      const row = make('div', 'post-also', '', make('span', 'faint', 'Also on'));
+      for (const c of others) {
+        const get = action(`${c.source}${c.seeds >= 0 ? '  ·  ' + c.seeds.toLocaleString() + (c.seeds === 1 ? ' seed' : ' seeds') : ''}`, async (e) => {
+          e.stopPropagation();
+          get.disabled = true;
+          if (!await send('grab', { search: found.id, n: c.n })) { get.disabled = false; toast('That result is gone. Search again.'); }
+        }, 'ghost');
+        get.title = 'Get it from ' + c.source;
+        row.append(get);
+      }
+      panel.append(row);
+    }
+
     // Structured forum specs grid (Version, Developer, Format, System Requirements, etc.)
     const fields = Array.isArray(d.fields) ? d.fields : [];
     if (fields.length) {
@@ -631,27 +683,84 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
       if (wrap.childElementCount) panel.append(wrap);
     }
 
-    // File list (when available, e.g. Internet Archive items)
-    const files = Array.isArray(d.files) ? d.files : [];
-    if (files.length) {
-      const det = document.createElement('details');
-      det.className = 'post-spoiler';
-      const sum = document.createElement('summary');
-      sum.textContent = `Files (${files.length})`;
-      const ul = make('ul', 'post-files');
-      for (const f of files) {
-        ul.append(make('li', '', '',
-          make('span', 'post-file-name', f.name),
-          make('span', 'post-file-size', f.size > 0 ? size(f.size) : '')));
-      }
-      det.append(sum, ul);
-      panel.append(det);
+    if (!d.summary && !fields.length && !spoilers.length) {
+      panel.append(make('p', 'post-note', d.note || 'The site says nothing more about this result.'));
     }
 
-    // Fallback note when remote post had no inline body
-    if (!d.summary && !fields.length && !spoilers.length && !files.length) {
-      panel.append(make('p', 'post-note', d.note || 'No additional forum post details were found for this result.'));
+    panel.append(filesBlock(r, Array.isArray(d.files) ? d.files : []));
+  }
+
+  async function readFiles(r) {
+    try {
+      if (demo) return demoResultFiles(r);
+      return await (await fetch(`/api/result-files?search=${encodeURIComponent(found.id)}&n=${encodeURIComponent(r.n)}`)).json();
+    } catch {
+      return { files: [], more: 0, total: 0, note: 'The file list could not be read right now.' };
     }
+  }
+
+  /** What is inside a result. Sites with an account count every fetch, so there the list is read only when asked for. */
+  function filesBlock(r, given) {
+    const key = `${found.id}:${r.n}`;
+    const det = document.createElement('details');
+    det.className = 'post-spoiler files-block';
+    det.open = true;
+    const sum = document.createElement('summary');
+    sum.textContent = 'Files';
+    const body = make('div', 'files-body');
+    det.append(sum, body);
+
+    const show = (listing) => {
+      const files = listing.files || [];
+      if (!files.length) {
+        body.replaceChildren(make('p', 'post-note', listing.note || 'This result does not say what is inside.'), action('Try again', load, 'ghost'));
+        return;
+      }
+      fileNames.set(r.n, files.map((f) => f.name.toLowerCase()).join('\n'));
+      const total = listing.total > 0 ? listing.total : files.reduce((sum, f) => sum + Math.max(0, f.size), 0);
+      const count = files.length + (listing.more || 0);
+      sum.textContent = `Files (${count.toLocaleString()}${total > 0 ? '  ·  ' + size(total) : ''})`;
+      const ul = make('ul', 'post-files');
+      const fill = (word) => {
+        const rows = word ? files.filter((f) => f.name.toLowerCase().includes(word)) : files;
+        ul.replaceChildren(...rows.slice(0, 400).map((f) => {
+          const cut = f.name.lastIndexOf('/') + 1;
+          return make('li', '', '', make('span', 'post-file-name', '', make('i', '', f.name.slice(0, cut)), f.name.slice(cut)),
+            make('span', 'post-file-size', f.size > 0 ? size(f.size) : ''));
+        }));
+        if (!rows.length) ul.append(make('li', 'faint', 'No file has that in its name.'));
+        if (rows.length > 400) ul.append(make('li', 'faint', `${(rows.length - 400).toLocaleString()} more. Type part of a name to narrow the list.`));
+      };
+      fill('');
+      const parts = [ul];
+      if (files.length > 12) {
+        const find = make('input', 'files-find');
+        find.type = 'search';
+        find.placeholder = 'Find a file';
+        find.setAttribute('aria-label', 'Find a file in ' + r.title);
+        find.addEventListener('input', () => fill(find.value.trim().toLowerCase()));
+        find.addEventListener('click', (e) => e.stopPropagation());
+        parts.unshift(find);
+      }
+      if (listing.more) parts.push(make('p', 'faint', `${listing.more.toLocaleString()} more files are not listed.`));
+      body.replaceChildren(...parts);
+    };
+
+    async function load() {
+      body.replaceChildren(make('div', 'post-loading', '', make('div', 'skel-line wide'), make('div', 'skel-line'), make('div', 'skel-line short')));
+      if (!fileLists.has(key)) fileLists.set(key, readFiles(r));
+      const listing = await fileLists.get(key);
+      if (!listing.files?.length) fileLists.delete(key);
+      if (body.isConnected) show(listing);
+    }
+
+    if (given.length) show({ files: given, more: 0, total: 0, note: '' });
+    else if (fileLists.has(key) || !r.account) load();
+    else {
+      body.append(make('p', 'post-note', `${r.source} counts what is fetched with your account, so the list is read when you ask for it.`),
+        action('Show files', load, 'ghost'));
+    }
+    return det;
   }
 
   function resultCard(r, filterWords) {
@@ -670,9 +779,10 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
 
     // Calm, unformatted plain-text metadata facts for clean visual hierarchy
     const typeText = r.label || (typeKey !== 'OTHER' ? GROUPS[typeKey] : 'Other');
+    const from = sourcesOf(r);
     const plainFacts = [
       typeText,
-      r.source,
+      from.length > 2 ? `${from[0]} and ${from.length - 1} more sites` : from.join(' and '),
       r.year > 0 && String(r.year),
       r.popularity > 0 && short.format(r.popularity) + ' downloads',
       r.license,
@@ -734,7 +844,22 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     titleBtn.setAttribute('aria-expanded', String(isOpen));
 
     const meta = make('div', 'found-meta-plain', plainFacts.join('  ·  '));
+    if (from.length > 1) meta.title = 'Found on ' + from.join(', ');
     const main = make('div', 'found-main', '', titleBtn, meta);
+    const tags = tagsOf(r).slice(0, 4);
+    if (tags.length) {
+      const now = parseQuery(filterText);
+      main.append(make('div', 'found-tags', '', ...tags.map((tag) => {
+        const value = tag.toLowerCase(), on = hasToken(now, 'tag', value);
+        const chip = action(tag, (e) => {
+          e.stopPropagation();
+          resultsRefs?.setText(on ? dropToken(filterText, 'tag', value) : addToken(filterText, 'tag', value));
+        }, 'tagchip' + (on ? ' on' : ''));
+        chip.setAttribute('aria-pressed', String(on));
+        chip.title = on ? 'Stop filtering by ' + tag : 'Show only ' + tag;
+        return chip;
+      })));
+    }
 
     // Calm plain tabular size cell
     const sizeCell = make('div', 'found-size', r.size > 0 ? size(r.size) : '—');
@@ -851,5 +976,11 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     await providers.draw(wrap);
   }
 
-  return { search, open, close, closeLightbox, toggle: (which) => (box.hidden || tab !== which ? open(which) : close()), isOpen: (which) => !box.hidden && tab === which, redraw: (which) => { if (!box.hidden && tab === which) draw(); }, hasResults: () => !!found?.query };
+  function openFilters() {
+    panelOpen = true;
+    open('results');
+    resultsRefs?.filterBtn.focus();
+  }
+
+  return { search, open, close, closeLightbox, openFilters, toggle: (which) => (box.hidden || tab !== which ? open(which) : close()), isOpen: (which) => !box.hidden && tab === which, redraw: (which) => { if (!box.hidden && tab === which) draw(); }, hasResults: () => !!found?.query };
 }

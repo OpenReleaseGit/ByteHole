@@ -661,15 +661,53 @@ function addMagnets(textValue) {
 // One bar for everything. It guesses whether the words are a search or a question, says so on its button, and lists the other choice below.
 let omniChoice = 'search', omniPicked = false;
 const OMNI = {
-  search: { button: 'Search', label: (words) => `Search for \u201c${words}\u201d`, icon: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>', run: (words) => discover.search(words) },
+  search: { button: 'Search', label: (words) => `Search for \u201c${words}\u201d`, icon: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>', run: (words) => { remember(words); discover.search(words); } },
   ask: { button: 'Ask', label: (words) => `Ask \u201c${words}\u201d`, icon: '<path d="M12 4l1.7 4.8 4.8 1.7-4.8 1.7L12 17l-1.7-4.8-4.8-1.7 4.8-1.7z"/><path d="M18.5 16v4M16.5 18h4"/>',
     run: (words) => { if (assistant.isConnected()) $('omni-input').value = ''; assistant.ask(words); } },
 };
+// The last searches, newest first, offered again while the bar is empty.
+const RECENT = 'bytehole.recent';
+let recentAt = -1;
+function recent() {
+  try {
+    const kept = JSON.parse(localStorage.getItem(RECENT));
+    return Array.isArray(kept) ? kept : demo ? ['nexus vst3 os:windows', 'linux mint size:<4gb', 'blender 4.2'] : [];
+  } catch {
+    return [];
+  }
+}
+function keepRecent(list) {
+  try { localStorage.setItem(RECENT, JSON.stringify(list.slice(0, 8))); } catch { /* Private windows keep nothing. */ }
+}
+function remember(words) {
+  keepRecent([words, ...recent().filter((w) => w.toLowerCase() !== words.toLowerCase())]);
+}
+function drawRecent(picks) {
+  const list = recent();
+  picks.hidden = !list.length || document.activeElement !== $('omni-input');
+  if (picks.hidden) return;
+  recentAt = Math.min(recentAt, list.length - 1);
+  picks.replaceChildren(make('small', 'faint omni-head', 'Recent searches'), ...list.map((words, i) => {
+    const row = make('button', i === recentAt ? 'on' : '');
+    row.type = 'button';
+    row.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4.5l3 1.5"/></svg>';
+    const drop = make('i', 'omni-drop', '\u00d7');
+    drop.title = 'Forget this search';
+    drop.addEventListener('click', (e) => { e.stopPropagation(); keepRecent(recent().filter((w) => w !== words)); drawRecent(picks); });
+    row.append(make('span', '', words), drop);
+    row.addEventListener('mousedown', (e) => e.preventDefault());
+    row.addEventListener('click', () => { $('omni-input').value = words; omniChoice = 'search'; omniPicked = true; runOmni(); });
+    return row;
+  }));
+}
 function drawOmni() {
   const words = $('omni-input').value.trim(), picks = $('omni-picks'), magnet = /^magnet:/i.test(words);
   if (!omniPicked) omniChoice = isQuestion(words) || discover.isOpen('answers') && assistant.isConnected() ? 'ask' : 'search';
   text($('omni-go'), magnet ? 'Add' : OMNI[omniChoice].button);
-  picks.hidden = !words || magnet;
+  $('omni-clear').hidden = !$('omni-input').value;
+  if (!words) return drawRecent(picks);
+  recentAt = -1;
+  picks.hidden = magnet;
   if (picks.hidden) return;
   picks.replaceChildren(...[omniChoice, omniChoice === 'ask' ? 'search' : 'ask'].map((key, i) => {
     const row = make('button', i ? '' : 'on');
@@ -682,7 +720,12 @@ function drawOmni() {
   }));
 }
 function runOmni() {
-  const words = $('omni-input').value.trim();
+  let words = $('omni-input').value.trim();
+  if (!words && recentAt >= 0 && recent()[recentAt]) {
+    words = $('omni-input').value = recent()[recentAt];
+    omniChoice = 'search';
+  }
+  recentAt = -1;
   if (!words) return discover.open(discover.isOpen('answers') ? 'answers' : 'results');
   if (addMagnets(words)) { $('omni-input').value = ''; $('omni-input').blur(); }
   else OMNI[omniChoice].run(words);
@@ -692,15 +735,22 @@ function runOmni() {
 }
 $('omni').addEventListener('submit', (e) => { e.preventDefault(); runOmni(); });
 $('omni-input').addEventListener('input', () => { omniPicked = false; drawOmni(); });
+$('omni-clear').addEventListener('click', () => { $('omni-input').value = ''; omniPicked = false; $('omni-input').focus(); drawOmni(); });
+$('omni-filter').addEventListener('click', () => discover.openFilters());
 $('omni-input').addEventListener('keydown', (e) => {
   if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' || $('omni-picks').hidden) return;
   e.preventDefault();
+  if (!$('omni-input').value.trim()) {
+    const count = recent().length;
+    recentAt = e.key === 'ArrowDown' ? (recentAt + 1) % count : (recentAt <= 0 ? count : recentAt) - 1;
+    return drawRecent($('omni-picks'));
+  }
   omniChoice = omniChoice === 'ask' ? 'search' : 'ask';
   omniPicked = true;
   drawOmni();
 });
 $('omni-input').addEventListener('blur', () => { $('omni-picks').hidden = true; });
-$('omni-input').addEventListener('focus', () => { if (discover.hasResults() && !discover.isOpen('answers')) discover.open('results'); });
+$('omni-input').addEventListener('focus', () => { if (discover.hasResults() && !discover.isOpen('answers')) discover.open('results'); drawOmni(); });
 $('file').addEventListener('change', (e) => { addFiles(e.target.files); e.target.value = ''; });
 document.addEventListener('paste', (e) => {
   if (e.target.matches?.('input')) return;

@@ -19,6 +19,8 @@
 <form id="omni" class="glass">
   <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
   <input id="omni-input" placeholder="Search, ask, or paste a magnet link" aria-label="Search, ask, or paste a magnet link" maxlength="8000" spellcheck="false" autocomplete="off">
+  <button type="button" id="omni-clear" class="omni-tool" aria-label="Clear the search box" hidden>&times;</button>
+  <button type="button" id="omni-filter" class="omni-tool" aria-label="Filter the results" title="Filters"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
   <button id="omni-go">Search</button>
   <div id="omni-picks" class="glass" hidden></div>
 </form>

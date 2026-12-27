@@ -69,26 +69,42 @@ function demoThumb(bg1, bg2, accent, caption) {
 
 export function demoSearch() {
   const result = (title, type, label, sub, year, bytes, seeds, peers, popularity, source, opts = {}) => (
-    { title, type, label, sub, thumb: !!opts.thumbUrl, thumbUrl: opts.thumbUrl || '', year, size: bytes, seeds, peers, popularity, source, license: opts.license || '', magnet: opts.magnet ?? true, page: opts.page ?? true }
+    { title, type, label, sub, thumb: !!opts.thumbUrl, thumbUrl: opts.thumbUrl || '', year, size: bytes, seeds, peers, popularity, source, license: opts.license || '', magnet: opts.magnet ?? true, page: opts.page ?? true,
+      subs: opts.subs || (sub ? [sub] : []), tags: opts.tags || [], key: opts.key || '', account: source === 'RuTracker' }
   );
   const archive = 'Internet Archive', rutracker = 'RuTracker', foss = 'FOSS Torrents';
   const results = [
-    result('reFX - Nexus 5.1.2 VSTi, VST3, AAX [WIN x64] {CE-V.R}', 'SOFTWARE', 'Windows plugin', 'Audio plugin', 2024, 12.3e9, 400, 54, 37200, rutracker),
-    result('reFX - Nexus 4.5.13 STANDALONE, VSTi, VST3, AU, AAX macOS', 'SOFTWARE', 'macOS plugin', 'Audio plugin', 2024, 8.9e9, 142, 19, 14600, rutracker),
+    result('reFX - Nexus 5.1.2 VSTi, VST3, AAX [WIN x64] {CE-V.R}', 'SOFTWARE', 'Windows plugin', 'Audio plugin', 2024, 12.3e9, 400, 54, 37200, rutracker, { subs: ['Audio plugin', 'Windows'], tags: ['VST', 'AAX', 'x64'] }),
+    result('reFX - Nexus 5.0.4 VST3 AAX x64 WIN/MAC', 'SOFTWARE', 'Audio plugin', 'Audio plugin', 2024, 9.6e9, 61, 8, 5200, 'Prowlarr', { subs: ['Audio plugin', 'Windows', 'macOS'], tags: ['VST', 'AAX', 'x64'] }),
+    result('reFX - Nexus 4.5.13 STANDALONE, VSTi, VST3, AU, AAX macOS', 'SOFTWARE', 'macOS plugin', 'Audio plugin', 2024, 8.9e9, 142, 19, 14600, rutracker, { subs: ['Audio plugin', 'macOS'], tags: ['VST', 'AU', 'AAX', 'Standalone'] }),
     result('reFX - Nexus Expansion: Future Bass & EDM Vol. 2 [Soundbank & Presets]', 'AUDIO', 'Sample pack', 'Sample pack', 2024, 3.4e9, 96, 12, 8900, rutracker),
     result('Splice Sounds - Lex Luger Drumkit (WAV, AIF)', 'AUDIO', 'Sample pack', 'Sample pack', 2024, 1.4e9, 78, 9, 6400, rutracker),
-    result('Nexus (2024) 2160p UHD BluRay x265 HDR10', 'VIDEO', 'Movie', 'Movie', 2024, 21.4e9, 288, 41, -1, 'Prowlarr', { thumbUrl: demoThumb('#28143d', '#0f0c1d', '#ffb4ec', 'NEXUS') }),
-    result('Nexus Chronicles S01E01-E08 Complete 1080p WEB-DL', 'VIDEO', 'TV series', 'TV series', 2025, 14.6e9, 118, 23, -1, 'Prowlarr', { thumbUrl: demoThumb('#142544', '#0b0e1e', '#7fe3ff', 'S01') }),
-    result('Nexus: The Jupiter Incident [GOG] Complete Edition', 'GAME', 'PC game', 'PC', 2021, 2.1e9, 52, 6, 4200, rutracker, { thumbUrl: demoThumb('#211647', '#0d0c1f', '#b79eff', 'GAME') }),
-    result('Ubuntu Studio 26.04 LTS Nexus Audio Edition amd64.iso', 'SYSTEM', 'Linux OS', 'Linux', 2026, 4.8e9, 320, 18, -1, foss),
+    result('Nexus (2024) 2160p UHD BluRay x265 HDR10', 'VIDEO', 'Movie', 'Movie', 2024, 21.4e9, 288, 41, -1, 'Prowlarr', { thumbUrl: demoThumb('#28143d', '#0f0c1d', '#ffb4ec', 'NEXUS'), tags: ['2160p', 'BluRay', 'HEVC', 'HDR'], key: 'a'.repeat(40) }),
+    result('Nexus.2024.2160p.UHD.BluRay.x265.HDR10-GROUP', 'VIDEO', 'Movie', 'Movie', 2024, 21.4e9, 96, 12, 7400, rutracker, { tags: ['2160p', 'BluRay', 'HEVC', 'HDR'], key: 'a'.repeat(40) }),
+    result('Nexus (2024) 1080p WEB-DL DDP5.1 H.264', 'VIDEO', 'Movie', 'Movie', 2024, 6.2e9, 514, 77, -1, 'DHT index', { tags: ['1080p', 'WEB-DL', 'H.264'] }),
+    result('Nexus Chronicles S01E01-E08 Complete 1080p WEB-DL', 'VIDEO', 'TV series', 'TV series', 2025, 14.6e9, 118, 23, -1, 'Prowlarr', { thumbUrl: demoThumb('#142544', '#0b0e1e', '#7fe3ff', 'S01'), tags: ['1080p', 'WEB-DL'] }),
+    result('Nexus: The Jupiter Incident [GOG] Complete Edition', 'GAME', 'PC game', 'PC', 2021, 2.1e9, 52, 6, 4200, rutracker, { tags: ['GOG'], thumbUrl: demoThumb('#211647', '#0d0c1f', '#b79eff', 'GAME') }),
+    result('Ubuntu Studio 26.04 LTS Nexus Audio Edition amd64.iso', 'SYSTEM', 'Linux OS', 'Linux', 2026, 4.8e9, 320, 18, -1, foss, { tags: ['x64'] }),
     result('Nexus: A Brief History of Information Networks (EPUB + PDF)', 'BOOK', 'eBook', 'eBook', 2024, 18.4e6, -1, -1, 42100, archive, { license: 'Creative Commons', magnet: false, thumbUrl: demoThumb('#362312', '#120e1b', '#ffc46b', 'BOOK') }),
-    result('Nexus Synthwave Anthology (2018-2024) [FLAC 24-bit]', 'AUDIO', 'Album', 'Album', 2024, 1.1e9, -1, -1, 14800, archive, { magnet: false, thumbUrl: demoThumb('#10313d', '#0d0e1c', '#7fe3ff', 'FLAC') }),
-    result('NexusFont 2.7.1 Portable x64 Windows', 'SOFTWARE', 'Windows', 'Windows', 2025, 42e6, 28, 2, -1, foss),
+    result('Nexus Synthwave Anthology (2018-2024) [FLAC 24-bit]', 'AUDIO', 'Album', 'Album', 2024, 1.1e9, -1, -1, 14800, archive, { magnet: false, thumbUrl: demoThumb('#10313d', '#0d0e1c', '#7fe3ff', 'FLAC'), tags: ['FLAC'] }),
+    result('NexusFont 2.7.1 Portable x64 Windows', 'SOFTWARE', 'Windows', 'Windows', 2025, 42e6, 28, 2, -1, foss, { tags: ['x64', 'Portable'] }),
     result('Nexus Large-Scale Audio Benchmark Dataset v3', 'DATA', 'Dataset', 'Dataset', 2025, 6.7e9, 14, 3, -1, 'Academic Torrents', { magnet: false }),
-    result('Scarlet Nexus Ultimate Edition [FitGirl Repack]', 'GAME', 'PC game', 'PC', 2022, 11.2e9, 3, 11, -1, 'Prowlarr', { page: false }),
+    result('Scarlet Nexus Ultimate Edition [FitGirl Repack]', 'GAME', 'PC game', 'PC', 2022, 11.2e9, 3, 11, -1, 'Prowlarr', { page: false, tags: ['Repack'] }),
     result('Nexus Archive Unsorted Notes (2019)', 'OTHER', '', '', 2019, 640e6, 0, 1, 510, archive, { magnet: false }),
   ];
   return { id: 1, query: 'nexus', category: 'all', running: false, problems: [], waiting: [], results: results.map((r, n) => ({ ...r, n })), sources: [] };
+}
+
+/** What is inside a result, as the service reads it from the torrent file. One result has nobody answering. */
+export function demoResultFiles(r) {
+  if (r.title.includes('Scarlet Nexus')) return { files: [], more: 0, total: 0, note: 'Nobody who has this torrent answered, so its files are not known yet. Try again in a moment.' };
+  const folder = r.title.replace(/[\\/:*?"<>|]/g, '').slice(0, 48).trim();
+  const names = r.type === 'VIDEO' ? ['Nexus.2024.2160p.mkv', 'Subs/English.srt', 'Subs/Spanish.srt', 'Sample/sample.mkv', 'RARBG.txt']
+    : r.type === 'AUDIO' ? Array.from({ length: 18 }, (_, i) => `CD1/${String(i + 1).padStart(2, '0')} - Track ${i + 1}.flac`).concat(['cover.jpg', 'album.cue', 'eac.log'])
+    : r.type === 'BOOK' ? ['Nexus.epub', 'Nexus.pdf', 'cover.jpg']
+    : ['Setup/setup.exe', 'Setup/setup-1.bin', 'Setup/setup-2.bin', 'Crack/readme.txt', 'Crack/patch.exe', 'Content/Factory Library.nxs', 'Content/Expansions/Trance.nxs', 'Content/Expansions/Trap.nxs', 'Manual.pdf', 'install notes.txt'];
+  const share = names.map((_, i) => 1 / (i + 1)), whole = share.reduce((a, b) => a + b, 0);
+  return { files: names.map((name, i) => ({ name: folder + '/' + name, size: Math.round(r.size * share[i] / whole) })), more: 0, total: r.size, note: '' };
 }
 
 export function demoPostDetails(r) {

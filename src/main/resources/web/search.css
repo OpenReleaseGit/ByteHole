@@ -1,1 +1,73 @@
 /* The results panel: filters, chips, file lists and the search box. */
+
+/* The search box: clear, filters, and the searches made before. */
+#omni .omni-tool { flex: none; width: 30px; height: 30px; padding: 0; border-radius: 99px; display: grid; place-items: center; background: none; color: var(--faint); font-size: 18px; font-weight: 400; line-height: 1; }
+#omni .omni-tool:hover, #omni .omni-tool:focus-visible { background: var(--hover); color: var(--ink); }
+#omni .omni-tool svg { width: 17px; height: 17px; stroke: currentColor; }
+#omni-picks .omni-head { padding: 6px 12px 4px; font-size: 11.5px; letter-spacing: .04em; text-transform: uppercase; }
+#omni-picks .omni-drop { flex: none; width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center; font-style: normal; font-size: 15px; color: var(--faint); }
+#omni-picks .omni-drop:hover { background: var(--space); color: var(--ink); }
+
+/* The Filters button and its panel. */
+.tool-btn { flex: none; position: relative; display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line); background: var(--raised); font-size: 13px; font-weight: 500; color: var(--ink); transition: background .15s, border-color .15s; }
+.tool-btn:hover { background: var(--hover); border-color: rgba(255, 180, 236, .35); }
+.tool-btn.on { border-color: var(--pink); }
+.tool-btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.tool-btn b { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; display: grid; place-items: center; background: var(--pink); color: var(--dark); font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.filter-box { width: 250px; }
+.filter-panel { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px 16px; padding: 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--space); max-height: min(46vh, 380px); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--hover) transparent; }
+.filter-panel[hidden], .filter-chips[hidden] { display: none; }
+.facet { min-width: 0; border: 0; padding: 0; margin: 0; display: grid; gap: 8px; align-content: start; }
+.facet legend { padding: 0; font-size: 11.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--faint); }
+.facet-body { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.facet .pill { height: 28px; }
+.facet .pill:disabled { opacity: .4; cursor: default; }
+.facet .year { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--faint); }
+.facet .year input { width: 86px; height: 32px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); color-scheme: dark; outline: none; font-variant-numeric: tabular-nums; }
+.facet .year input:focus { border-color: var(--pink); }
+.facet .check { display: inline-flex; align-items: center; gap: 8px; min-height: 28px; font-size: 13px; cursor: pointer; }
+.facet .check input { width: 16px; height: 16px; accent-color: var(--pink); }
+.facet-hint { grid-column: 1 / -1; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; user-select: text; }
+
+/* What is narrowing the list right now. */
+.filter-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.fchip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 6px 0 10px; border-radius: 99px; border: 1px solid rgba(255, 180, 236, .35); background: rgba(255, 180, 236, .1); font-size: 12px; font-weight: 500; color: var(--ink); max-width: 100%; }
+.fchip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fchip i { flex: none; width: 16px; height: 16px; border-radius: 99px; display: grid; place-items: center; font-style: normal; font-size: 13px; color: var(--faint); }
+.fchip:hover i, .fchip:focus-visible i { background: var(--hover); color: var(--ink); }
+.fchip.bad { border-color: var(--amber); background: none; color: var(--amber); }
+.fchip-clear { height: 26px; padding: 0 8px; font-size: 12px; color: var(--faint); }
+.fchip-clear:hover { color: var(--ink); }
+
+/* Facts on a result, and what opens under it. */
+.found-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.tagchip { height: 20px; padding: 0 7px; border-radius: 6px; border: 1px solid var(--line); background: none; font-size: 11px; font-weight: 500; color: var(--faint); }
+.tagchip:hover, .tagchip:focus-visible { border-color: rgba(255, 180, 236, .45); color: var(--ink); }
+.tagchip.on { border-color: var(--pink); color: var(--pink); }
+.post-also { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12.5px; }
+.post-also .ghost { height: 28px; padding: 0 10px; border-radius: 8px; font-size: 12.5px; }
+.files-body { display: grid; gap: 8px; padding: 10px 14px 12px; }
+.files-body .post-files { padding: 0; max-height: 300px; }
+.files-body .post-note { margin: 0; }
+.files-body .ghost { justify-self: start; height: 30px; padding: 0 12px; border-radius: 8px; font-size: 12.5px; }
+.files-find { height: 32px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--space); color: var(--ink); outline: none; font-size: 13px; user-select: text; }
+.files-find:focus { border-color: var(--pink); }
+.post-file-name { min-width: 0; overflow-wrap: anywhere; user-select: text; }
+.post-file-name i { font-style: normal; color: var(--faint); }
+.post-file-size { flex: none; color: var(--faint); font-variant-numeric: tabular-nums; }
+
+@media (max-width: 760px) {
+  .toolbar-controls { grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr); }
+  .filter-box { width: 100%; }
+  .tool-btn, .toolbar-controls .tool-select { height: 44px; }
+  .filter-panel { grid-template-columns: minmax(0, 1fr); max-height: 36vh; }
+  .facet .pill, .fchip, .fchip-clear { height: 36px; }
+  .facet .year input { height: 44px; }
+  .facet .check { min-height: 44px; }
+  .tagchip { height: 26px; }
+  #omni .omni-tool { width: 36px; height: 36px; }
+  .files-body .ghost, .post-also .ghost { height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tool-btn { transition: none; }
+}
