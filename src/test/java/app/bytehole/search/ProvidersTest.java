@@ -177,6 +177,37 @@ class ProvidersTest {
     }
 
     @Test
+    void showsAndChangesASiteTheUserAdded() {
+        Providers providers = new Providers(config, List.of(), "");
+        assertNull(providers.add(json("api", "api")));
+        Providers.Site site = providers.site("api");
+        assertTrue(site.own());
+        assertEquals(base, site.address());
+        assertTrue(site.yaml().contains("id: api"), site.yaml());
+
+        assertNull(providers.edit("api", "My \"own\" site", ""));
+        assertEquals("My \"own\" site", providers.site("api").name());
+        assertNull(providers.edit("api", "", "example.org/sub"));
+        assertEquals("https://example.org/sub/", providers.site("api").address());
+        assertNotNull(providers.edit("api", "", "not a site at all://"));
+
+        String yaml = providers.site("api").yaml();
+        assertNotNull(providers.save("api", yaml.replace("id: api", "id: other")), "the id has to stay");
+        assertNotNull(providers.save("api", "just text"));
+        assertEquals(yaml, providers.site("api").yaml(), "a refused file changes nothing");
+        assertNull(providers.save("api", yaml.replace("https://example.org/sub/", base)));
+        assertNull(providers.test("api", "open film"));
+        assertTrue(providers.tested("api").contains("found"), providers.tested("api"));
+
+        Providers.Site included = providers.list().stream().filter(l -> !l.own() && l.provider() instanceof SiteProvider).findFirst()
+                .map(l -> providers.site(l.provider().id())).orElse(null);
+        if (included != null) {
+            assertFalse(included.yaml().isBlank());
+            assertNotNull(providers.save(included.id(), included.yaml()), "included sites are not changed");
+        }
+    }
+
+    @Test
     void readsJsonAndUsesPagesAgain() {
         Providers providers = new Providers(config, List.of(), base);
         assertNull(providers.add(json("api", "api")));

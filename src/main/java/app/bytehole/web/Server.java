@@ -23,6 +23,7 @@ import app.bytehole.net.Search;
 import app.bytehole.net.Thumbs;
 import app.bytehole.net.TitleRules;
 import app.bytehole.net.Web;
+import app.bytehole.search.InfoHash;
 import app.bytehole.search.Provider;
 import app.bytehole.search.Providers;
 import app.bytehole.search.PythonPlugins;
@@ -42,6 +43,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -83,6 +85,7 @@ public final class Server implements AutoCloseable {
         this.config = config;
         this.autopilot = autopilot;
         this.search = new Search(config);
+        if (downloads != null) search.peek(downloads::peek);
         this.updater = new Updater(home.data(), this::activeDownloadCount);
         this.phone = new PhoneDoor(config, this::handlePhone);
         this.overdrive = new Overdrive(home.data());
@@ -169,6 +172,13 @@ public final class Server implements AutoCloseable {
                 handleResultMagnet(exchange, query);
             } else if (path.equals("/api/result-details") && exchange.getRequestMethod().equals("GET")) {
                 handleResultDetails(exchange, query);
+            } else if (path.equals("/api/result-files") && exchange.getRequestMethod().equals("GET")) {
+                handleResultFiles(exchange, query);
+            } else if (path.equals("/api/provider-definition") && exchange.getRequestMethod().equals("GET")) {
+                Providers.Site site = search.providers().site(query.getOrDefault("id", ""));
+                if (site == null) send(exchange, 404, "application/json", "{}");
+                else send(exchange, 200, "application/json", new Json().object().put("id", site.id()).put("name", site.name()).put("address", site.address())
+                        .put("own", site.own()).put("yaml", site.yaml()).endObject().toString());
             } else if (path.equals("/api/assistant") && exchange.getRequestMethod().equals("GET")) {
                 send(exchange, 200, "application/json", assistant.talk());
             } else if (path.equals("/api/folders") && exchange.getRequestMethod().equals("GET")) {
@@ -303,7 +313,27 @@ public final class Server implements AutoCloseable {
             }
             case "source-add" -> tell(search.add(q.getOrDefault("kind", ""), q.getOrDefault("url", ""), new String(body, StandardCharsets.UTF_8)), "Search source added.");
             case "provider-turn" -> search.providers().turn(q.get("id"), "1".equals(q.get("on")));
-            case "provider-test" -> tell(search.providers().test(q.get("id")), "That site is working.");
+            case "provider-test" -> {
+                String words = q.getOrDefault("words", "").strip();
+                String wrong = search.providers().test(q.get("id"), words.isEmpty() ? "linux" : words);
+                tell(wrong, search.providers().tested(q.get("id")));
+                return wrong == null;
+            }
+            case "provider-define" -> {
+                String wrong = search.providers().save(q.get("id"), new String(body, StandardCharsets.UTF_8));
+                tell(wrong, "Saved. Test it to see that it still finds torrents.");
+                return wrong == null;
+            }
+            case "provider-edit" -> {
+                String wrong = search.providers().edit(q.get("id"), q.getOrDefault("name", ""), q.getOrDefault("address", ""));
+                tell(wrong, "Saved.");
+                return wrong == null;
+            }
+            case "provider-redetect" -> {
+                Providers.Made made = search.providers().redetect(q.get("id"));
+                autopilot.say(made.said());
+                return made.added();
+            }
             case "provider-save" -> {
                 Map<String, String> filled = new HashMap<>();
                 if (Json.parse(new String(body, StandardCharsets.UTF_8)) instanceof Map<?, ?> given) given.forEach((k, v) -> filled.put(String.valueOf(k), String.valueOf(v)));
@@ -427,6 +457,20 @@ public final class Server implements AutoCloseable {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             send(exchange, 503, "application/json", "{\"note\":\"Interrupted.\"}");
+        }
+    }
+
+    private void handleResultFiles(HttpExchange exchange, Map<String, String> query) throws IOException {
+        Search.Result r = lookupResult(query);
+        if (r == null) {
+            send(exchange, 404, "application/json", "{\"files\":[],\"note\":\"That result is gone. Search again.\"}");
+            return;
+        }
+        try {
+            send(exchange, 200, "application/json", search.fetchFiles(r).toJson());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            send(exchange, 503, "application/json", "{\"files\":[],\"note\":\"Interrupted.\"}");
         }
     }
 
@@ -657,8 +701,11 @@ public final class Server implements AutoCloseable {
         // Links stay here: some carry the key of the user's own search server.
         Map<Search.Result, Integer> places = new HashMap<>();
         for (int i = 0; i < s.arrivals().size(); i++) places.putIfAbsent(s.arrivals().get(i), i);
+        Set<String> accounts = new HashSet<>();
+        for (Providers.Listed l : search.providers().list()) if (l.login()) accounts.add(l.provider().name());
         for (Search.Result r : s.results()) {
-            j.object().put("n", places.get(r)).put("title", r.title()).put("size", r.size()).put("seeds", r.seeds()).put("peers", r.peers()).put("source", r.source())
+            String hash = r.link().startsWith("magnet:") ? InfoHash.of(r.link()) : null;
+            j.object().put("n", places.get(r)).put("key", hash == null ? "" : hash).put("account", accounts.contains(r.source())).put("title", r.title()).put("size", r.size()).put("seeds", r.seeds()).put("peers", r.peers()).put("source", r.source())
                     .put("type", r.type().name()).put("label", r.label()).put("sub", r.sub()).put("thumb", Thumbs.eligible(r))
                     .put("magnet", r.link().startsWith("magnet:")).put("page", r.page().startsWith("https://") || r.page().startsWith("http://"))
                     .put("year", r.year()).put("popularity", r.popularity()).put("license", r.license());

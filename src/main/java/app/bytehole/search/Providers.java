@@ -210,11 +210,117 @@ public final class Providers {
     }
 
     /** Tries a provider now, even one that is resting. Returns what is wrong, or null. */
-    public String test(String id) {
+    public String test(String id) { return test(id, "linux"); }
+
+    /** The same with the user's own words, to see what the site finds for them. */
+    public String test(String id, String words) {
         Provider p = all.get(id);
         if (p == null) return "That site is gone.";
         health.remove(id);
-        return ask(p, "linux", Duration.ofSeconds(60)).problem();
+        return ask(p, words, Duration.ofSeconds(60)).problem();
+    }
+
+    /** What the last test found, for the user. */
+    public String tested(String id) {
+        Provider p = all.get(id);
+        Health h = health.get(id);
+        if (p == null || h == null || h.state() != State.GOOD) return "That site is working.";
+        return p.name() + " answered in " + String.format(java.util.Locale.ROOT, "%.1f", h.millis() / 1000.0) + " s and found " + (h.found() == 1 ? "1 torrent." : h.found() + " torrents.");
+    }
+
+    // ---- Looking at a site and changing it ----
+
+    /** A site as its file describes it. Only the user's own sites can be changed. */
+    public record Site(String id, String name, String address, String yaml, boolean own) {}
+
+    public synchronized Site site(String id) {
+        if (!(all.get(id) instanceof SiteProvider p)) return null;
+        String yaml = ownTexts.get(id);
+        if (yaml == null) {
+            Bundle bundled = bundled(), updated = stored(updateFile);
+            Bundle current = updated != null && updated.version() > bundled.version() ? updated : bundled;
+            for (String text : current.files().values()) {
+                try {
+                    if (Definition.read(text).id().equals(id)) yaml = text;
+                } catch (IOException e) {
+                    // Not this one.
+                }
+            }
+        }
+        return new Site(id, p.name(), p.definition().link().toString(), yaml == null ? "" : yaml, own.contains(id));
+    }
+
+    /** Replaces the file of one of the user's own sites. It must still describe the same site. Returns what is wrong, or null. */
+    public synchronized String save(String id, String yaml) {
+        if (!own.contains(id)) return "Only sites you added can be changed.";
+        try {
+            Definition site = Definition.read(yaml);
+            if (!site.id().equals(id)) return "The id has to stay " + id + ". To make another site, add the file as a new one.";
+            if (all.values().stream().anyMatch(p -> p.name().equals(site.name()) && !p.id().equals(id))) return "Another site already has the name " + site.name() + ".";
+            ownTexts.put(id, yaml);
+            store(ownFile, new Bundle(1, ownTexts));
+            health.remove(id);
+            load();
+            return null;
+        } catch (IOException e) {
+            return "That cannot be used: " + e.getMessage() + ".";
+        }
+    }
+
+    /** Changes the name and the address of one of the user's own sites. A blank one stays as it is. Returns what is wrong, or null. */
+    public synchronized String edit(String id, String name, String address) {
+        String yaml = ownTexts.get(id);
+        if (yaml == null || !own.contains(id)) return "Only sites you added can be changed.";
+        if (!name.isBlank()) {
+            if (name.strip().length() > 60) return "That name is too long.";
+            yaml = LINE_NAME.matcher(yaml).replaceFirst(java.util.regex.Matcher.quoteReplacement("name: " + quoted(name.strip())));
+        }
+        if (!address.isBlank()) {
+            URI link;
+            try {
+                link = SiteMaker.address(address);
+            } catch (IOException | RuntimeException e) {
+                return "That is not a web address.";
+            }
+            if (link.getHost() == null) return "That is not a web address.";
+            String text = link.toString();
+            yaml = LINE_LINK.matcher(yaml).replaceFirst(java.util.regex.Matcher.quoteReplacement("links:\n  - " + quoted(text.endsWith("/") ? text : text + "/")));
+        }
+        return save(id, yaml);
+    }
+
+    private static final java.util.regex.Pattern LINE_NAME = java.util.regex.Pattern.compile("(?m)^name:.*$");
+    private static final java.util.regex.Pattern LINE_LINK = java.util.regex.Pattern.compile("(?m)^links:[ \\t]*(?:\\[[^\\]\\n]*\\]|\\r?\\n[ \\t]*-[ \\t]*.*)$");
+
+    private static String quoted(String text) { return '"' + text.replace("\\", "\\\\").replace("\"", "\\\"") + '"'; }
+
+    /** Works the site out again from its address, for when the site has changed its pages. The sign-in is kept. */
+    public Made redetect(String id) {
+        Site before = site(id);
+        if (before == null || !before.own()) return new Made(false, false, "Only sites you added can be detected again.");
+        Map<String, String> account = vault.get(id);
+        SiteMaker maker = new SiteMaker(vault, limits, new SiteMaker.Account(account.getOrDefault("username", ""), account.getOrDefault("password", ""),
+                account.getOrDefault("cookie", ""), account.getOrDefault("user_agent", "")), bridge);
+        boolean kept = false;
+        try {
+            SiteMaker.Made made = maker.make(before.address());
+            Definition next = Definition.read(made.yaml());
+            String yaml = made.yaml();
+            if (!next.id().equals(id)) yaml = java.util.regex.Pattern.compile("(?m)^id:.*$").matcher(yaml).replaceFirst("id: " + id);
+            yaml = LINE_NAME.matcher(yaml).replaceFirst(java.util.regex.Matcher.quoteReplacement("name: " + quoted(before.name())));
+            String wrong = save(id, yaml);
+            if (wrong != null) return new Made(false, false, wrong);
+            kept = true;
+            return new Made(true, false, before.name() + " was worked out again. A test search for \"" + made.word() + "\" found " + (made.found() == 1 ? "1 torrent." : made.found() + " torrents."));
+        } catch (IOException | RuntimeException e) {
+            Log.info("No new site file for " + before.address() + ": " + e);
+            return new Made(false, false, before.name() + " could not be worked out again, so it stays as it was: " + reason(e) + ".");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return new Made(false, false, "Stopped.");
+        } finally {
+            if (!kept) maker.undo();
+        }
     }
 
     /** Keeps what the user filled in and signs in with it. A blank password keeps the one from before. Returns what is wrong, or null. */

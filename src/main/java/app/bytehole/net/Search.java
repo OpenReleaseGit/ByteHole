@@ -64,6 +64,7 @@ public final class Search {
     private final PythonPlugins plugins;
     private final Thumbs thumbs;
     private final PostDetails details;
+    private final ResultFiles files = new ResultFiles(this::fetch);
     private volatile Status status = new Status(0, "", "all", false, List.of(), List.of(), List.of(), List.of());
 
     public Search(Config config) {
@@ -182,6 +183,12 @@ public final class Search {
 
     /** Fetches and validates a thumbnail for a search result (provider image or external artwork fallback). */
     public Thumbs.Image fetchThumb(Result result) throws InterruptedException { return thumbs.get(result); }
+
+    /** Lists the files inside a result without downloading it. */
+    public ResultFiles.Listing fetchFiles(Result result) throws InterruptedException { return files.get(result); }
+
+    /** How the file list of a magnet link is asked for. */
+    public void peek(ResultFiles.Peek peek) { files.peek(peek); }
 
     /** Fetches and parses structured forum/source post details for an expanded search result. */
     public PostDetails.Details fetchDetails(Result result) throws InterruptedException { return details.get(result); }

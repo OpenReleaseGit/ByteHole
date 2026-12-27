@@ -80,4 +80,7 @@ public interface Downloads {
     void letGo(Set<Path> files);
 
     void remove(String id, boolean deleteFiles);
+
+    /** The description of a magnet link as peers give it, without downloading its content. Null when nobody answers in time. */
+    default byte[] peek(String magnet, int seconds) { return null; }
 }

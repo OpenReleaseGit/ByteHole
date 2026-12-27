@@ -461,6 +461,15 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
     void connectHelper(String id, String host, int peerPort) { submit(() -> merger.connect(id, new TcpEndpoint(host, peerPort))); }
 
     @Override
+    public byte[] peek(String magnet, int seconds) {
+        try {
+            return manager.fetchMagnet(magnet, seconds, new java.io.File(System.getProperty("java.io.tmpdir")));
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    @Override
     public void close() {
         if (closed) return;
         closed = true;
