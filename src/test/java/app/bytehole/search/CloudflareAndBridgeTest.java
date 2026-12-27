@@ -475,4 +475,178 @@ class CloudflareAndBridgeTest {
         assertEquals(bridgeUA, provSignIn.userAgent());
         assertEquals(bridgeUA, rtVault.get("rutracker").get("user_agent"));
     }
+
+    @Test
+    void wrongDomainGoogleCookiesAndMissingRuTrackerSessionGiveClearFeedback(@TempDir Path dir) throws Exception {
+        // Google Translate cookies pasted for rutracker.org must be caught clearly.
+        String googleCookies = "OTZ=12345; SID=abc; __Secure-1PSID=g.a000xyz; HSID=def; NID=511";
+        assertEquals("Google", Browser.wrongDomainCookieSource(googleCookies, "rutracker.org"));
+        assertNull(Browser.wrongDomainCookieSource(googleCookies, "translate.google.com"));
+        String googleReason = Browser.cookieRejectionReason(googleCookies, "rutracker.org", false);
+        assertTrue(googleReason.contains("Google") && googleReason.contains("rutracker.org"), googleReason);
+
+        // Pre-login RuTracker cookie (cf_clearance only, missing bb_session) explains bb_session clearly.
+        String preLoginReason = Browser.cookieRejectionReason("cf_clearance=cf_only_token", "rutracker.org", false);
+        assertTrue(preLoginReason.contains("bb_session"), preLoginReason);
+
+        // SiteMaker: when homepage has no inline password form (guest view) and tracker.php redirects
+        // to login.php because cookie lacks session, SiteMaker reports a cookie sign-in error instead
+        // of "found no torrents it could use in the results".
+        HttpServer guestTracker = startServer(x -> {
+            String path = x.getRequestURI().getPath();
+            if ("/".equals(path) || "/forum/index.php".equals(path)) {
+                send(x, 200, "text/html; charset=windows-1251",
+                        ("<html><head><title>Tracker</title></head><body>"
+                                + "<a href='/forum/login.php'>Вход</a>"
+                                + "<form action='/forum/tracker.php' method='get'><input name='nm' type='text'></form>"
+                                + "</body></html>").getBytes(WIN1251));
+                return;
+            }
+            if ("/forum/tracker.php".equals(path) || "/forum/login.php".equals(path)) {
+                send(x, 200, "text/html; charset=windows-1251",
+                        ("<html><head><title>Sign in</title></head><body>"
+                                + "<form action='/forum/login.php' method='post'>"
+                                + "<input name='login_username' type='text'>"
+                                + "<input name='login_password' type='password'>"
+                                + "</form></body></html>").getBytes(WIN1251));
+                return;
+            }
+            send(x, 404, "text/plain", "not found".getBytes(StandardCharsets.UTF_8));
+        });
+
+        Config config = new Config(dir.resolve("c"));
+        SiteMaker.AccountNeeded googleErr = assertThrows(SiteMaker.AccountNeeded.class, () ->
+                new SiteMaker(new Vault(dir.resolve("v1")), new Limits(config),
+                        new SiteMaker.Account("u", "p", googleCookies, "")).make(urlOf(guestTracker)));
+        assertTrue(googleErr.getMessage().contains("Google"), googleErr.getMessage());
+
+        SiteMaker.AccountNeeded sessionErr = assertThrows(SiteMaker.AccountNeeded.class, () ->
+                new SiteMaker(new Vault(dir.resolve("v2")), new Limits(config),
+                        new SiteMaker.Account("u", "p", "cf_clearance=only_cf", "")).make(urlOf(guestTracker)));
+        assertTrue(sessionErr.getMessage().contains("sign-in") || sessionErr.getMessage().contains("cookie"),
+                sessionErr.getMessage());
+    }
+
+    @Test
+    void siteMakerFindsDlPhpRowsEvenWhenPageHasStrayDownloadNavLink(@TempDir Path dir) throws Exception {
+        String searchResults = "<html><head><title>MyTracker</title></head><body>"
+                + "<nav><ul><li><a href='/download-addon'>Get browser extension</a></li></ul></nav>"
+                + "<a href='/forum/login.php?logout=1'>Выход</a>"
+                + "<table id='tor-tbl'><tbody>"
+                + "<tr><td><a class='tLink' href='viewtopic.php?t=10'>Ubuntu Linux 24.04 LTS</a></td>"
+                + "<td><a class='tr-dl' href='/forum/dl.php?t=10'>4.5 GB ↓</a></td><td class='seedmed'>42</td><td class='leechmed'>3</td></tr>"
+                + "<tr><td><a class='tLink' href='viewtopic.php?t=11'>Linux Mint 22 Cinnamon</a></td>"
+                + "<td><a class='tr-dl' href='/forum/dl.php?t=11'>2.8 GB ↓</a></td><td class='seedmed'>19</td><td class='leechmed'>1</td></tr>"
+                + "</tbody></table></body></html>";
+        String emptyResults = "<html><head><title>MyTracker</title></head><body>"
+                + "<nav><ul><li><a href='/download-addon'>Get browser extension</a></li></ul></nav>"
+                + "<a href='/forum/login.php?logout=1'>Выход</a>"
+                + "<table id='tor-tbl'><tbody></tbody></table></body></html>";
+
+        HttpServer tracker = startServer(x -> {
+            String path = x.getRequestURI().getPath();
+            String query = x.getRequestURI().getRawQuery();
+            String cookie = x.getRequestHeaders().getFirst("Cookie");
+            boolean signed = cookie != null && cookie.contains("bb_session=valid_sess");
+            if ("/".equals(path)) {
+                send(x, 200, "text/html; charset=windows-1251",
+                        ("<html><head><title>MyTracker</title></head><body>"
+                                + (signed ? "<a href='/forum/login.php?logout=1'>Выход</a>" : "")
+                                + "<form action='/forum/tracker.php' method='get'><input name='nm' type='text'></form>"
+                                + "</body></html>").getBytes(WIN1251));
+                return;
+            }
+            if ("/forum/tracker.php".equals(path)) {
+                if (!signed) {
+                    send(x, 200, "text/html; charset=windows-1251",
+                            "<html><body><form method='post'><input type='password' name='p'></form></body></html>".getBytes(WIN1251));
+                    return;
+                }
+                boolean hasLinux = query != null && query.toLowerCase().contains("linux");
+                send(x, 200, "text/html; charset=windows-1251", (hasLinux ? searchResults : emptyResults).getBytes(WIN1251));
+                return;
+            }
+            if ("/forum/dl.php".equals(path)) {
+                send(x, 200, "application/x-bittorrent", BINARY_TORRENT);
+                return;
+            }
+            send(x, 404, "text/plain", "not found".getBytes(StandardCharsets.UTF_8));
+        });
+
+        Config config = new Config(dir.resolve("c"));
+        SiteMaker.Made made = new SiteMaker(new Vault(dir.resolve("v")), new Limits(config),
+                new SiteMaker.Account("ignored_user", "ignored_pass", "bb_session=valid_sess; cf_clearance=ok", ""))
+                .make(urlOf(tracker));
+        assertEquals(2, made.found());
+        assertTrue(made.yaml().contains("dl.php"), made.yaml());
+    }
+
+    @Test
+    void providersMakeConfiguresIncludedProviderWhenHostMatchesAndPreservesCookie(@TempDir Path dir) throws Exception {
+        AtomicInteger loginPostCalls = new AtomicInteger();
+        HttpServer mockRt = startServer(x -> {
+            String path = x.getRequestURI().getPath();
+            String cookie = x.getRequestHeaders().getFirst("Cookie");
+            if ("POST".equalsIgnoreCase(x.getRequestMethod()) && path.contains("login.php")) {
+                loginPostCalls.incrementAndGet();
+            }
+            if ("/forum/index.php".equals(path)) {
+                boolean hasSession = cookie != null && cookie.contains("bb_session=real_sess");
+                String body = hasSession
+                        ? "<html><body><a id='logged-in-username'>freeuser8082</a></body></html>"
+                        : "<html><body><a href='login.php'>Вход</a></body></html>";
+                send(x, 200, "text/html; charset=windows-1251", body.getBytes(WIN1251));
+                return;
+            }
+            send(x, 200, "text/html; charset=utf-8", "<html><body>ok</body></html>".getBytes(StandardCharsets.UTF_8));
+        });
+
+        String bundledYaml;
+        try (InputStream in = Definition.class.getResourceAsStream("/providers/rutracker.yml")) {
+            bundledYaml = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        String localYaml = bundledYaml.replace("https://rutracker.org/", urlOf(mockRt));
+
+        Config config = new Config(dir.resolve("c"));
+        Vault vault = new Vault(config.beside("providers.state"));
+        SiteProvider localRt = new SiteProvider(Definition.read(localYaml), vault, new Limits(config), WebBridge.NONE);
+        Providers providers = new Providers(config, List.of(localRt), urlOf(mockRt), WebBridge.NONE);
+        providers.turn("rutracker", false);
+
+        // Entering the built-in site's address with Cookie + Username + Password uses the Cookie
+        // without POSTing username/password, signs in cleanly, and enables the built-in provider.
+        Providers.Made ok = providers.make(urlOf(mockRt), "freeuser8082", "secret",
+                "cf_clearance=cf_ok; bb_session=real_sess", "Mozilla/5.0 Test");
+        assertTrue(ok.added(), ok.said());
+        assertTrue(ok.said().contains("already included"), ok.said());
+        assertTrue(providers.on("rutracker"));
+        assertEquals(0, loginPostCalls.get(), "supplying a cookie must skip username/password POST");
+
+        // Entering a cookie that lacks bb_session fails with a clear message instead of "no torrents".
+        Providers.Made badCookie = providers.make(urlOf(mockRt), "freeuser8082", "secret",
+                "cf_clearance=only_cf", "Mozilla/5.0 Test");
+        assertFalse(badCookie.added());
+        assertTrue(badCookie.account());
+        assertTrue(badCookie.said().contains("cookie") || badCookie.said().contains("sign-in"), badCookie.said());
+
+        // Browser sign-in for "rutracker.org" opens the built-in RuTracker login.php URL directly.
+        java.util.concurrent.atomic.AtomicReference<String> openedSignInUrl = new java.util.concurrent.atomic.AtomicReference<>();
+        HttpServer mockBridge = startServer(x -> {
+            if ("/signin".equals(x.getRequestURI().getPath())) {
+                String body = new String(x.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                @SuppressWarnings("unchecked")
+                Map<String, Object> req = (Map<String, Object>) app.bytehole.core.Json.parse(body);
+                openedSignInUrl.set(String.valueOf(req.get("url")));
+                send(x, 200, "application/json",
+                        "{\"url\":\"https://rutracker.org/forum/index.php\",\"cookieHeader\":\"bb_session=s; cf_clearance=c\",\"userAgent\":\"UA\"}"
+                                .getBytes(StandardCharsets.UTF_8));
+                return;
+            }
+            send(x, 200, "application/json", "{\"ok\":true}".getBytes(StandardCharsets.UTF_8));
+        });
+        Providers withBridge = new Providers(config, List.of(), urlOf(mockRt), new WebBridge(URI.create(urlOf(mockBridge)), "tok"));
+        Providers.BrowserSignIn rtSignIn = withBridge.browserSignInForAddress("rutracker.org");
+        assertTrue(rtSignIn.ok(), rtSignIn.said());
+        assertEquals("https://rutracker.org/forum/login.php", openedSignInUrl.get());
+    }
 }

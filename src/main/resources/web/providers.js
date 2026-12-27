@@ -102,10 +102,13 @@ export function createProviders({ send, demo }) {
       const browserButton = action(busy.has(p.id) ? 'Waiting for browser…' : 'Sign in with browser', async () => {
         busy.add(p.id);
         again();
-        const result = await browserSignIn({ id: p.id });
-        if (result.ok) open.delete(p.id);
-        busy.delete(p.id);
-        again();
+        try {
+          const result = await browserSignIn({ id: p.id });
+          if (result.ok) open.delete(p.id);
+        } finally {
+          busy.delete(p.id);
+          again();
+        }
       }, 'ghost');
       browserButton.disabled = busy.has(p.id);
       buttons.append(browserButton);
@@ -136,11 +139,14 @@ export function createProviders({ send, demo }) {
       if (!address.trim()) return;
       making = true;
       again();
-      const added = await send('provider-make', {}, JSON.stringify({ address: address.trim(), ...(wants ? account : blank) }));
-      if (added) { address = ''; account = { ...blank }; wants = false; }
-      else if ((await read().catch(() => null))?.accountFor === address.trim()) wants = true;
-      making = false;
-      again();
+      try {
+        const added = await send('provider-make', {}, JSON.stringify({ address: address.trim(), ...(wants ? account : blank) }));
+        if (added) { address = ''; account = { ...blank }; wants = false; }
+        else if ((await read().catch(() => null))?.accountFor === address.trim()) wants = true;
+      } finally {
+        making = false;
+        again();
+      }
     };
     const box = make('form', 'adder', '', input, add);
     box.addEventListener('submit', (e) => {
@@ -174,8 +180,12 @@ export function createProviders({ send, demo }) {
         if (!address.trim()) { addressInput.focus(); return; }
         signingIn = true;
         again();
-        const result = await browserSignIn({ address: address.trim() });
-        signingIn = false;
+        let result = { ok: false };
+        try {
+          result = await browserSignIn({ address: address.trim() });
+        } finally {
+          signingIn = false;
+        }
         if (result.ok) {
           account.cookie = result.cookie || account.cookie;
           account.userAgent = result.userAgent || account.userAgent;
@@ -189,8 +199,8 @@ export function createProviders({ send, demo }) {
       parts.push(make('span', 'pair', '', signInButton));
     }
     parts.push(make('p', 'faint', hasBrowserSignIn
-      ? 'Your sign-in is kept encrypted on this PC and sent only to that site. Use Sign in with browser for Cloudflare or captcha sites, or paste both Cookie and User-Agent from DevTools (F12 → Network).'
-      : 'Your sign-in is kept encrypted on this PC and sent only to that site. For a cookie: sign in with your browser, press F12, open Network, reload, click the first line and copy both "Cookie:" and "User-Agent:" under the request headers.'));
+      ? 'Your sign-in is kept encrypted on this PC and sent only to that site. Use Sign in with browser for Cloudflare or captcha sites, or paste both Cookie and User-Agent from a signed-in request to that site in DevTools (F12 → Network). If a Cookie is filled in, it is used instead of username and password.'
+      : 'Your sign-in is kept encrypted on this PC and sent only to that site. For a cookie: sign in with your browser, press F12, open Network, reload, click a request to that site and copy both "Cookie:" and "User-Agent:" under the request headers. If a Cookie is filled in, it is used instead of username and password.'));
     return make('div', 'signin', '', ...parts);
   }
 

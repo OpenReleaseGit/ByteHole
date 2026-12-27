@@ -182,3 +182,79 @@ func TestChallengeAndCookieHelpers(t *testing.T) {
 		t.Fatalf("unexpected parsed cookies: %v", parsed)
 	}
 }
+
+func TestCookieDomainMatchingAndMerge(t *testing.T) {
+	if !cookieMatchesHosts(".rutracker.org", "rutracker.org") {
+		t.Fatal("expected .rutracker.org to match rutracker.org")
+	}
+	if !cookieMatchesHosts("rutracker.org", "www.rutracker.org") {
+		t.Fatal("expected rutracker.org to match www.rutracker.org")
+	}
+	if !cookieMatchesHosts("login.rutracker.org", "rutracker.org") {
+		t.Fatal("expected subdomain cookie to match base domain")
+	}
+	if cookieMatchesHosts(".google.com", "rutracker.org") {
+		t.Fatal("google.com must not match rutracker.org")
+	}
+	if cookieMatchesHosts("other.co.uk", "site.co.uk") {
+		t.Fatal("distinct co.uk domains must not match")
+	}
+
+	merged := mergeBridgeCookies(
+		[]bridgeCookie{
+			{Name: "cf_use_ob", Value: "0", Domain: ".rutracker.org"},
+			{Name: "cf_clearance", Value: "primary_cf", Domain: ".rutracker.org", HTTPOnly: true, Secure: true},
+		},
+		[]bridgeCookie{
+			{Name: "cf_clearance", Value: "duplicate_cf", Domain: ".rutracker.org"},
+			{Name: "bb_session", Value: "sess_http_only", Domain: ".rutracker.org", HTTPOnly: true},
+			{Name: "__Secure-1PSID", Value: "google_leak", Domain: ".google.com"},
+		},
+		"rutracker.org",
+	)
+	if len(merged) != 2 {
+		t.Fatalf("expected 2 merged cookies, got %+v", merged)
+	}
+	if merged[0].Name != "cf_clearance" || merged[0].Value != "primary_cf" {
+		t.Fatalf("unexpected first cookie: %+v", merged[0])
+	}
+	if merged[1].Name != "bb_session" || merged[1].Value != "sess_http_only" {
+		t.Fatalf("unexpected second cookie: %+v", merged[1])
+	}
+}
+
+func TestSignInHTMLAndErrorDescriptions(t *testing.T) {
+	summary, hint := webErrorDescription(10)
+	if !strings.Contains(strings.ToLower(summary), "reset") || !strings.Contains(strings.ToLower(hint), "vpn") {
+		t.Fatalf("unexpected reset error description: %q / %q", summary, hint)
+	}
+	dnsSummary, _ := webErrorDescription(13)
+	if !strings.Contains(strings.ToLower(dnsSummary), "dns") {
+		t.Fatalf("unexpected DNS description: %q", dnsSummary)
+	}
+
+	loading := signInLoadingHTML("https://rutracker.org/forum/login.php")
+	if !strings.Contains(loading, "#08070F") || !strings.Contains(loading, "rutracker.org") {
+		t.Fatalf("loading HTML missing dark theme or host: %s", loading)
+	}
+	errPage := signInErrorHTML("https://rutracker.org/forum/login.php", 10)
+	if !strings.Contains(errPage, "#08070F") || !strings.Contains(errPage, "Try again") || !strings.Contains(errPage, "rutracker.org") {
+		t.Fatalf("error HTML missing dark theme, Retry button, or host: %s", errPage)
+	}
+
+	pkt := siteBrowserPacket{
+		Op:     "signin",
+		SignIn: &signInRequest{URL: "https://rutracker.org/forum/login.php", Title: "Sign in to RuTracker"},
+	}
+	raw, err := json.Marshal(pkt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var roundTripped siteBrowserPacket
+	if err := json.Unmarshal(raw, &roundTripped); err != nil {
+		t.Fatal(err)
+	}
+	if roundTripped.Op != "signin" || roundTripped.SignIn == nil || roundTripped.SignIn.URL != pkt.SignIn.URL {
+		t.Fatalf("unexpected round-trip packet: %+v", roundTripped)
+	}
+}

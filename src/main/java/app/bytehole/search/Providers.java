@@ -260,15 +260,35 @@ public final class Providers {
         }
     }
 
+    /** Returns an included (built-in) SiteProvider whose links match {@code target}'s host, or null. */
+    private SiteProvider matchingIncludedSite(URI target) {
+        if (target == null || target.getHost() == null) return null;
+        String bareTarget = target.getHost().toLowerCase(java.util.Locale.ROOT).replaceFirst("^www\\.", "");
+        for (Provider p : all.values()) {
+            if (p instanceof SiteProvider s && !own.contains(p.id())) {
+                for (URI link : s.definition().links()) {
+                    if (link.getHost() != null
+                            && link.getHost().toLowerCase(java.util.Locale.ROOT).replaceFirst("^www\\.", "").equals(bareTarget)) {
+                        return s;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
     /** Opens an interactive browser window for a new site address and returns the captured cookies and User-Agent. */
     public BrowserSignIn browserSignInForAddress(String address) {
         try {
             java.net.URI uri = SiteMaker.address(address);
-            WebBridge.SignInReply reply = bridge.signIn(uri, "Sign in to " + uri.getHost(), Duration.ofMinutes(5));
+            SiteProvider included = matchingIncludedSite(uri);
+            java.net.URI target = included != null ? included.signInUrl() : uri;
+            String title = "Sign in to " + (included != null ? included.name() : uri.getHost());
+            WebBridge.SignInReply reply = bridge.signIn(target, title, Duration.ofMinutes(5));
             if (reply.cookieHeader().isBlank()) {
                 return new BrowserSignIn(false, "", reply.userAgent(), "No sign-in cookies were captured. Finish signing in before closing the browser window.");
             }
-            return new BrowserSignIn(true, reply.cookieHeader(), reply.userAgent(), "Signed in with browser for " + uri.getHost() + ".");
+            return new BrowserSignIn(true, reply.cookieHeader(), reply.userAgent(), "Signed in with browser for " + (included != null ? included.name() : uri.getHost()) + ".");
         } catch (IOException | RuntimeException e) {
             Log.info("Browser sign-in for " + address + " failed: " + e);
             return new BrowserSignIn(false, "", "", "Browser sign-in did not work: " + reason(e) + ".");
@@ -300,17 +320,25 @@ public final class Providers {
     }
 
     public Made make(String address, String username, String password, String cookie, String userAgent) {
+        try {
+            URI target = SiteMaker.address(address);
+            SiteProvider included = matchingIncludedSite(target);
+            if (included != null) {
+                return configureIncludedSite(included, username, password, cookie, userAgent);
+            }
+        } catch (IOException e) {
+            return new Made(false, false, "That site could not be added: " + reason(e) + ".");
+        }
         SiteMaker maker = new SiteMaker(vault, limits, new SiteMaker.Account(username, password, cookie, userAgent), bridge);
         boolean added = false;
         try {
             SiteMaker.Made made = maker.make(address);
-            String host = Definition.read(made.yaml()).link().getHost(), problem = null;
-            for (Provider p : all.values()) {
-                if (p instanceof SiteProvider s && !own.contains(p.id()) && s.definition().links().stream().anyMatch(u -> u.getHost().equals(host))) {
-                    problem = p.name() + " is already included.";
-                }
+            URI finalLink = Definition.read(made.yaml()).link();
+            SiteProvider includedAfter = matchingIncludedSite(finalLink);
+            if (includedAfter != null) {
+                return configureIncludedSite(includedAfter, username, password, cookie, userAgent);
             }
-            if (problem == null) problem = add(made.yaml());
+            String problem = add(made.yaml());
             if (problem != null) return new Made(false, false, problem);
             added = true;
             return new Made(true, false, made.name() + " is added. A test search for \"" + made.word() + "\" found " + (made.found() == 1 ? "1 torrent." : made.found() + " torrents.")
@@ -324,6 +352,33 @@ public final class Providers {
         } finally {
             if (!added) maker.undo();
         }
+    }
+
+    /** Seamlessly configures and turns on an already-included provider when the user enters its address in "Add site". */
+    private Made configureIncludedSite(SiteProvider included, String username, String password, String cookie, String userAgent) {
+        boolean hasAccount = !(username == null || username.isBlank())
+                || !(password == null || password.isEmpty())
+                || !(cookie == null || cookie.isBlank());
+        if (!included.definition().login().isEmpty()) {
+            if (!hasAccount) {
+                if (included.ready()) {
+                    turn(included.id(), true);
+                    return new Made(true, false, included.name() + " is already included and is turned on.");
+                }
+                return new Made(false, true, included.name() + " is already included in ByteHole and needs sign-in. Fill in your account below or click Sign in with browser.");
+            }
+            Map<String, String> values = new LinkedHashMap<>();
+            if (username != null && !username.isBlank()) values.put("username", username.strip());
+            if (password != null && !password.isEmpty()) values.put("password", password);
+            if (cookie != null && !cookie.isBlank()) values.put("cookie", cookie.strip());
+            if (userAgent != null && !userAgent.isBlank()) values.put("user_agent", userAgent.strip());
+            String problem = configure(included.id(), values);
+            if (problem != null) return new Made(false, true, problem);
+            turn(included.id(), true);
+            return new Made(true, false, included.name() + " is already included — ByteHole signed you in and turned it on.");
+        }
+        turn(included.id(), true);
+        return new Made(true, false, included.name() + " is already included and is turned on.");
     }
 
     /** Adds a site file. Returns what is wrong, or null. */

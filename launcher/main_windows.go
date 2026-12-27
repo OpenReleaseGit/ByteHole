@@ -32,7 +32,7 @@ var (
 )
 
 func main() {
-	if lockCommand(os.Args[1:]) || setup(os.Args[1:]) {
+	if siteBrowserCommand(os.Args[1:]) || lockCommand(os.Args[1:]) || setup(os.Args[1:]) {
 		return
 	}
 	if err := run(); err != nil {

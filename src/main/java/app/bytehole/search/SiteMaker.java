@@ -68,7 +68,7 @@ final class SiteMaker {
     private static final String MAGNET = "a[href^=\"magnet:\"]";
     private static final List<String> TORRENTS = List.of(MAGNET, "a[href$=\".torrent\"]", "a[href*=\".torrent\"]", "a[href*=\"download\"]", "a[href*=\"dl.php\"]");
     private static final Pattern QUERY_NAME = Pattern.compile("q|s|query|search|keywords?|nm|term|terms|text|find|(search|q|s)[_-]?(query|text|term|str|string|word|words|for)|.*(search|keyword).*", Pattern.CASE_INSENSITIVE);
-    private static final Pattern BROWSE = Pattern.compile("\\b(search|browse|torrents?|downloads?|releases|files)\\b", Pattern.CASE_INSENSITIVE);
+    private static final Pattern BROWSE = Pattern.compile("\\b(search|browse|tracker|torrents?|downloads?|releases|files)\\b", Pattern.CASE_INSENSITIVE);
     private static final Pattern DULL = Pattern.compile("(?i)\\W*(direct |get |the )*(download|magnet|torrent|link|get)?( file| link| torrent)?s?\\W*");
     private static final String SIZE = "(?i)(\\d[\\d.,]*\\s*(?:[KMGT]i?B|bytes))\\b", NUMBER = "\\d[\\d,. ]*";
     private static final String SIZE_CELL = "(?i)\\d[\\d.,]*\\s*(?:[KMGT]i?B|bytes)(?:\\s*[↓⬇▼]+)?";
@@ -95,6 +95,7 @@ final class SiteMaker {
     private URI root;
     private Charset charset = StandardCharsets.UTF_8;
     private String name, lastProblem;
+    private boolean searchAskedSignIn;
     /** The "login" part of the file, and what was saved for the site before. */
     private Map<String, Object> login = Map.of();
     private Map<String, String> before;
@@ -186,6 +187,14 @@ final class SiteMaker {
                 if (made != null) return made;
             } catch (IOException e) {
                 lastProblem = Providers.reason(e);
+            }
+        }
+        if (searchAskedSignIn) {
+            if (!account.cookie().isBlank()) {
+                throw new AccountNeeded(Browser.cookieRejectionReason(account.cookie(), root.getHost(), true));
+            }
+            if (login.isEmpty()) {
+                throw new AccountNeeded("its search needs an account. Fill in yours below and try again");
             }
         }
         if (login.isEmpty() && pages.stream().anyMatch(p -> p.selectFirst("input[type=password]") != null || p.select("a[href]").stream().anyMatch(l -> SIGN_IN.matcher(l.text()).find()))) {
@@ -293,8 +302,15 @@ final class SiteMaker {
             Element said = answer.select("[class*=error], [id*=error], .alert, .warning, .message, [role=alert]").stream().filter(e -> !e.text().isBlank() && e.text().length() < 200).findFirst().orElse(null);
             throw new IOException("it did not accept the user name and password" + (said == null ? "" : ", saying: " + said.text().replaceFirst("\\.$", "")));
         }
-        // With a cookie there may be nothing to tell by, so then the search decides.
-        if (!in && inside.selectFirst(SIGN_IN_FORM) != null) throw new IOException("the cookie did not sign ByteHole in. Copy it again while you are signed in");
+        // With a cookie there may be nothing to tell by, so then the search decides — except when
+        // the cookies clearly came from another site or a sign-in form is still shown.
+        if (!in && !account.cookie().isBlank()) {
+            String foreign = Browser.wrongDomainCookieSource(account.cookie(), root.getHost());
+            if (foreign != null) throw new AccountNeeded(Browser.cookieRejectionReason(account.cookie(), root.getHost(), false));
+        }
+        if (!in && inside.selectFirst(SIGN_IN_FORM) != null) {
+            throw new AccountNeeded(Browser.cookieRejectionReason(account.cookie(), root.getHost(), false));
+        }
         steps.put("test", test(home, offersOut ? SIGN_OUT : NO_PASSWORD));
         login = steps;
         before = vault.get(id(root));
@@ -495,9 +511,14 @@ final class SiteMaker {
             login = new LinkedHashMap<>(login);
             login.put("test", Map.of("path", String.valueOf(test.get("path")), "selector", NO_PASSWORD));
         }
-        Shape shape = direct(page);
+        Shape shape = direct(page, word);
         if (shape == null) shape = throughDetails(page, word);
-        if (shape == null || shape.titles().stream().noneMatch(t -> has(t, word))) return null;
+        if (shape == null || shape.titles().stream().noneMatch(t -> has(t, word))) {
+            if (page.selectFirst(SIGN_IN_FORM) != null && page.selectFirst(SIGN_OUT) == null) {
+                searchAskedSignIn = true;
+            }
+            return null;
+        }
         // A page that shows the same things whatever it is asked for is not a search.
         String selector = Definition.text(shape.rows().get("selector"));
         List<String> without;
@@ -564,11 +585,19 @@ final class SiteMaker {
 
     /** Results that link straight to their torrents. */
     private Shape direct(Document page) {
+        return direct(page, null);
+    }
+
+    /** Results that link straight to their torrents, preferring rules whose titles match {@code word}. */
+    private Shape direct(Document page, String word) {
+        Shape fallback = null;
         for (String kind : TORRENTS) {
             Shape shape = shape(page, kind, false, charset);
-            if (shape != null) return shape;
+            if (shape == null) continue;
+            if (word == null || shape.titles().stream().anyMatch(t -> has(t, word))) return shape;
+            if (fallback == null) fallback = shape;
         }
-        return null;
+        return fallback;
     }
 
     /** Results that lead to a page of their own, with the torrent on it. */

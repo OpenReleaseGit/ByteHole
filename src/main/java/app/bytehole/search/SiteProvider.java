@@ -243,7 +243,10 @@ final class SiteProvider implements Provider {
             if (Browser.isChallenge(check)) throw new SignInNeeded(CHALLENGE_MSG);
             if (check.status() >= 500) throw new IOException("it answered with error " + check.status());
             String selector = Definition.text(test.get("selector"));
-            if (check.status() >= 400 || !selector.isEmpty() && select(html(check), selector) == null) throw new SignInNeeded("it did not accept the sign-in details");
+            if (check.status() >= 400 || !selector.isEmpty() && select(html(check), selector) == null) {
+                if (useCookie) throw new SignInNeeded(Browser.cookieRejectionReason(cookie, base.getHost(), false));
+                throw new SignInNeeded("it did not accept the sign-in details");
+            }
         }
     }
 
