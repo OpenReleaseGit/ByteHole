@@ -664,6 +664,18 @@ final class SiteProvider implements Provider {
         return new Thumbs.Raw(page.body(), page.header("content-type"), page.at());
     }
 
+    @Override
+    public String fetchPage(URI pageUri) throws IOException, InterruptedException {
+        if (pageUri == null || pageUri.getHost() == null || !isSameSite(pageUri.getHost())) return null;
+        if (!site.login().isEmpty()) ensureSignedIn();
+        Map<String, String> headers = new HashMap<>(headers(site.search(), values()));
+        headers.put("Referer", activeLink.toString());
+        Browser.Page page = browser.read(pageUri, headers);
+        if (Browser.isChallenge(page)) throw new SignInNeeded(CHALLENGE_MSG);
+        if (page.status() != 200 || page.body() == null) throw new IOException("it answered with error " + page.status());
+        return page.text(pageCharset(page));
+    }
+
     private boolean isSameSite(String host) {
         String target = host.toLowerCase(Locale.ROOT).replaceFirst("^www\\.", "");
         if (activeLink.getHost() != null && activeLink.getHost().toLowerCase(Locale.ROOT).replaceFirst("^www\\.", "").equals(target)) return true;

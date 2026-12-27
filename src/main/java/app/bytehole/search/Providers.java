@@ -203,6 +203,12 @@ public final class Providers {
         return null;
     }
 
+    /** Fetches a same-site post/details HTML page through the provider it came from without affecting provider health. */
+    public String fetchPage(Result result, URI pageUri) throws IOException, InterruptedException {
+        for (Provider p : all.values()) if (p.name().equals(result.source())) return p.fetchPage(pageUri);
+        return null;
+    }
+
     /** Tries a provider now, even one that is resting. Returns what is wrong, or null. */
     public String test(String id) {
         Provider p = all.get(id);

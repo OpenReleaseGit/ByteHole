@@ -91,6 +91,100 @@ export function demoSearch() {
   return { id: 1, query: 'nexus', category: 'all', running: false, problems: [], waiting: [], results: results.map((r, n) => ({ ...r, n })), sources: [] };
 }
 
+export function demoPostDetails(r) {
+  if (r.title.includes('Nexus 5.1.2')) {
+    return {
+      author: 'AudioMaster',
+      posted: '18 Nov 2024 · 14:22',
+      categoryPath: 'Pro Audio › Virtual Instruments › VSTi & Synthesizers',
+      fields: [
+        ['Version', '5.1.2 (Build 5120)'],
+        ['Developer', 'reFX Audio Software'],
+        ['Format', 'STANDALONE, VSTi, VST3, AAX'],
+        ['Architecture', '64-bit (x64)'],
+        ['Platform', 'Windows 10 / 11'],
+        ['Release group', 'CE-V.R (pre-activated)'],
+        ['Interface', 'English'],
+        ['Content size', '12.3 GB Factory Library + Core'],
+      ],
+      summary: 'Nexus 5 is a next-generation ROMpler and synthesizer workstation built for electronic, pop, hip-hop, and film scoring production. Version 5 introduces a redesigned vector librarian, real-time sample slicing, multi-layer arpeggiator lanes, and full backward compatibility with Nexus 2, 3, and 4 libraries.\n\nThis release includes the complete factory content bank alongside updated routing presets and low-latency ASIO standalone mode. No separate hardware dongle is required.',
+      spoilers: [
+        {
+          title: 'Included Factory & Bonus Banks (6)',
+          body: '• Factory Presets 5.1 (1,450+ presets)\n• Classic Trance & Eurodance Core\n• Modern Trap & 808 Essentials\n• Analog Pads & Cinema Textures\n• Plucks, Arps & Melodic Leads\n• Drum Transients & FX Sweeps',
+        },
+        {
+          title: 'Installation Notes',
+          body: '1. Run Setup Nexus v5.1.2.exe as Administrator.\n2. Point the Nexus Content folder to an SSD with at least 15 GB free.\n3. Rescan VST3/AAX plugin directories inside your DAW (FL Studio, Ableton Live, Cubase, Logic).\n4. Launch standalone once to index the preset library.',
+        },
+      ],
+      files: [],
+      sourceUrl: 'https://rutracker.org/forum/viewtopic.php?t=6594210',
+      note: '',
+    };
+  }
+  if (r.title.includes('Lex Luger Drumkit')) {
+    return {
+      author: 'BeatVault',
+      posted: '04 Oct 2024 · 21:08',
+      categoryPath: 'Samples & Soundbanks › Drum Kits & One-Shots',
+      fields: [
+        ['Publisher', 'Splice Sounds'],
+        ['Format', 'WAV (24-bit / 44.1 kHz), AIF'],
+        ['Contents', '420 one-shots, 808s, snares, hi-hat rolls & FX'],
+        ['Compatibility', 'Any DAW (FL Studio, Ableton, Logic, MPC)'],
+      ],
+      summary: 'Official Lex Luger signature trap drum kit curated from classic Atlanta production sessions. Includes punchy 808 subs tuned to C, crisp layered claps, brass stabs, risers, and clean royalty-free WAV one-shots ready for immediate drag-and-drop.',
+      spoilers: [
+        {
+          title: 'Folder Breakdown',
+          body: '• 01_808s_and_Subs (64 files)\n• 02_Kicks (48 files)\n• 03_Snares_and_Claps (92 files)\n• 04_HiHats_and_Percs (118 files)\n• 05_FX_Chants_and_Stabs (98 files)',
+        },
+      ],
+      files: [],
+      sourceUrl: 'https://rutracker.org/forum/viewtopic.php?t=6511092',
+      note: '',
+    };
+  }
+  if (r.source === 'Internet Archive') {
+    return {
+      author: 'Open Library Community',
+      posted: r.year ? String(r.year) : '2024',
+      categoryPath: 'Internet Archive › Community Texts & Media',
+      fields: [
+        ['Source', r.source],
+        ['Category', r.label || 'Archive item'],
+        ['License', r.license || 'Public / Open Access'],
+      ],
+      summary: `Archived open-access edition of “${r.title}” hosted on the Internet Archive with permanent BitTorrent web-seeding for fast, reliable downloads.`,
+      spoilers: [],
+      files: [
+        { name: 'Nexus_Information_Networks.epub', size: 6420000 },
+        { name: 'Nexus_Information_Networks.pdf', size: 11980000 },
+        { name: 'cover_front.jpg', size: 420000 },
+      ],
+      sourceUrl: 'https://archive.org/details/nexus-demo',
+      note: '',
+    };
+  }
+  return {
+    author: r.source,
+    posted: r.year ? String(r.year) : '',
+    categoryPath: [r.source, r.label].filter(Boolean).join(' › '),
+    fields: [
+      ['Source', r.source],
+      ['Category', r.label || 'General'],
+      r.year > 0 ? ['Year', String(r.year)] : null,
+      r.license ? ['License', r.license] : null,
+    ].filter(Boolean),
+    summary: `Full release details for ${r.title}. Use “Open original post” to view comments, screenshots, and tracker discussion in your browser.`,
+    spoilers: [],
+    files: [],
+    sourceUrl: 'https://example.org/topic/' + r.n,
+    note: '',
+  };
+}
+
 export function demoProviders() {
   const site = (id, name, about, state, more = {}) => ({ id, name, about, on: true, own: false, login: false, state, millis: 640, found: 34, at: 0, problem: null, restUntil: 0, fields: [], ...more });
   const field = (name, type, label, value = '') => ({ name, type, label, value, saved: !!value, options: [] });

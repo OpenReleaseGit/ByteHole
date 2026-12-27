@@ -1,6 +1,6 @@
 // What opens under the bar at the top: search results, answers, feeds, and the places that are searched.
 import { $, action, make, size } from './util.js';
-import { demoSearch, demoFeeds } from './demo.js';
+import { demoSearch, demoFeeds, demoPostDetails } from './demo.js';
 
 const GROUPS = { ALL: 'All', VIDEO: 'Video', AUDIO: 'Audio', GAME: 'Games', SOFTWARE: 'Software', SYSTEM: 'OS', BOOK: 'Books', DATA: 'Data', OTHER: 'Other' };
 const CATEGORIES = [
@@ -40,6 +40,7 @@ const UI_SVG = {
   magnet: '<path d="M6 4v7a6 6 0 0 0 12 0V4"/><path d="M6 4h3.5v7a2.5 2.5 0 0 0 5 0V4H18M6 8h3.5M14.5 8H18"/>',
   external: '<path d="M14 4h6v6M10 14 20 4M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5"/>',
   check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  chevron: '<path d="m6 9 6 6 6-6"/>',
 };
 const IDEAS = ['Linux Mint', 'Night of the Living Dead', 'Sherlock Holmes', 'Grateful Dead', 'Blender', 'Audacity'];
 const PAGE_SIZE = 60;
@@ -62,8 +63,9 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
   const lightbox = $('lightbox');
   let tab = 'results', found = null, timer = 0, sort = 'best', only = 'ALL', subOnly = 'ALL', category = 'all', sourceFilter = 'ALL', filterText = '', added = new Set();
   let visibleLimit = PAGE_SIZE, currentItems = [], currentTerms = [], moreObserver = null;
+  let expanded = new Set(), detailsCache = new Map();
   let lbTrigger = null, lbResult = null, lbRowGet = null;
-  let resultsRefs = null; // pinned toolbar & list references to avoid nuking filter input focus
+  let resultsRefs = null; // pinned toolbar & list references to avoid dropping filter focus
 
   const read = async (what) => (demo ? (what === 'search' ? demoSearch() : demoFeeds()) : (await fetch('/api/' + what)).json());
 
@@ -142,6 +144,8 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     filterText = '';
     visibleLimit = PAGE_SIZE;
     added = new Set();
+    expanded = new Set();
+    detailsCache = new Map();
     closeLightbox(false);
     open('results');
     await send('search', { q: query, cat: category });
@@ -152,7 +156,7 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     clearTimeout(timer);
     const before = JSON.stringify(found);
     found = await read('search').catch(() => found);
-    // Redrawing only on news keeps a button in place while it is being clicked, and preserves filter focus.
+    // Redrawing only on news keeps buttons stable and preserves filter focus & expanded cards.
     if (!box.hidden && tab === 'results' && JSON.stringify(found) !== before) {
       if (resultsRefs?.list?.isConnected && found?.query) updateResultsView();
       else draw();
@@ -296,7 +300,7 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     const scroll = make('div', 'scroll results-scroll');
     const alerts = make('div', 'results-alerts');
     const colHead = make('div', 'results-head', '',
-      make('span', '', 'Result'),
+      make('span', '', 'Result — click any row for post details'),
       make('span', 'col-size', 'Size'),
       make('span', 'col-swarm', 'Swarm'),
       make('span', 'col-act', 'Actions'));
@@ -327,7 +331,7 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     const start = visibleLimit;
     visibleLimit = Math.min(currentItems.length, visibleLimit + PAGE_SIZE);
     const frag = document.createDocumentFragment();
-    for (let i = start; i < visibleLimit; i++) frag.append(resultRow(currentItems[i], currentTerms));
+    for (let i = start; i < visibleLimit; i++) frag.append(resultCard(currentItems[i], currentTerms));
     list.append(frag);
     renderMoreFooter(moreWrap);
   }
@@ -362,7 +366,6 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     const all = found.results || [];
     const terms = filterTerms();
 
-    // Provider/source counts computed across text-filtered items so badges stay truthful
     const byText = terms.length ? all.filter((r) => matchesFilter(r, terms)) : all;
     const sourceCounts = {};
     for (const r of byText) if (r.source) sourceCounts[r.source] = (sourceCounts[r.source] || 0) + 1;
@@ -401,7 +404,7 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
       liveEl.hidden = true;
     }
 
-    // Category pills + Source/Provider filter bar
+    // Category pills + Source/Provider filter bar (calm monochrome styling for visual hierarchy)
     filterRow.replaceChildren();
     if (all.length > 0) {
       const catPills = make('div', 'filters');
@@ -409,10 +412,9 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
       catPills.setAttribute('aria-label', 'Filter by content type');
       for (const [key, label] of Object.entries(GROUPS)) {
         if (key !== 'ALL' && !counts[key]) continue;
-        const pill = action('', () => { only = key; subOnly = 'ALL'; visibleLimit = PAGE_SIZE; updateResultsView(); }, 'pill' + (key === only ? ' on' : ''));
+        const pill = action(label, () => { only = key; subOnly = 'ALL'; visibleLimit = PAGE_SIZE; updateResultsView(); }, 'pill' + (key === only ? ' on' : ''));
         pill.dataset.type = key;
-        if (key !== 'ALL') pill.append(make('i', 'pill-dot'));
-        pill.append(document.createTextNode(label), make('span', '', String(counts[key] || 0)));
+        pill.append(make('span', '', String(counts[key] || 0)));
         catPills.append(pill);
       }
       filterRow.append(catPills);
@@ -470,7 +472,7 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     colHead.hidden = !results.length;
     const renderCount = Math.min(results.length, visibleLimit);
     const frag = document.createDocumentFragment();
-    for (let i = 0; i < renderCount; i++) frag.append(resultRow(results[i], terms));
+    for (let i = 0; i < renderCount; i++) frag.append(resultCard(results[i], terms));
     list.replaceChildren(frag);
     renderMoreFooter(moreWrap);
 
@@ -515,20 +517,144 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
         uri = await reply.text();
       }
       if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(uri);
-      btn.classList.add('copied');
-      btn.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${UI_SVG.check}</svg>`;
+      if (btn?.classList?.contains('icon-act')) {
+        btn.classList.add('copied');
+        btn.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${UI_SVG.check}</svg>`;
+        setTimeout(() => {
+          if (!btn.isConnected) return;
+          btn.classList.remove('copied');
+          btn.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${UI_SVG.magnet}</svg>`;
+        }, 1800);
+      }
       toast('Magnet link copied.');
-      setTimeout(() => {
-        if (!btn.isConnected) return;
-        btn.classList.remove('copied');
-        btn.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${UI_SVG.magnet}</svg>`;
-      }, 1800);
     } catch {
       toast('Could not copy magnet link.');
     }
   }
 
-  function resultRow(r, filterWords) {
+  async function openSourcePage(r) {
+    if (demo) { toast('Opened original post in browser.'); return; }
+    if (!await send('open-result', { search: found.id, n: r.n })) toast('Could not open that source page.');
+  }
+
+  async function loadPostDetails(r, panel) {
+    const key = `${found.id}:${r.n}`;
+    if (detailsCache.has(key)) {
+      renderPostPanel(r, panel, detailsCache.get(key));
+      return;
+    }
+    // Loading state
+    panel.replaceChildren(make('div', 'post-loading', '',
+      make('div', 'skel-line wide'),
+      make('div', 'skel-line'),
+      make('div', 'skel-line short')));
+
+    let data;
+    try {
+      if (demo) {
+        data = demoPostDetails(r);
+      } else {
+        const reply = await fetch(`/api/result-details?search=${encodeURIComponent(found.id)}&n=${encodeURIComponent(r.n)}`);
+        data = await reply.json();
+      }
+    } catch {
+      data = { note: 'Could not load post details right now. You can open the original post in your browser.' };
+    }
+    detailsCache.set(key, data);
+    if (panel.isConnected && expanded.has(r.n)) {
+      renderPostPanel(r, panel, data);
+    }
+  }
+
+  function renderPostPanel(r, panel, d) {
+    panel.replaceChildren();
+
+    // Forum header bar (breadcrumb, author/date, quick links)
+    const head = make('div', 'post-head');
+    const bylineWrap = make('div', 'post-byline');
+    if (d.categoryPath) {
+      bylineWrap.append(make('div', 'post-crumb', d.categoryPath));
+    }
+    const metaParts = [];
+    if (d.author) metaParts.push('Posted by ' + d.author);
+    if (d.posted) metaParts.push(d.posted);
+    if (!metaParts.length && r.source) metaParts.push(r.source);
+    bylineWrap.append(make('div', 'post-author', metaParts.join('  ·  ')));
+
+    const headLinks = make('div', 'post-links');
+    if (r.magnet) {
+      headLinks.append(action('Copy magnet', (e) => { e.stopPropagation(); copyMagnet(r, null); }, 'post-link'));
+    }
+    if (r.page || d.sourceUrl) {
+      headLinks.append(action('Open original post ↗', (e) => { e.stopPropagation(); openSourcePage(r); }, 'post-link'));
+    }
+    head.append(bylineWrap, headLinks);
+    panel.append(head);
+
+    // Structured forum specs grid (Version, Developer, Format, System Requirements, etc.)
+    const fields = Array.isArray(d.fields) ? d.fields : [];
+    if (fields.length) {
+      const dl = make('dl', 'post-specs');
+      for (const f of fields) {
+        const k = Array.isArray(f) ? f[0] : f.k;
+        const v = Array.isArray(f) ? f[1] : f.v;
+        if (!k || !v) continue;
+        dl.append(make('div', 'post-spec', '', make('dt', '', k), make('dd', '', v)));
+      }
+      if (dl.childElementCount) panel.append(dl);
+    }
+
+    // Readable multi-paragraph post body (selectable text!)
+    if (d.summary) {
+      const body = make('div', 'post-body');
+      for (const para of d.summary.split(/\n{2,}/)) {
+        const trimmed = para.trim();
+        if (trimmed) body.append(make('p', '', trimmed));
+      }
+      panel.append(body);
+    }
+
+    // Collapsible forum spoilers (e.g. Tracklist, Included Expansions, Installation Notes)
+    const spoilers = Array.isArray(d.spoilers) ? d.spoilers : [];
+    if (spoilers.length) {
+      const wrap = make('div', 'post-spoilers');
+      for (const sp of spoilers) {
+        if (!sp?.body) continue;
+        const det = document.createElement('details');
+        det.className = 'post-spoiler';
+        const sum = document.createElement('summary');
+        sum.textContent = sp.title || 'Details';
+        const content = make('div', 'post-spoiler-body', sp.body);
+        det.append(sum, content);
+        wrap.append(det);
+      }
+      if (wrap.childElementCount) panel.append(wrap);
+    }
+
+    // File list (when available, e.g. Internet Archive items)
+    const files = Array.isArray(d.files) ? d.files : [];
+    if (files.length) {
+      const det = document.createElement('details');
+      det.className = 'post-spoiler';
+      const sum = document.createElement('summary');
+      sum.textContent = `Files (${files.length})`;
+      const ul = make('ul', 'post-files');
+      for (const f of files) {
+        ul.append(make('li', '', '',
+          make('span', 'post-file-name', f.name),
+          make('span', 'post-file-size', f.size > 0 ? size(f.size) : '')));
+      }
+      det.append(sum, ul);
+      panel.append(det);
+    }
+
+    // Fallback note when remote post had no inline body
+    if (!d.summary && !fields.length && !spoilers.length && !files.length) {
+      panel.append(make('p', 'post-note', d.note || 'No additional forum post details were found for this result.'));
+    }
+  }
+
+  function resultCard(r, filterWords) {
     const typeKey = group(r);
     const alwaysOnline = r.seeds < 0 && (r.source === 'Internet Archive' || r.source === 'Blender open films');
     const level = alwaysOnline ? 'good'
@@ -542,10 +668,20 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
       : r.seeds.toLocaleString() + (r.seeds === 1 ? ' seed' : ' seeds');
     const peerLabel = r.peers >= 0 && r.seeds >= 0 ? `${r.peers.toLocaleString()} ${r.peers === 1 ? 'peer' : 'peers'}` : '';
 
-    const facts = [r.label || GROUPS[typeKey], r.size > 0 && size(r.size), r.year > 0 && String(r.year), r.popularity > 0 && short.format(r.popularity) + ' downloads', r.license, r.source].filter(Boolean);
+    // Calm, unformatted plain-text metadata facts for clean visual hierarchy
+    const typeText = r.label || (typeKey !== 'OTHER' ? GROUPS[typeKey] : 'Other');
+    const plainFacts = [
+      typeText,
+      r.source,
+      r.year > 0 && String(r.year),
+      r.popularity > 0 && short.format(r.popularity) + ' downloads',
+      r.license,
+    ].filter(Boolean);
+    const lightboxFacts = [typeText, r.size > 0 && size(r.size), r.year > 0 && String(r.year), r.popularity > 0 && short.format(r.popularity) + ' downloads', r.license, r.source].filter(Boolean);
 
     // Primary CTA
-    const get = action(added.has(r.n) ? 'Added' : 'Get', async () => {
+    const get = action(added.has(r.n) ? 'Added' : 'Get', async (e) => {
+      e.stopPropagation();
       added.add(r.n);
       get.disabled = true;
       get.textContent = 'Added';
@@ -557,14 +693,13 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     }, 'primary row-get');
     get.disabled = added.has(r.n);
 
-    // Icon / lazy thumbnail
+    // Subtle neutral icon or lazy expandable artwork thumbnail
     const thumbUrl = demo ? r.thumbUrl : (r.thumb && found.id != null && r.n != null ? `/api/thumb?search=${encodeURIComponent(found.id)}&n=${encodeURIComponent(r.n)}` : '');
     const svgMarkup = `<svg viewBox="0 0 24 24" aria-hidden="true">${iconSvgFor(r)}</svg>`;
     let icon;
     if (thumbUrl) {
       icon = make('button', 'kind thumb');
       icon.type = 'button';
-      icon.dataset.type = typeKey;
       icon.tabIndex = -1;
       icon.setAttribute('aria-label', 'Preview artwork for ' + r.title);
       icon.innerHTML = svgMarkup;
@@ -577,37 +712,31 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
         icon.classList.add('loaded');
         icon.tabIndex = 0;
         icon.title = 'Click to view larger';
-        icon.addEventListener('click', () => openLightbox(r, img.src, icon, facts, get));
+        icon.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openLightbox(r, img.src, icon, lightboxFacts, get);
+        });
       });
       img.addEventListener('error', () => img.remove());
       img.src = thumbUrl;
       icon.append(img);
     } else {
       icon = make('span', 'kind');
-      icon.dataset.type = typeKey;
       icon.innerHTML = svgMarkup;
     }
 
-    // Title + structured metadata chips
-    const title = make('b', 'found-title', '', ...marked(r.title, filterWords));
-    title.title = r.title;
+    const isOpen = expanded.has(r.n);
 
-    const meta = make('div', 'found-meta');
-    const typeText = r.label || (typeKey !== 'OTHER' ? GROUPS[typeKey] : 'Other');
-    const typeBadge = make('span', 'tag tag-type', typeText);
-    typeBadge.dataset.type = typeKey;
-    meta.append(typeBadge);
-    if (r.source) meta.append(make('span', 'tag tag-source', r.source));
-    const extras = [
-      r.year > 0 && String(r.year),
-      r.popularity > 0 && short.format(r.popularity) + ' downloads',
-      r.license,
-    ].filter(Boolean);
-    if (extras.length) meta.append(make('span', 'meta-facts', extras.join(' · ')));
+    // Clickable title button (semantic, keyboard-accessible expand toggle) + plain unformatted subtitle
+    const titleBtn = make('button', 'found-title', '', ...marked(r.title, filterWords));
+    titleBtn.type = 'button';
+    titleBtn.title = r.title;
+    titleBtn.setAttribute('aria-expanded', String(isOpen));
 
-    const main = make('div', 'found-main', '', title, meta);
+    const meta = make('div', 'found-meta-plain', plainFacts.join('  ·  '));
+    const main = make('div', 'found-main', '', titleBtn, meta);
 
-    // Tabular size cell
+    // Calm plain tabular size cell
     const sizeCell = make('div', 'found-size', r.size > 0 ? size(r.size) : '—');
     if (r.size <= 0) sizeCell.classList.add('faint');
 
@@ -617,15 +746,19 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     const swarm = make('div', 'found-swarm', '', seedsLine);
     if (peerLabel) swarm.append(make('span', 'peers', peerLabel));
 
-    // Actions cell (optional copy magnet + open source page + Get)
+    // Actions cell (expand chevron + optional copy magnet + open source page + Get)
     const actions = make('div', 'found-actions');
+    const chev = make('span', 'expand-chevron');
+    chev.setAttribute('aria-hidden', 'true');
+    chev.innerHTML = `<svg viewBox="0 0 24 24">${UI_SVG.chevron}</svg>`;
+
     if (r.magnet) {
       const mag = make('button', 'icon-act');
       mag.type = 'button';
       mag.title = 'Copy magnet link';
       mag.setAttribute('aria-label', 'Copy magnet link for ' + r.title);
       mag.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${UI_SVG.magnet}</svg>`;
-      mag.addEventListener('click', () => copyMagnet(r, mag));
+      mag.addEventListener('click', (e) => { e.stopPropagation(); copyMagnet(r, mag); });
       actions.append(mag);
     }
     if (r.page) {
@@ -634,15 +767,44 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
       ext.title = 'Open source page';
       ext.setAttribute('aria-label', 'Open source page for ' + r.title);
       ext.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${UI_SVG.external}</svg>`;
-      ext.addEventListener('click', async () => {
-        if (demo) { toast('Opened source page in browser.'); return; }
-        if (!await send('open-result', { search: found.id, n: r.n })) toast('Could not open that source page.');
-      });
+      ext.addEventListener('click', (e) => { e.stopPropagation(); openSourcePage(r); });
       actions.append(ext);
     }
-    actions.append(get);
+    actions.append(get, chev);
 
-    return make('div', 'found', '', icon, main, sizeCell, swarm, actions);
+    const row = make('div', 'found', '', icon, main, sizeCell, swarm, actions);
+    const panel = make('div', 'post-panel');
+    panel.hidden = !isOpen;
+
+    const card = make('article', 'result-card' + (isOpen ? ' expanded' : ''), '', row, panel);
+
+    function toggleExpand() {
+      const nowOpen = !expanded.has(r.n);
+      if (nowOpen) {
+        expanded.add(r.n);
+        card.classList.add('expanded');
+        titleBtn.setAttribute('aria-expanded', 'true');
+        panel.hidden = false;
+        loadPostDetails(r, panel);
+      } else {
+        expanded.delete(r.n);
+        card.classList.remove('expanded');
+        titleBtn.setAttribute('aria-expanded', 'false');
+        panel.hidden = true;
+      }
+    }
+
+    titleBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleExpand();
+    });
+    row.addEventListener('click', (e) => {
+      if (e.target.closest('button, a')) return;
+      toggleExpand();
+    });
+
+    if (isOpen) loadPostDetails(r, panel);
+    return card;
   }
 
   /** The title in pieces, with the searched and filtered words highlighted. */

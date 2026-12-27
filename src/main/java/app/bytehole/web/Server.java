@@ -18,6 +18,7 @@ import app.bytehole.net.Advice;
 import app.bytehole.net.Feeds;
 import app.bytehole.net.Link;
 import app.bytehole.net.LinkWatch;
+import app.bytehole.net.PostDetails;
 import app.bytehole.net.Search;
 import app.bytehole.net.Thumbs;
 import app.bytehole.net.Web;
@@ -165,6 +166,8 @@ public final class Server implements AutoCloseable {
                 handleThumb(exchange, query);
             } else if (path.equals("/api/result-magnet") && exchange.getRequestMethod().equals("GET")) {
                 handleResultMagnet(exchange, query);
+            } else if (path.equals("/api/result-details") && exchange.getRequestMethod().equals("GET")) {
+                handleResultDetails(exchange, query);
             } else if (path.equals("/api/assistant") && exchange.getRequestMethod().equals("GET")) {
                 send(exchange, 200, "application/json", assistant.talk());
             } else if (path.equals("/api/folders") && exchange.getRequestMethod().equals("GET")) {
@@ -409,6 +412,21 @@ public final class Server implements AutoCloseable {
             return;
         }
         send(exchange, 200, "text/plain; charset=utf-8", r.link());
+    }
+
+    private void handleResultDetails(HttpExchange exchange, Map<String, String> query) throws IOException {
+        Search.Result r = lookupResult(query);
+        if (r == null) {
+            send(exchange, 404, "application/json", "{\"note\":\"Result is no longer available.\"}");
+            return;
+        }
+        try {
+            PostDetails.Details d = search.fetchDetails(r);
+            send(exchange, 200, "application/json", d.toJson());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            send(exchange, 503, "application/json", "{\"note\":\"Interrupted.\"}");
+        }
     }
 
     private void handleThumb(HttpExchange exchange, Map<String, String> query) throws IOException {
