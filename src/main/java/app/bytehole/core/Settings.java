@@ -15,6 +15,11 @@ public final class Settings {
                 "reviewAdds", "folderGuard", "fileLock", "folderLock", "programBlock", "internetMark", "defenderAlerts", "notifyDone", "topDock", "aiWatch", "aiActs", "swarmMerge"}) flag(on, true);
         for (String off : new String[] {"sequential", "preallocate", "antivirusSkip", "setupDone",
                 "vpnGuard", "autoSort", "defenderScan", "watchFolder", "clipboard", "phoneRemote", "voice", "aiWelcomed"}) flag(off, false);
+        // The search index built from the DHT: off until the user has been asked, which dhtAsked remembers.
+        flag("dhtIndex", false);
+        flag("dhtAsked", false);
+        range("dhtIndexMb", 512, 64, 8192);
+        range("dhtFetchPerMinute", 30, 5, 240);
         range("maxConnections", 1500, 50, 5000);
         range("requestQueue", 2000, 250, 5000);
         range("connectRate", 150, 20, 400);

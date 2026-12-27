@@ -30,7 +30,8 @@ public final class InfoHash {
         return String.format("%040x", n);
     }
 
-    static String magnet(String hash, String title) {
+    /** A magnet link for a hash, carrying the title for the moment before the file list arrives. */
+    public static String magnet(String hash, String title) {
         return "magnet:?xt=urn:btih:" + hash + "&dn=" + URLEncoder.encode(title, StandardCharsets.UTF_8).replace("+", "%20");
     }
 }
