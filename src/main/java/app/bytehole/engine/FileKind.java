@@ -40,7 +40,26 @@ public enum FileKind {
         return OTHER;
     }
 
+    /** Whether a media player opens it. A torrent only gets a Play button for video, see {@link #playFile}. */
     public boolean plays() { return this == VIDEO || this == MUSIC; }
+
+    /**
+     * The file a torrent's Play button opens: its largest video, and only when video is most of what is being
+     * downloaded. A sample library or a game with a few clips in it is not something to watch. -1 when there is none.
+     */
+    public static int playFile(List<FileView> files) {
+        boolean chosen = files.stream().anyMatch(FileView::wanted);
+        long total = 0, video = 0;
+        FileView largest = null;
+        for (FileView f : files) {
+            if (chosen && !f.wanted()) continue;
+            total += f.size();
+            if (of(f.name()) != VIDEO) continue;
+            video += f.size();
+            if (largest == null || f.size() > largest.size()) largest = f;
+        }
+        return largest != null && video > total / 2 ? largest.index() : -1;
+    }
 
     /** The kind that makes up most of a torrent. */
     public static FileKind mostly(List<FileView> files) {

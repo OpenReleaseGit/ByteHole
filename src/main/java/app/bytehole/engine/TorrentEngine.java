@@ -293,6 +293,7 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
                 for (int i = 0; i < priorities.length; i++) priorities[i] = wanted == null || wanted.contains(i) ? Priority.DEFAULT : Priority.IGNORE;
                 e.handle.prioritizeFiles(priorities);
                 warnIfFull(e, wantedBytes(info, priorities));
+                choosePlayFile(e, i -> i >= priorities.length || priorities[i] != Priority.IGNORE);
             }
             applyWatch(e);
             e.trueSpeed.reset();
@@ -423,10 +424,26 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
     @Override
     public void setFileWanted(String id, int index, boolean wanted) {
         with(id, e -> {
+            Priority[] before = e.handle.filePriorities();
             e.handle.filePriority(index, wanted ? Priority.DEFAULT : Priority.IGNORE);
+            if (choosePlayFile(e, i -> i == index ? wanted : i >= before.length || before[i] != Priority.IGNORE)) applyWatch(e);
             e.trueSpeed.reset();
             requestSave(e);
         });
+    }
+
+    /**
+     * Picks the file to play again after the choice of files changed: skipping the film leaves nothing to watch.
+     * libtorrent takes a new choice in a moment later, so the caller says what is wanted now. True if the file changed.
+     */
+    private static boolean choosePlayFile(Entry e, java.util.function.IntPredicate wanted) {
+        List<FileView> files = files(e, e.handle.status(STATUS_FIELDS)).stream()
+                .map(f -> new FileView(f.index(), f.name(), f.size(), f.done(), wanted.test(f.index()), f.suspect())).toList();
+        int file = FileKind.playFile(files);
+        if (file == e.playFile) return false;
+        e.playFile = file;
+        e.playPiece = 0;
+        return true;
     }
 
     @Override
@@ -600,7 +617,7 @@ public final class TorrentEngine implements Downloads, AutoCloseable {
         }
         List<FileView> files = files(e, status);
         e.warning = FileKind.suspect(status.name(), files);
-        files.stream().filter(f -> FileKind.of(f.name()).plays()).max(Comparator.comparingLong(FileView::size)).ifPresent(f -> e.playFile = f.index());
+        e.playFile = FileKind.playFile(files);
         if (e.extras.takeAll) {
             e.extras.takeAll = false;
             e.settling = true;
