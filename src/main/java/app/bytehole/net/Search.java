@@ -3,6 +3,7 @@ package app.bytehole.net;
 import app.bytehole.core.Config;
 import app.bytehole.core.Json;
 import app.bytehole.core.Log;
+import app.bytehole.core.Settings;
 import app.bytehole.search.Provider;
 import app.bytehole.search.Providers;
 import app.bytehole.search.PythonPlugins;
@@ -65,15 +66,23 @@ public final class Search {
     private final Thumbs thumbs;
     private final PostDetails details;
     private final ResultFiles files = new ResultFiles(this::fetch);
+    /** The index this PC builds from the DHT, or null. It is only asked while the user has it switched on. */
+    private final Provider local;
     private volatile Status status = new Status(0, "", "all", false, List.of(), List.of(), List.of(), List.of());
 
-    public Search(Config config) {
+    public Search(Config config) { this(config, null); }
+
+    /** {@code local} is searched like a site, but only while the setting dhtIndex is on. */
+    public Search(Config config, Provider local) {
         this.config = config;
+        this.local = local;
         this.plugins = new PythonPlugins(config);
-        providers = new Providers(config, List.of(
+        List<Provider> coded = new ArrayList<>(List.of(
                 new ListProvider("fosstorrents", "FOSS Torrents", "Linux systems and open-source apps", "https://fosstorrents.com/feed/torrents.xml", config.beside("catalog-foss.txt")),
                 new ListProvider("academictorrents", "Academic Torrents", "Datasets, courses and papers", "https://academictorrents.com/database.xml", config.beside("catalog-academic.txt")),
                 new OpenFilms()));
+        if (local != null) coded.add(local);
+        providers = new Providers(config, coded);
         thumbs = new Thumbs(providers::fetchImage);
         details = new PostDetails(providers::fetchPage);
     }
@@ -133,6 +142,7 @@ public final class Search {
 
     private List<Provider> searched() {
         List<Provider> all = new ArrayList<>(providers.active());
+        if (local != null && !Settings.on(config, "dhtIndex")) all.remove(local);
         all.addAll(plugins.activeProviders());
         for (Source source : sources()) all.add(new Server(source));
         return all;
