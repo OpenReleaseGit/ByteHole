@@ -14,9 +14,13 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jsoup.Jsoup;
@@ -29,8 +33,10 @@ final class SiteProvider implements Provider {
     private static final Pattern SIZE = Pattern.compile("([\\d.,]+)\\s*([KMGTP]?)I?B?", Pattern.CASE_INSENSITIVE);
     private static final Pattern YEAR = Pattern.compile("\\b(19|20)\\d\\d\\b");
     private static final Pattern QUOTED_CONTAINS = Pattern.compile(":contains\\((['\"])(.*?)\\1\\)");
+    private static final Pattern TOPIC_ID = Pattern.compile("(?:^|[?&])t=(\\d+)(?:&|$)");
     private static final String CHALLENGE_MSG = "it requires a browser check (Cloudflare). Use Sign in with browser, or paste a browser cookie and User-Agent";
-    private static final int MAX_ROWS = 300;
+    private static final int MAX_ROWS = 500;
+    private static final int MAX_PAGES_HARD_CAP = 20;
 
     private final Definition site;
     private final Vault vault;
@@ -299,6 +305,12 @@ final class SiteProvider implements Provider {
 
     @Override
     public List<Result> search(String query) throws IOException, InterruptedException {
+        return search(query, "all", null, () -> false);
+    }
+
+    @Override
+    public List<Result> search(String query, String category, Consumer<List<Result>> onBatch, BooleanSupplier cancelled)
+            throws IOException, InterruptedException {
         ensureSignedIn();
         IOException lastError = null;
         for (URI base : candidateLinks()) {
@@ -308,7 +320,7 @@ final class SiteProvider implements Provider {
                     String cookie = saved().getOrDefault("cookie", "");
                     if (!cookie.isBlank()) browser.addCookies(base, cookie);
                 }
-                return searchAt(base, query);
+                return searchAt(base, query, onBatch, cancelled);
             } catch (SignInNeeded e) {
                 throw e;
             } catch (IOException e) {
@@ -318,7 +330,8 @@ final class SiteProvider implements Provider {
         throw lastError;
     }
 
-    private List<Result> searchAt(URI base, String query) throws IOException, InterruptedException {
+    private List<Result> searchAt(URI base, String query, Consumer<List<Result>> onBatch, BooleanSupplier cancelled)
+            throws IOException, InterruptedException {
         Map<String, Object> values = values(base), search = site.search();
         values.put("Query.Q", query);
         values.put("Query.Keywords", query);
@@ -327,8 +340,17 @@ final class SiteProvider implements Provider {
         List<Object> paths = new ArrayList<>(Definition.list(search.get("paths")));
         if (paths.isEmpty()) paths.add(Map.of("path", Definition.text(search.get("path"))));
 
+        Map<String, Object> pagination = Definition.map(search.get("pagination"));
+        String nextSelector = Definition.text(pagination.get("next"));
+        String pageParam = Definition.text(pagination.get("param"));
+        int maxPages = nextSelector.isEmpty() ? 1
+                : Math.clamp(parsePositiveInt(pagination.get("maxPages"), 10), 1, MAX_PAGES_HARD_CAP);
+        int maxResults = Math.clamp(parsePositiveInt(pagination.get("maxResults"), MAX_ROWS), 1, MAX_ROWS);
+
         List<Result> results = new ArrayList<>();
+        Set<String> seenKeys = new LinkedHashSet<>();
         for (Object each : paths) {
+            if (isCancelled(cancelled) || results.size() >= maxResults) break;
             Map<String, Object> path = Definition.map(each);
             boolean json = "json".equals(Definition.text(Definition.map(path.get("response")).get("type")));
             Browser.Page page = ask(base, path, values);
@@ -336,14 +358,143 @@ final class SiteProvider implements Provider {
             if (signedOut(page, json)) {
                 forget();
                 ensureSignedIn();
-                page = ask(activeLink, path, values(activeLink));
+                Map<String, Object> refreshed = values(activeLink);
+                refreshed.put("Query.Q", query);
+                refreshed.put("Query.Keywords", query);
+                refreshed.put("Keywords", Filters.apply(search.get("keywordsfilters"), query, refreshed, charset));
+                refreshed.put("Categories", List.of());
+                values = refreshed;
+                page = ask(activeLink, path, values);
                 if (Browser.isChallenge(page)) throw new SignInNeeded(CHALLENGE_MSG);
                 if (signedOut(page, json)) throw new SignInNeeded("it signed you out again right away");
             }
             if (page.status() != 200) throw new IOException("it answered with error " + page.status());
-            results.addAll(json ? jsonRows(page, values, query) : htmlRows(page, path, values, query));
+
+            if (json) {
+                List<Result> batch = dedupeAppend(results, seenKeys, jsonRows(page, values, query), maxResults);
+                emitBatch(onBatch, batch, cancelled);
+                continue;
+            }
+
+            Document document = parseDocument(page, path, values);
+            List<Result> batch = dedupeAppend(results, seenKeys, htmlRows(document, page.at(), values, query, maxResults - results.size()), maxResults);
+            emitBatch(onBatch, batch, cancelled);
+
+            if (nextSelector.isEmpty() || batch.isEmpty() || results.size() >= maxResults) continue;
+
+            Set<URI> visited = new LinkedHashSet<>();
+            visited.add(page.at());
+            long currentOffset = pageParam.isEmpty() ? -1 : queryLong(page.at(), pageParam, 0);
+            Map<String, String> headers = headers(search, values);
+            Browser.Page current = page;
+
+            for (int pageNum = 2; pageNum <= maxPages && results.size() < maxResults; pageNum++) {
+                if (isCancelled(cancelled) || Thread.currentThread().isInterrupted()) break;
+                URI nextUri = nextPageUri(document, current.at(), nextSelector, pageParam, currentOffset, visited);
+                if (nextUri == null) break;
+                visited.add(nextUri);
+                if (!pageParam.isEmpty()) currentOffset = queryLong(nextUri, pageParam, currentOffset + 1);
+
+                Browser.Page nextPage;
+                try {
+                    nextPage = browser.read(nextUri, headers);
+                } catch (IOException e) {
+                    Log.info("Stopped paginating " + site.name() + " at page " + pageNum + ": " + e);
+                    break;
+                }
+                if (Browser.isChallenge(nextPage) || signedOut(nextPage, false) || nextPage.status() != 200) {
+                    Log.info("Stopped paginating " + site.name() + " at page " + pageNum + " (status " + nextPage.status() + ")");
+                    break;
+                }
+                document = parseDocument(nextPage, path, values);
+                List<Result> nextBatch = dedupeAppend(results, seenKeys,
+                        htmlRows(document, nextPage.at(), values, query, maxResults - results.size()), maxResults);
+                if (nextBatch.isEmpty()) break;
+                emitBatch(onBatch, nextBatch, cancelled);
+                current = nextPage;
+            }
         }
         return results;
+    }
+
+    private static boolean isCancelled(BooleanSupplier cancelled) {
+        return cancelled != null && cancelled.getAsBoolean();
+    }
+
+    private static void emitBatch(Consumer<List<Result>> onBatch, List<Result> batch, BooleanSupplier cancelled) {
+        if (onBatch != null && !batch.isEmpty() && !isCancelled(cancelled)) {
+            onBatch.accept(List.copyOf(batch));
+        }
+    }
+
+    private static int parsePositiveInt(Object raw, int fallback) {
+        if (raw == null) return fallback;
+        long n = number(Definition.text(raw));
+        return n > 0 ? (int) Math.min(Integer.MAX_VALUE, n) : fallback;
+    }
+
+    private static List<Result> dedupeAppend(List<Result> target, Set<String> seenKeys, List<Result> incoming, int maxResults) {
+        List<Result> added = new ArrayList<>();
+        for (Result r : incoming) {
+            if (target.size() >= maxResults) break;
+            if (seenKeys.add(dedupeKey(r))) {
+                target.add(r);
+                added.add(r);
+            }
+        }
+        return added;
+    }
+
+    static String dedupeKey(Result r) {
+        String hash = InfoHash.of(r.link());
+        if (hash != null) return "ih:" + hash;
+        Matcher topic = TOPIC_ID.matcher(r.link());
+        if (topic.find()) return "t:" + topic.group(1);
+        return "link:" + r.link();
+    }
+
+    private static long queryLong(URI uri, String param, long fallback) {
+        if (uri == null || uri.getRawQuery() == null || param.isEmpty()) return fallback;
+        for (String part : uri.getRawQuery().split("&")) {
+            int eq = part.indexOf('=');
+            if (eq < 1) continue;
+            if (part.substring(0, eq).equalsIgnoreCase(param)) {
+                try {
+                    return Long.parseLong(part.substring(eq + 1));
+                } catch (NumberFormatException ignored) {
+                    return fallback;
+                }
+            }
+        }
+        return fallback;
+    }
+
+    private static URI nextPageUri(Document document, URI currentAt, String nextSelector, String pageParam, long currentOffset, Set<URI> visited) {
+        if (document == null || nextSelector.isEmpty()) return null;
+        URI best = null;
+        long bestOffset = Long.MAX_VALUE;
+        for (Element link : document.select(selector(nextSelector))) {
+            String href = link.attr("href").strip();
+            if (href.isEmpty() || href.startsWith("#") || href.regionMatches(true, 0, "javascript:", 0, 11)) continue;
+            URI resolved = resolveOrNull(currentAt, href);
+            if (resolved == null || visited.contains(resolved)) continue;
+            if (currentAt != null && currentAt.getHost() != null
+                    && !currentAt.getHost().equalsIgnoreCase(resolved.getHost())) continue;
+            if (pageParam.isEmpty()) return resolved;
+            long offset = queryLong(resolved, pageParam, -1);
+            if (offset > currentOffset && offset < bestOffset) {
+                bestOffset = offset;
+                best = resolved;
+            }
+        }
+        return best;
+    }
+
+    private Document parseDocument(Browser.Page page, Map<String, Object> path, Map<String, Object> values) throws IOException {
+        if (page.body() == null) return new Document(page.at().toString());
+        String text = Filters.apply(site.search().get("preprocessingfilters"), page.text(pageCharset(page)), values, charset);
+        boolean xml = "xml".equals(Definition.text(Definition.map(path.get("response")).get("type")));
+        return xml ? Jsoup.parse(text, page.at().toString(), Parser.xmlParser()) : Jsoup.parse(text, page.at().toString());
     }
 
     private Browser.Page ask(URI base, Map<String, Object> path, Map<String, Object> values) throws IOException, InterruptedException {
@@ -364,19 +515,16 @@ final class SiteProvider implements Provider {
         return "post".equalsIgnoreCase(Definition.text(path.get("method"))) ? browser.send(address, form, headers) : browser.read(withQuery(address, form), headers);
     }
 
-    private List<Result> htmlRows(Browser.Page page, Map<String, Object> path, Map<String, Object> values, String query) throws IOException {
-        if (page.body() == null) return List.of();
-        String text = Filters.apply(site.search().get("preprocessingfilters"), page.text(pageCharset(page)), values, charset);
-        boolean xml = "xml".equals(Definition.text(Definition.map(path.get("response")).get("type")));
-        Document document = xml ? Jsoup.parse(text, page.at().toString(), Parser.xmlParser()) : Jsoup.parse(text, page.at().toString());
+    private List<Result> htmlRows(Document document, URI at, Map<String, Object> values, String query, int limit) throws IOException {
+        if (document == null || limit <= 0) return List.of();
         Map<String, Object> rows = Definition.map(site.search().get("rows"));
         List<Element> found = new ArrayList<>(document.select(selector(Template.fill(Definition.text(rows.get("selector")), values))));
         int after = (int) Math.max(0, number(Definition.text(rows.get("after"))));
         List<Result> results = new ArrayList<>();
-        for (int i = 0; i < found.size() && results.size() < MAX_ROWS; i += after + 1) {
+        for (int i = 0; i < found.size() && results.size() < limit; i += after + 1) {
             Element row = found.get(i);
             for (int k = 1; k <= after && i + k < found.size(); k++) row.append(found.get(i + k).html());
-            add(results, row, null, page.at(), rows, values, query);
+            add(results, row, null, at, rows, values, query);
         }
         return results;
     }

@@ -33,6 +33,11 @@ search:
     nm: "{{ .Keywords }}"
     o: "10"
     s: "2"
+  pagination:
+    next: 'a.pg[href*="start="]'
+    param: start
+    maxPages: 10
+    maxResults: 500
   rows:
     selector: "table#tor-tbl > tbody > tr:has(a.tLink)"
   fields:

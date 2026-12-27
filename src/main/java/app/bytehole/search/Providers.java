@@ -27,6 +27,10 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 /**
  * Every place that can be searched: those written in code, the site files that come with the app or arrive between app
@@ -155,18 +159,43 @@ public final class Providers {
 
     /** Asks one provider within a category (for plugins/providers that support category-scoped searches). */
     public Answer ask(Provider provider, String query, String category, Duration most) {
+        return ask(provider, query, category, most, null, null);
+    }
+
+    /**
+     * Asks one provider with optional live page streaming ({@code onBatch}) and cooperative cancellation
+     * ({@code cancelled}). When earlier pages already streamed results and the time budget runs out during later
+     * pagination, the provider is marked healthy with the results already delivered rather than failing.
+     */
+    public Answer ask(Provider provider, String query, String category, Duration most,
+            Consumer<List<Result>> onBatch, BooleanSupplier cancelled) {
         Health before = health(provider);
         if (before.state() == State.RESTING) return new Answer(List.of(), provider.name() + " keeps failing, so it is resting for " + Math.max(1, (before.restUntil() - System.currentTimeMillis()) / 60_000) + " minutes.");
         Duration patience = limits.patience().compareTo(most) < 0 ? limits.patience() : most;
         String cat = category == null || category.isBlank() ? "all" : category;
         long start = System.nanoTime();
+        AtomicBoolean timedOut = new AtomicBoolean();
+        AtomicInteger streamed = new AtomicInteger();
+        BooleanSupplier stop = () -> timedOut.get() || (cancelled != null && cancelled.getAsBoolean());
+        Consumer<List<Result>> forward = onBatch == null ? null : batch -> {
+            if (batch != null && !batch.isEmpty() && !stop.getAsBoolean()) {
+                streamed.addAndGet(batch.size());
+                onBatch.accept(batch);
+            }
+        };
         CompletableFuture<Answer> answer = new CompletableFuture<>();
-        Thread.ofVirtual().name("provider-" + provider.id()).start(() -> {
+        Thread worker = Thread.ofVirtual().name("provider-" + provider.id()).start(() -> {
             try {
-                List<Result> found = provider.search(query, cat);
+                List<Result> found = provider.search(query, cat, forward, stop);
                 health.put(provider.id(), new Health(State.GOOD, (System.nanoTime() - start) / 1_000_000, found.size(), System.currentTimeMillis(), null, 0, 0));
                 answer.complete(new Answer(found, null));
             } catch (IOException | RuntimeException e) {
+                if (streamed.get() > 0) {
+                    Log.info("Stopped fetching more pages from " + provider.name() + ": " + e);
+                    health.put(provider.id(), new Health(State.GOOD, (System.nanoTime() - start) / 1_000_000, streamed.get(), System.currentTimeMillis(), null, 0, 0));
+                    answer.complete(new Answer(List.of(), null));
+                    return;
+                }
                 Log.info("Search at " + provider.name() + " failed: " + e);
                 String reason = reason(e);
                 failed(provider, e, reason, start);
@@ -176,9 +205,25 @@ public final class Providers {
             }
         });
         Answer late = new Answer(List.of(), provider.name() + " is taking too long. Try again in a minute.");
-        Answer got = answer.completeOnTimeout(late, patience.toMillis(), TimeUnit.MILLISECONDS).join();
-        if (got == late) failed(provider, null, "it took too long", start);
-        return got;
+        try {
+            return answer.get(patience.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (java.util.concurrent.TimeoutException e) {
+            timedOut.set(true);
+            worker.interrupt();
+            if (streamed.get() > 0) {
+                health.put(provider.id(), new Health(State.GOOD, (System.nanoTime() - start) / 1_000_000, streamed.get(), System.currentTimeMillis(), null, 0, 0));
+                return new Answer(List.of(), null);
+            }
+            failed(provider, null, "it took too long", start);
+            return late;
+        } catch (InterruptedException e) {
+            timedOut.set(true);
+            worker.interrupt();
+            Thread.currentThread().interrupt();
+            return new Answer(List.of(), null);
+        } catch (java.util.concurrent.ExecutionException e) {
+            return new Answer(List.of(), null);
+        }
     }
 
     private void failed(Provider provider, Exception e, String reason, long start) {

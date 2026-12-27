@@ -23,6 +23,7 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
@@ -648,5 +649,130 @@ class CloudflareAndBridgeTest {
         Providers.BrowserSignIn rtSignIn = withBridge.browserSignInForAddress("rutracker.org");
         assertTrue(rtSignIn.ok(), rtSignIn.said());
         assertEquals("https://rutracker.org/forum/login.php", openedSignInUrl.get());
+    }
+
+    @Test
+    void ruTrackerPaginationFollowsSearchIdStreamsDeduplicatesCapsAt500AndCancels(@TempDir Path dir) throws Exception {
+        String ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Edge/136.0";
+        String cookie = "cf_clearance=cf_ok; bb_session=sess_ok";
+        String searchId = "DrUmKiT999";
+        List<String> requestedQueries = java.util.Collections.synchronizedList(new ArrayList<>());
+
+        // Helper to generate one RuTracker tracker.php HTML page with N rows + pagination bar.
+        java.util.function.Function<int[], String> buildPage = spec -> {
+            int start = spec[0], count = spec[1], total = spec[2], duplicateTopic = spec[3];
+            StringBuilder sb = new StringBuilder("<html><head><title>RuTracker</title></head><body>");
+            sb.append("<a id='logged-in-username'>freeuser8082</a>");
+            sb.append("<p>Результатов поиска: ").append(total).append(" (max: 500)</p>");
+            sb.append("<div class='nav'>");
+            if (start > 0) {
+                sb.append("<a class='pg' href='tracker.php?search_id=").append(searchId).append("&amp;start=").append(Math.max(0, start - 50)).append("'>Пред.</a> ");
+            }
+            for (int off = 0; off < total; off += 50) {
+                int p = off / 50 + 1;
+                if (off == start) sb.append("<b>").append(p).append("</b> ");
+                else sb.append("<a class='pg' href='tracker.php?search_id=").append(searchId).append("&amp;start=").append(off).append("'>").append(p).append("</a> ");
+            }
+            if (start + 50 < total) {
+                sb.append("<a class='pg' href='tracker.php?search_id=").append(searchId).append("&amp;start=").append(start + 50).append("'>След.</a>");
+            }
+            sb.append("</div><table id='tor-tbl'><tbody>");
+            if (duplicateTopic > 0) {
+                sb.append("<tr><td><a class='f-name'>Samples</a></td><td><a class='tLink' href='viewtopic.php?t=").append(duplicateTopic)
+                        .append("'>Drumkit Pack ").append(duplicateTopic).append("</a></td>")
+                        .append("<td class='tor-size'><a class='tr-dl' href='dl.php?t=").append(duplicateTopic).append("'>1.2 GB ↓</a></td>")
+                        .append("<td class='seedmed'>15</td><td class='leechmed'>2</td></tr>");
+            }
+            for (int i = 0; i < count; i++) {
+                int tid = 1000 + start + i;
+                sb.append("<tr><td><a class='f-name'>Samples</a></td><td><a class='tLink' href='viewtopic.php?t=").append(tid)
+                        .append("'>Drumkit Pack ").append(tid).append("</a></td>")
+                        .append("<td class='tor-size'><a class='tr-dl' href='dl.php?t=").append(tid).append("'>500 MB ↓</a></td>")
+                        .append("<td class='seedmed'>").append(10 + (i % 50)).append("</td><td class='leechmed'>1</td></tr>");
+            }
+            sb.append("</tbody></table></body></html>");
+            return sb.toString();
+        };
+
+        AtomicInteger totalMode = new AtomicInteger(75);
+        HttpServer mockRt = startServer(x -> {
+            String path = x.getRequestURI().getPath();
+            String query = x.getRequestURI().getRawQuery();
+            String reqCookie = x.getRequestHeaders().getFirst("Cookie");
+            String reqUa = x.getRequestHeaders().getFirst("User-Agent");
+            if (reqCookie == null || !reqCookie.contains("bb_session=sess_ok") || !ua.equals(reqUa)) {
+                send(x, 403, "text/plain", "auth mismatch".getBytes(StandardCharsets.UTF_8));
+                return;
+            }
+            if ("/forum/index.php".equals(path)) {
+                send(x, 200, "text/html; charset=windows-1251",
+                        "<html><body><a id='logged-in-username'>freeuser8082</a></body></html>".getBytes(WIN1251));
+                return;
+            }
+            if ("/forum/tracker.php".equals(path)) {
+                requestedQueries.add(query == null ? "" : query);
+                int total = totalMode.get();
+                int start = 0;
+                if (query != null && query.contains("start=")) {
+                    for (String part : query.split("&")) {
+                        if (part.startsWith("start=")) start = Integer.parseInt(part.substring(6));
+                    }
+                    assertTrue(query.contains("search_id=" + searchId), "must keep search_id: " + query);
+                }
+                int count = Math.max(0, Math.min(50, total - start));
+                // Inject a duplicate of topic 1000 on page 2 to verify cross-page deduplication.
+                int dup = (total == 75 && start == 50) ? 1000 : 0;
+                send(x, 200, "text/html; charset=windows-1251",
+                        buildPage.apply(new int[] {start, count, total, dup}).getBytes(WIN1251));
+                return;
+            }
+            send(x, 404, "text/plain", "not found".getBytes(StandardCharsets.UTF_8));
+        });
+
+        String bundledYaml;
+        try (InputStream in = Definition.class.getResourceAsStream("/providers/rutracker.yml")) {
+            bundledYaml = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        // Use 0 requestDelay in the test copy so 10-page pagination completes in milliseconds.
+        String localYaml = bundledYaml
+                .replace("https://rutracker.org/", urlOf(mockRt))
+                .replace("requestDelay: 1", "requestDelay: 0");
+
+        Config config = new Config(dir.resolve("c"));
+        config.set("providerGapMs", "0");
+        config.set("providerCacheMinutes", "0");
+        Vault vault = new Vault(dir.resolve("v"));
+        SiteProvider rt = new SiteProvider(Definition.read(localYaml), vault, new Limits(config), WebBridge.NONE);
+        rt.configure(Map.of("cookie", cookie, "user_agent", ua));
+
+        // 1. 75 results (2 pages) with a duplicate row on page 2: streams page 1 (50) then page 2 (25) = 75 unique.
+        List<Integer> batchSizes = new ArrayList<>();
+        List<Result> res75 = rt.search("drumkit", "all", batch -> batchSizes.add(batch.size()), () -> false);
+        assertEquals(75, res75.size());
+        assertEquals(List.of(50, 25), batchSizes);
+        assertEquals(2, requestedQueries.size());
+        assertTrue(requestedQueries.get(1).contains("search_id=" + searchId) && requestedQueries.get(1).contains("start=50"));
+
+        // 2. 600 total results (12 pages available): stops cleanly at 500 results / 10 pages.
+        requestedQueries.clear();
+        totalMode.set(600);
+        List<Integer> bigBatches = new ArrayList<>();
+        List<Result> res500 = rt.search("drumkit", "all", batch -> bigBatches.add(batch.size()), () -> false);
+        assertEquals(500, res500.size());
+        assertEquals(10, bigBatches.size());
+        assertEquals(10, requestedQueries.size());
+        assertTrue(requestedQueries.get(9).contains("start=450"));
+
+        // 3. Cancellation after page 1 streams stops immediately without fetching page 2+.
+        requestedQueries.clear();
+        java.util.concurrent.atomic.AtomicBoolean cancel = new java.util.concurrent.atomic.AtomicBoolean();
+        List<Integer> cancelBatches = new ArrayList<>();
+        List<Result> cancelled = rt.search("drumkit", "all", batch -> {
+            cancelBatches.add(batch.size());
+            cancel.set(true);
+        }, cancel::get);
+        assertEquals(50, cancelled.size());
+        assertEquals(List.of(50), cancelBatches);
+        assertEquals(1, requestedQueries.size());
     }
 }

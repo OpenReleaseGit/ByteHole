@@ -50,13 +50,14 @@ public final class Search {
     }
 
     private static final String STORE = "searchSources";
-    private static final int MAX_RESULTS = 200;
+    private static final int MAX_RESULTS = 1000;
     private static final Duration PATIENCE = Duration.ofMinutes(2), SHORT_PATIENCE = Duration.ofSeconds(25);
 
     private final Config config;
     private final Providers providers;
     private final PythonPlugins plugins;
     private final Thumbs thumbs;
+    private final List<Thread> runningWorkers = new ArrayList<>();
     private volatile Status status = new Status(0, "", "all", false, List.of(), List.of(), List.of(), List.of());
 
     public Search(Config config) {
@@ -140,8 +141,10 @@ public final class Search {
     /** Starts a search across all categories. */
     public synchronized void start(String query) { start(query, "all"); }
 
-    /** Starts a category-aware search (e.g. qBittorrent categories). Results appear in {@link #status()} as each source answers. */
+    /** Starts a category-aware search (e.g. qBittorrent categories). Results appear in {@link #status()} as each page or source answers. */
     public synchronized void start(String query, String category) {
+        for (Thread previous : runningWorkers) previous.interrupt();
+        runningWorkers.clear();
         String text = query.strip();
         String cat = category == null || category.isBlank() ? "all" : category.strip().toLowerCase(java.util.Locale.ROOT);
         List<Provider> all = searched();
@@ -150,7 +153,15 @@ public final class Search {
         status = new Status(id, text, cat, !all.isEmpty(), List.of(), all.isEmpty() ? List.of("Every place to search is turned off.") : List.of(),
                 List.of(), all.stream().map(Provider::name).toList());
         for (Provider provider : all) {
-            Thread.ofVirtual().name("search").start(() -> merge(id, provider, providers.ask(provider, text, cat, PATIENCE)));
+            java.util.concurrent.atomic.AtomicBoolean streamed = new java.util.concurrent.atomic.AtomicBoolean();
+            Thread t = Thread.ofVirtual().name("search").start(() -> {
+                Providers.Answer ans = providers.ask(provider, text, cat, PATIENCE, batch -> {
+                    streamed.set(true);
+                    mergePartial(id, batch);
+                }, () -> status.id() != id);
+                merge(id, provider, ans, streamed.get());
+            });
+            runningWorkers.add(t);
         }
     }
 
@@ -180,10 +191,18 @@ public final class Search {
         return ranked.subList(0, Math.min(MAX_RESULTS, ranked.size()));
     }
 
-    private synchronized void merge(int id, Provider provider, Providers.Answer answer) {
+    private synchronized void mergePartial(int id, List<Result> batch) {
+        if (status.id() != id || batch == null || batch.isEmpty()) return;
+        List<Result> arrivals = new ArrayList<>(status.arrivals());
+        arrivals.addAll(batch);
+        status = new Status(id, status.query(), status.category(), status.running(),
+                best(status.query(), arrivals), status.problems(), List.copyOf(arrivals), status.waiting());
+    }
+
+    private synchronized void merge(int id, Provider provider, Providers.Answer answer, boolean alreadyStreamed) {
         if (status.id() != id) return;     // a newer search has started
         List<Result> arrivals = new ArrayList<>(status.arrivals());
-        arrivals.addAll(answer.found());
+        if (!alreadyStreamed && !answer.found().isEmpty()) arrivals.addAll(answer.found());
         List<String> problems = new ArrayList<>(status.problems()), waiting = new ArrayList<>(status.waiting());
         if (answer.problem() != null) problems.add(answer.problem());
         waiting.remove(provider.name());

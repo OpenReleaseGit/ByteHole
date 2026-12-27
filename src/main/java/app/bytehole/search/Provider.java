@@ -6,6 +6,8 @@ import app.bytehole.net.Web;
 import java.io.IOException;
 import java.net.URI;
 import java.util.List;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 /**
  * One place that can be searched. Most are {@link SiteProvider}s, described by a YAML file; anything a file cannot
@@ -29,6 +31,19 @@ public interface Provider {
     /** Category-aware search (e.g. qBittorrent categories like movies, tv, music, games, anime, software, books). */
     default List<Result> search(String query, String category) throws IOException, InterruptedException {
         return search(query);
+    }
+
+    /**
+     * Streaming, cancellable search. Multi-page providers invoke {@code onBatch} as each page arrives so the first
+     * page shows immediately, and stop fetching further pages when {@code cancelled} returns true.
+     */
+    default List<Result> search(String query, String category, Consumer<List<Result>> onBatch, BooleanSupplier cancelled)
+            throws IOException, InterruptedException {
+        List<Result> found = search(query, category);
+        if (onBatch != null && !found.isEmpty() && (cancelled == null || !cancelled.getAsBoolean())) {
+            onBatch.accept(found);
+        }
+        return found;
     }
 
     /** Turns a result of this provider into a torrent file or magnet link. */
