@@ -87,7 +87,7 @@ class DhtApiTest {
         assertEquals(Boolean.FALSE, dht.get("paused"));
         assertEquals("", dht.get("reason"));
         assertEquals(0, number(dht, "torrents") + number(dht, "files") + number(dht, "bytes") + number(dht, "queued") + number(dht, "perMinute"));
-        assertEquals(512L << 20, number(dht, "capBytes"));
+        assertEquals(512_000_000L, number(dht, "capBytes"));
 
         assertEquals(200, post("dht-choose?on=1"));
         assertTrue(Settings.on(config, "dhtIndex") && Settings.on(config, "dhtAsked"));
@@ -101,7 +101,7 @@ class DhtApiTest {
         assertEquals("Paused because your VPN is off. Nothing is sent until it is back.", dht.get("reason"));
 
         assertEquals(200, post("set?key=dhtIndexMb&value=64"));
-        assertEquals(64L << 20, number(dht(), "capBytes"));
+        assertEquals(64_000_000L, number(dht(), "capBytes"));
         assertEquals(400, post("set?key=dhtIndexMb&value=12"), "below what is allowed");
         assertEquals(400, post("set?key=dhtFetchPerMinute&value=1000"));
         assertEquals(200, post("set?key=dhtFetchPerMinute&value=240"));

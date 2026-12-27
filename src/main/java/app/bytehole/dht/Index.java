@@ -120,7 +120,12 @@ public final class Index implements AutoCloseable {
     public void clear() { put(new Clear()); }
 
     /** The most room the index may take. When it is over, the torrents seen least, and of those the oldest, make room. */
-    public void cap(long bytes) { capBytes = bytes; }
+    public void cap(long bytes) {
+        boolean less = bytes < capBytes;
+        capBytes = bytes;
+        // A smaller limit is acted on now rather than with the next torrent that happens to come in.
+        if (less) put(new Sync(new CompletableFuture<>()));
+    }
 
     /** Waits until everything handed in so far is written and any room to be made is made. */
     public void flush() {

@@ -55,7 +55,7 @@ public final class Indexer implements AutoCloseable {
                         long torrents, long files, long bytes, long capBytes, int queued, int perMinute) {
         /** For when there is no indexer at all. */
         public static State none(Config config) {
-            return new State(false, Settings.on(config, "dhtAsked"), false, false, "", 0, 0, 0, (long) Settings.number(config, "dhtIndexMb") << 20, 0, 0);
+            return new State(false, Settings.on(config, "dhtAsked"), false, false, "", 0, 0, 0, Settings.number(config, "dhtIndexMb") * 1_000_000L, 0, 0);
         }
 
         public void write(Json j) {
@@ -154,7 +154,7 @@ public final class Indexer implements AutoCloseable {
             lately = added.size();
         }
         return new State(on, Settings.on(config, "dhtAsked"), on && running, on && !why.isEmpty(), why,
-                stats.torrents(), stats.files(), stats.bytes(), (long) Settings.number(config, "dhtIndexMb") << 20, harvest.queued(), lately);
+                stats.torrents(), stats.files(), stats.bytes(), Settings.number(config, "dhtIndexMb") * 1_000_000L, harvest.queued(), lately);
     }
 
     /** The index as a place to search. It answers nothing while the index is off. */
@@ -200,7 +200,7 @@ public final class Indexer implements AutoCloseable {
     private void look() {
         if (closed) return;
         boolean on = Settings.on(config, "dhtIndex");
-        if (index != null) index.cap((long) Settings.number(config, "dhtIndexMb") << 20);
+        if (index != null) index.cap(Settings.number(config, "dhtIndexMb") * 1_000_000L);
         Pause.Around now = on ? around.get() : null;
         String why = !on ? "" : index == null ? BROKEN : Pause.reason(now);
         if (!on || !why.isEmpty()) {

@@ -72,7 +72,7 @@ class PauseTest {
         Indexer.State state = indexer.state();
         assertFalse(state.on() || state.asked() || state.running() || state.paused());
         assertEquals("", state.reason());
-        assertEquals(512L << 20, state.capBytes());
+        assertEquals(512_000_000L, state.capBytes());
 
         Settings.set(config, "dhtIndex", "true");
         Settings.set(config, "dhtFetchPerMinute", "45");
