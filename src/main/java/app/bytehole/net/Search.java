@@ -65,11 +65,13 @@ public final class Search {
     private final PythonPlugins plugins;
     private final Thumbs thumbs;
     private final PostDetails details;
+    private final Translate translate;
     private volatile Status status = new Status(0, "", "all", false, List.of(), List.of(), List.of(), List.of());
 
     public Search(Config config) {
         this.config = config;
         this.plugins = new PythonPlugins(config);
+        this.translate = new Translate(config);
         providers = new Providers(config, List.of(
                 new ListProvider("fosstorrents", "FOSS Torrents", "Linux systems and open-source apps", "https://fosstorrents.com/feed/torrents.xml", config.beside("catalog-foss.txt")),
                 new ListProvider("academictorrents", "Academic Torrents", "Datasets, courses and papers", "https://academictorrents.com/database.xml", config.beside("catalog-academic.txt")),
@@ -79,6 +81,14 @@ public final class Search {
     }
 
     public Status status() { return status; }
+
+    /** Title shown in search results: English when Google Translate has answered, otherwise the original. */
+    public String displayTitle(String title) { return translate.shown(title); }
+
+    /** Translates the current result titles. A Google failure leaves the originals in place. */
+    public void translateTitles() {
+        translate.translateNow(status.results().stream().map(Result::title).toList());
+    }
 
     public Providers providers() { return providers; }
 
