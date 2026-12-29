@@ -1,6 +1,7 @@
 // What opens under the bar at the top: search results, answers, feeds, and the places that are searched.
 import { $, action, make, size } from './util.js';
 import { demoSearch, demoFeeds, demoPostDetails } from './demo.js';
+import { currentLanguage, t } from './i18n.js';
 
 const GROUPS = { ALL: 'All', VIDEO: 'Video', AUDIO: 'Audio', GAME: 'Games', SOFTWARE: 'Software', SYSTEM: 'OS', BOOK: 'Books', DATA: 'Data', OTHER: 'Other' };
 const CATEGORIES = [
@@ -161,14 +162,14 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
       if (resultsRefs?.list?.isConnected && found?.query) updateResultsView();
       else draw();
     }
-    if (found?.running) timer = setTimeout(poll, 500);
+    if (found?.running || found?.translating) timer = setTimeout(poll, 500);
   }
 
   function header() {
     const tabs = make('div', 'tabs');
     tabs.setAttribute('role', 'tablist');
     for (const [key, label] of [['results', 'Results'], ['answers', 'Answers'], ['feeds', 'Feeds'], ['sources', 'Where to search']]) {
-      const btn = action(label, () => open(key), key === tab ? 'on' : '');
+      const btn = action(t(label), () => open(key), key === tab ? 'on' : '');
       btn.setAttribute('role', 'tab');
       btn.setAttribute('aria-selected', String(key === tab));
       tabs.append(btn);
@@ -412,7 +413,7 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
       catPills.setAttribute('aria-label', 'Filter by content type');
       for (const [key, label] of Object.entries(GROUPS)) {
         if (key !== 'ALL' && !counts[key]) continue;
-        const pill = action(label, () => { only = key; subOnly = 'ALL'; visibleLimit = PAGE_SIZE; updateResultsView(); }, 'pill' + (key === only ? ' on' : ''));
+        const pill = action(t(label), () => { only = key; subOnly = 'ALL'; visibleLimit = PAGE_SIZE; updateResultsView(); }, 'pill' + (key === only ? ' on' : ''));
         pill.dataset.type = key;
         pill.append(make('span', '', String(counts[key] || 0)));
         catPills.append(pill);
@@ -538,7 +539,7 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
   }
 
   async function loadPostDetails(r, panel) {
-    const key = `${found.id}:${r.n}`;
+    const key = `${found.id}:${r.n}:${currentLanguage()}`;
     if (detailsCache.has(key)) {
       renderPostPanel(r, panel, detailsCache.get(key));
       return;
@@ -586,7 +587,7 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
       headLinks.append(action('Copy magnet', (e) => { e.stopPropagation(); copyMagnet(r, null); }, 'post-link'));
     }
     if (r.page || d.sourceUrl) {
-      headLinks.append(action('Open original post ↗', (e) => { e.stopPropagation(); openSourcePage(r); }, 'post-link'));
+      headLinks.append(action(t('Open original post') + ' ↗', (e) => { e.stopPropagation(); openSourcePage(r); }, 'post-link'));
     }
     head.append(bylineWrap, headLinks);
     panel.append(head);
@@ -680,7 +681,7 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     const lightboxFacts = [typeText, r.size > 0 && size(r.size), r.year > 0 && String(r.year), r.popularity > 0 && short.format(r.popularity) + ' downloads', r.license, r.source].filter(Boolean);
 
     // Primary CTA
-    const get = action(added.has(r.n) ? 'Added' : 'Get', async (e) => {
+    const get = action(added.has(r.n) ? 'Added' : t('Get'), async (e) => {
       e.stopPropagation();
       added.add(r.n);
       get.disabled = true;

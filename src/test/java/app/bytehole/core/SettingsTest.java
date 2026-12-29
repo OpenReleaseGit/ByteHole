@@ -34,6 +34,10 @@ class SettingsTest {
         Config reopened = new Config(dir.resolve("settings.properties"));
         assertEquals("es", Settings.get(reopened, "language"));
         assertEquals("en", Settings.ALL.get("language").fallback());
+        assertTrue(Settings.set(config, "language", "ru"));
+        assertEquals("ru", Settings.get(config, "language"));
+        assertTrue(Settings.set(config, "language", "zh-CN"));
+        assertEquals("zh-CN", Settings.get(new Config(dir.resolve("settings.properties")), "language"));
     }
 
     @Test

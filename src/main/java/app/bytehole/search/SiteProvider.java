@@ -19,6 +19,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jsoup.Jsoup;
@@ -40,7 +44,9 @@ final class SiteProvider implements Provider {
     private final Charset charset;
     private volatile URI activeLink;
     private volatile List<Result> gathered = List.of();
+    private volatile Consumer<List<Result>> progress = rows -> {};
     private boolean signedIn;
+    static final int PAGE_CONCURRENCY = Browser.PAGE_CONCURRENCY;
 
     SiteProvider(Definition site, Vault vault, Limits limits) {
         this(site, vault, limits, WebBridge.fromEnvironment());
@@ -72,6 +78,8 @@ final class SiteProvider implements Provider {
     URI activeLink() { return activeLink; }
     /** Rows collected so far in the current search, so a timed-out wait can still keep them. */
     List<Result> gathered() { return gathered; }
+
+    void watch(Consumer<List<Result>> progress) { this.progress = progress == null ? rows -> {} : progress; }
 
     /** What the user filled in, as long as the site is still at the address it was filled in for. */
     private Map<String, String> saved() {
@@ -341,24 +349,89 @@ final class SiteProvider implements Provider {
         for (Object each : paths) {
             Map<String, Object> path = Definition.map(each);
             boolean json = "json".equals(Definition.text(Definition.map(path.get("response")).get("type")));
-            for (int pageIndex = 0; pageIndex < pageCount && results.size() < cap; pageIndex++) {
-                Map<String, Object> asked = path;
-                if (pageIndex > 0) {
-                    if (pageParam.isEmpty()) break;
-                    asked = laterPage(path, pageParam, pageIndex * pageSize);
-                }
-                Browser.Page page = fetchSearchPage(base, asked, values, json);
-                List<Result> rows = json ? jsonRows(page, values, query) : htmlRows(page, asked, values, query);
-                int before = results.size();
-                for (Result row : rows) {
-                    if (results.size() >= cap) break;
-                    if (seen.add(row.link())) results.add(row);
-                }
-                gathered = List.copyOf(results);
-                if (rows.isEmpty() || results.size() == before) break;
-            }
+            Browser.Page first = fetchSearchPage(base, path, values, json, false);
+            List<Result> firstRows = json ? jsonRows(first, values, query) : htmlRows(first, path, values, query);
+            addRows(results, seen, firstRows, cap);
+            publish(results);
+            if (pageParam.isEmpty() || pageCount <= 1 || firstRows.isEmpty() || results.size() >= cap) continue;
+            fetchLaterPages(base, path, values, query, json, pageParam, pageSize, pageCount, cap, results, seen);
         }
         return results;
+    }
+
+    /** Later pages go out together, with a cap so the site is not flooded. Rows are published in page order. */
+    private void fetchLaterPages(URI base, Map<String, Object> path, Map<String, Object> values, String query, boolean json,
+                                 String pageParam, int pageSize, int pageCount, int cap, List<Result> results, Set<String> seen)
+            throws IOException, InterruptedException {
+        @SuppressWarnings("unchecked")
+        List<Result>[] pages = new List[pageCount];
+        AtomicBoolean stop = new AtomicBoolean();
+        IOException[] failure = new IOException[1];
+        try (ExecutorService pool = Executors.newFixedThreadPool(PAGE_CONCURRENCY)) {
+            int submitted = 0;
+            for (int pageIndex = 1; pageIndex < pageCount && submitted < PAGE_CONCURRENCY; pageIndex++, submitted++) {
+                submitPage(pool, pages, stop, failure, base, path, values, query, json, pageParam, pageSize, pageIndex);
+            }
+            int nextSubmit = 1 + submitted;
+            for (int next = 1; next < pageCount; next++) {
+                List<Result> rows;
+                synchronized (pages) {
+                    while (pages[next] == null && failure[0] == null && !Thread.currentThread().isInterrupted()) pages.wait(50);
+                    rows = pages[next];
+                }
+                if (rows == null) break;
+                int before = results.size();
+                addRows(results, seen, rows, cap);
+                publish(results);
+                if (rows.isEmpty() || results.size() == before || results.size() >= cap) {
+                    stop.set(true);
+                    break;
+                }
+                if (nextSubmit < pageCount) {
+                    submitPage(pool, pages, stop, failure, base, path, values, query, json, pageParam, pageSize, nextSubmit++);
+                }
+            }
+        }
+        if (failure[0] != null && results.size() <= 0) throw failure[0];
+    }
+
+    private void submitPage(ExecutorService pool, List<Result>[] pages, AtomicBoolean stop, IOException[] failure,
+                            URI base, Map<String, Object> path, Map<String, Object> values, String query, boolean json,
+                            String pageParam, int pageSize, int pageIndex) {
+        pool.submit(() -> {
+            if (stop.get()) {
+                synchronized (pages) { pages[pageIndex] = List.of(); pages.notifyAll(); }
+                return;
+            }
+            try {
+                Map<String, Object> asked = laterPage(path, pageParam, pageIndex * pageSize);
+                Browser.Page page = fetchSearchPage(base, asked, values, json, true);
+                List<Result> rows = json ? jsonRows(page, values, query) : htmlRows(page, asked, values, query);
+                synchronized (pages) { pages[pageIndex] = rows; pages.notifyAll(); }
+            } catch (IOException e) {
+                synchronized (pages) {
+                    if (failure[0] == null) failure[0] = e;
+                    pages[pageIndex] = List.of();
+                    pages.notifyAll();
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                stop.set(true);
+                synchronized (pages) { pages[pageIndex] = List.of(); pages.notifyAll(); }
+            }
+        });
+    }
+
+    private static void addRows(List<Result> results, Set<String> seen, List<Result> rows, int cap) {
+        for (Result row : rows) {
+            if (results.size() >= cap) break;
+            if (seen.add(row.link())) results.add(row);
+        }
+    }
+
+    private void publish(List<Result> results) {
+        gathered = List.copyOf(results);
+        progress.accept(gathered);
     }
 
     /** Later pages keep the same path and add the site's offset parameter, such as RuTracker's {@code start}. */
@@ -371,12 +444,18 @@ final class SiteProvider implements Provider {
     }
 
     private Browser.Page fetchSearchPage(URI base, Map<String, Object> path, Map<String, Object> values, boolean json) throws IOException, InterruptedException {
-        Browser.Page page = ask(base, path, values);
+        return fetchSearchPage(base, path, values, json, false);
+    }
+
+    private Browser.Page fetchSearchPage(URI base, Map<String, Object> path, Map<String, Object> values, boolean json, boolean together) throws IOException, InterruptedException {
+        Browser.Page page = ask(base, path, values, together);
         if (Browser.isChallenge(page)) throw new SignInNeeded(CHALLENGE_MSG);
         if (signedOut(page, json)) {
-            forget();
-            ensureSignedIn();
-            page = ask(activeLink, path, values(activeLink));
+            synchronized (this) {
+                forget();
+                ensureSignedIn();
+                page = ask(activeLink, path, values(activeLink), together);
+            }
             if (Browser.isChallenge(page)) throw new SignInNeeded(CHALLENGE_MSG);
             if (signedOut(page, json)) throw new SignInNeeded("it signed you out again right away");
         }
@@ -390,6 +469,10 @@ final class SiteProvider implements Provider {
     }
 
     private Browser.Page ask(URI base, Map<String, Object> path, Map<String, Object> values) throws IOException, InterruptedException {
+        return ask(base, path, values, false);
+    }
+
+    private Browser.Page ask(URI base, Map<String, Object> path, Map<String, Object> values, boolean together) throws IOException, InterruptedException {
         Map<String, Object> search = site.search(), safe = new HashMap<>(values);
         for (String key : new String[] {"Keywords", "Query.Q", "Query.Keywords"}) safe.put(key, URLEncoder.encode(Definition.text(values.get(key)), charset).replace("+", "%20"));
         URI address = resolve(base, Template.fill(Definition.text(path.get("path")), safe));
@@ -404,7 +487,9 @@ final class SiteProvider implements Provider {
         String form = encoded(inputs);
         if (!raw.isEmpty()) form = form.isEmpty() ? raw.toString() : form + "&" + raw;
         Map<String, String> headers = headers(search, values);
-        return "post".equalsIgnoreCase(Definition.text(path.get("method"))) ? browser.send(address, form, headers) : browser.read(withQuery(address, form), headers);
+        if ("post".equalsIgnoreCase(Definition.text(path.get("method")))) return browser.send(address, form, headers);
+        URI queryAddress = withQuery(address, form);
+        return together ? browser.readTogether(queryAddress, headers) : browser.read(queryAddress, headers);
     }
 
     private List<Result> htmlRows(Browser.Page page, Map<String, Object> path, Map<String, Object> values, String query) throws IOException {

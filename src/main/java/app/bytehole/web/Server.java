@@ -368,6 +368,7 @@ public final class Server implements AutoCloseable {
                 downloads.settingsChanged();
                 if (q.get("key").equals("phoneRemote")) openPhone();
                 if (q.get("key").equals("voice")) assistant.voice().settingChanged();
+                if (q.get("key").equals("language")) search.languageChanged();
             }
             case "folder" -> {
                 if ("watch".equals(q.get("for"))) watchFolder(q.getOrDefault("path", ""));
@@ -652,7 +653,8 @@ public final class Server implements AutoCloseable {
     private String searchState() {
         Search.Status s = search.status();
         search.translateTitles();
-        Json j = new Json().object().put("id", s.id()).put("query", s.query()).put("category", s.category()).put("running", s.running());
+        Json j = new Json().object().put("id", s.id()).put("query", s.query()).put("category", s.category()).put("running", s.running())
+                .put("translating", search.translating());
         j.key("results").array();
         // Links stay here: some carry the key of the user's own search server.
         Map<Search.Result, Integer> places = new HashMap<>();

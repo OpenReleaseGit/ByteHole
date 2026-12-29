@@ -11,6 +11,7 @@ import { createStrip } from './strip.js';
 import { createAssistant, isQuestion } from './assistant.js';
 import { createUpdater } from './update.js';
 import qrcode from './vendor/qrcode.js';
+import { LANGUAGE_CHOICES, setLanguage, t } from './i18n.js';
 
 const params = new URLSearchParams(location.search);
 const demo = params.has('demo') ? Object.fromEntries(params) : null;
@@ -58,6 +59,8 @@ async function refresh() {
   try {
     const next = demo ? demoState((performance.now() - started) / 1000, demo) : await (await fetch('/api/state')).json();
     if (demo && state) next.settings = state.settings;
+    const language = next.settings?.language || 'en';
+    if (!state || state.settings?.language !== language) applyChrome(language);
     state = next;
     render();
   } catch {
@@ -395,8 +398,6 @@ const TABS = {
     ['maxConnections', 'Connections at once', 'More peers means more sources. Weak routers may want 300 to 500.', 'number'],
   ]],
   search: ['Search', 'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5 20 20', [
-    ['#', 'Language'],
-    ['language', 'Language', 'Saved for later. Result titles are translated to English for now.', { en: 'English', es: 'Spanish', fr: 'French', de: 'German', pt: 'Portuguese', it: 'Italian', ru: 'Russian', ja: 'Japanese', 'zh-CN': 'Chinese', ko: 'Korean', ar: 'Arabic', hi: 'Hindi' }],
     ['#', 'Limits for each site'],
     ['providerSeconds', 'Give up on a site after', 'Seconds. The other sites carry on meanwhile.', 'number'],
     ['providerCacheMinutes', 'Remember pages for', 'Minutes. Searching again within that time does not ask the site twice. 0 always asks.', 'number'],
@@ -433,6 +434,7 @@ const TABS = {
   assistant: ['Assistant', 'M12 4l1.7 4.8 4.8 1.7-4.8 1.7L12 17l-1.7-4.8-4.8-1.7 4.8-1.7zM18.5 16v4M16.5 18h4', []],     // its rows come from assistant.js
   app: ['App', 'M4 5h16v11H4zM9 20h6M12 16v4', [
     ['#', 'This PC'],
+    ['language', 'System Language', 'The menus, search titles and torrent details use this language.', LANGUAGE_CHOICES],
     ['startup'],
     ['default'],
     ['keepAwake', 'Keep the PC awake while downloading'],
@@ -452,21 +454,39 @@ function field(title, hint) {
   const row = document.createElement('div');
   row.className = 'field';
   row.innerHTML = '<div><b></b><p></p></div>';
-  row.querySelector('b').textContent = title;
-  row.querySelector('p').textContent = hint || '';
+  row.querySelector('b').textContent = t(title);
+  row.querySelector('p').textContent = t(hint || '');
   return row;
 }
 function set(key, value) {
   state.settings[key] = String(value);
   send('set', { key, value });
+  if (key === 'language') { applyChrome(String(value)); renderSettings(true); discover.redraw('results'); }
   if (['folderGuard', 'gentle', 'vpnGuard', 'phoneRemote', 'topDock'].includes(key)) renderSettings(true);
   if (key === 'topDock') shell(value === true || value === 'true' ? 'autodock-on' : 'autodock-off');
   if (key === 'closeToTray') shell(value === true || value === 'true' ? 'tray-on' : 'tray-off');
 }
 
+function applyChrome(language) {
+  setLanguage(language);
+  document.querySelectorAll('#dock span').forEach((label) => {
+    if (!label.dataset.label) label.dataset.label = label.textContent;
+    label.textContent = t(label.dataset.label);
+  });
+  const omni = $('omni-input');
+  omni.placeholder = t('Search, ask, or paste a magnet link');
+  omni.setAttribute('aria-label', omni.placeholder);
+  text($('hint'), t('Drop a torrent here, or search for something above'));
+  document.querySelectorAll('#settings-tabs button').forEach((tab) => {
+    const name = TABS[tab.dataset.tab][0];
+    tab.innerHTML = `<svg viewBox="0 0 24 24"><path d="${TABS[tab.dataset.tab][1]}"/></svg>${t(name)}`;
+  });
+  if (!$('settings').hidden) renderSettings(true);
+}
+
 function settingRow([key, title, hint, kind, when]) {
   const s = state.settings;
-  if (key === '#') return make('h3', '', title);
+  if (key === '#') return make('h3', '', t(title));
   if (when && !when(s)) return null;
   let row;
   if (key === 'folder') {
@@ -521,7 +541,7 @@ function settingRow([key, title, hint, kind, when]) {
   } else if (typeof kind === 'object') {
     row = field(title, hint);
     const choice = document.createElement('select');
-    for (const [value, label] of Object.entries(kind)) choice.append(new Option(label, value, false, s[key] === value));
+    for (const [value, label] of Object.entries(kind)) choice.append(new Option(t(label), value, false, s[key] === value));
     choice.addEventListener('change', () => set(key, choice.value));
     row.append(choice);
   } else {
@@ -569,7 +589,7 @@ function renderSettings(rebuild) {
     providers.draw(sites);
   }
   body.scrollTop = scrolled;
-  text($('settings-title'), TABS[settingsTab][0]);
+  text($('settings-title'), t(TABS[settingsTab][0]));
   document.querySelectorAll('#settings-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === settingsTab));
 }
 
@@ -587,7 +607,7 @@ $('settings-tabs').append(...Object.entries(TABS).map(([id, [name, icon]]) => {
     $('settings-body').scrollTop = 0;
   });
   tab.dataset.tab = id;
-  tab.innerHTML = `<svg viewBox="0 0 24 24"><path d="${icon}"/></svg>${name}`;
+  tab.innerHTML = `<svg viewBox="0 0 24 24"><path d="${icon}"/></svg>${t(name)}`;
   return tab;
 }));
 
