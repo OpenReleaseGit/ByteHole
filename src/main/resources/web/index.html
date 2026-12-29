@@ -85,25 +85,16 @@
 <aside id="detail" class="glass drawer right" hidden>
   <header><span id="d-phase" class="badge"></span><button class="x" data-close>×</button></header>
   <h2 id="d-name"></h2>
-  <div id="d-alert" class="warning confirm" hidden><p></p>
-    <p>Leave it if you do not know the file. If you are sure it is safe, restore it in Windows Security, then check the files again. Checking without restoring downloads it again.</p>
-    <span class="pair"><button data-op="defender">Open Windows Security</button><button data-op="recheck">Check files again</button><button data-op="alert-dismiss">Dismiss</button></span></div>
-  <div class="bar"><i id="d-bar"></i></div>
-  <p class="row"><b id="d-percent"></b><span id="d-size" class="faint"></span></p>
-  <dl id="d-stats"></dl>
-  <div id="d-verdict"><i class="dot"></i><div><b id="d-headline"></b><p id="d-why" class="faint"></p></div></div>
-  <p id="d-warning" class="warning" hidden></p>
-  <div id="d-speeds-box" hidden><canvas id="d-speeds"></canvas><p id="d-speeds-text" class="faint"></p></div>
+  <div id="d-progress">
+    <p class="row"><b id="d-percent"></b><span id="d-left"></span></p>
+    <div class="bar"><i id="d-bar"></i></div>
+    <p class="row faint"><span id="d-size"></span><span id="d-finish"></span></p>
+  </div>
   <div id="d-actions">
     <button data-op="play" id="d-play" class="primary"></button>
     <button data-op="toggle" id="d-toggle"></button>
     <button data-op="open">Open folder</button>
-    <button data-op="first" id="d-first">Go first</button>
-    <button data-op="relocate" id="d-relocate">Move to ByteHole folder</button>
-    <button data-op="hunt">Find peers</button>
-    <button data-op="find-matching" id="d-match">Find matching torrents</button>
-    <button data-op="recheck">Recheck</button>
-    <button data-op="remove" class="danger">Remove</button>
+    <button data-op="more" id="d-more"><svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></button>
   </div>
   <div id="d-confirm" hidden>
     <span>Remove it from ByteHole?</span>
@@ -111,10 +102,19 @@
     <button data-op="remove-all" class="danger">Delete the files too</button>
     <button data-op="remove-cancel" class="ghost">Cancel</button>
   </div>
+  <div id="d-alert" class="warning confirm" hidden><p></p>
+    <p>Leave it if you do not know the file. If you are sure it is safe, restore it in Windows Security, then check the files again. Checking without restoring downloads it again.</p>
+    <span class="pair"><button data-op="defender">Open Windows Security</button><button data-op="recheck">Check files again</button><button data-op="alert-dismiss">Dismiss</button></span></div>
+  <p id="d-warning" class="warning" hidden></p>
+  <div id="d-verdict"><i class="dot"></i><div><b id="d-headline"></b><p id="d-why" class="faint"></p></div></div>
+  <div id="d-speed">
+    <dl id="d-tiles"></dl>
+    <div id="d-speeds-box" hidden><canvas id="d-speeds"></canvas><p id="d-speeds-text" class="faint"></p></div>
+  </div>
+  <dl id="d-stats"></dl>
+  <button data-op="files" id="d-files"><span></span><em></em><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>
+  <div id="d-place"><span class="faint"></span><p id="d-where"></p><button data-op="relocate" id="d-relocate" class="ghost">Move to ByteHole folder</button></div>
   <div id="d-old" hidden><p class="faint"></p><button data-op="delete-old" class="ghost">Delete old copy</button></div>
-  <p id="d-where" class="faint"></p>
-  <h3 id="d-files-title">Files</h3>
-  <div id="d-files"></div>
 </aside>
 
 <section id="review" class="veil" hidden>

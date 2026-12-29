@@ -97,14 +97,35 @@ body.empty #speed-detail, body:not(.empty) #hint { display: none; }
 .badge { font: 600 10.5px Barlow; letter-spacing: .14em; text-transform: uppercase; padding: 4px 10px; border-radius: 99px; background: var(--raised); color: var(--cyan); }
 .bar { height: 6px; border-radius: 9px; background: var(--raised); overflow: hidden; }
 .bar i { display: block; height: 100%; width: 0; border-radius: 9px; background: var(--pink); transition: width .6s; }
-#d-percent { font: 400 22px Michroma; }
-#d-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; }
-#d-stats dt { font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); }
-#d-stats dd { font-weight: 500; font-size: 15px; font-variant-numeric: tabular-nums; }
-#d-verdict { display: flex; gap: 11px; padding: 12px; border-radius: 12px; background: var(--raised); }
+#detail { gap: 16px; padding: 18px 20px 20px; }
+#detail > * { flex-shrink: 0; }   /* a long panel scrolls instead of squeezing its parts */
+#d-name { margin-top: -6px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+#d-progress { display: grid; gap: 8px; font-size: 13px; font-variant-numeric: tabular-nums; }
+#d-progress .row { align-items: baseline; }
+#d-percent { font: 600 30px/1 Barlow; letter-spacing: -.01em; }
+#d-left { font-weight: 500; font-size: 15px; }
+#d-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+#d-tiles dt, #d-stats dt { font-size: 12.5px; color: var(--faint); }
+#d-tiles dd { font-weight: 600; font-size: 15.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#d-speed { display: grid; gap: 12px; padding-top: 14px; border-top: 1px solid var(--line); }
+#d-stats { border-top: 1px solid var(--line); padding-top: 9px; }
+#d-stats div { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; padding: 5px 0; }
+#d-stats dt { font-size: 13px; }
+#d-stats dd { font-weight: 500; font-size: 13.5px; text-align: end; font-variant-numeric: tabular-nums; }
+#d-verdict { display: flex; gap: 11px; font-size: 13px; }
+#d-verdict b { font-weight: 600; font-size: 14px; }
 #d-verdict .dot { margin-top: 6px; }
-#d-where { font-size: 12.5px; overflow-wrap: anywhere; user-select: text; }
+#d-files { display: flex; align-items: center; gap: 8px; padding: 12px 0; border-block: 1px solid var(--line); font-size: 13.5px; font-weight: 500; }
+#d-files em { margin-inline-start: auto; font-style: normal; font-weight: 400; font-size: 13px; color: var(--faint); }
+#d-files:hover em { color: var(--ink); }
+#d-files svg, .fold { flex: none; width: 15px; height: 15px; fill: none; stroke: var(--faint); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#d-place { display: grid; gap: 2px; justify-items: start; font-size: 13px; }
+#d-place button { margin-top: 8px; }
+#d-where { overflow-wrap: anywhere; user-select: text; }
 #d-old { display: grid; gap: 8px; justify-items: start; }
+#d-actions button { flex: 1; height: 36px; white-space: nowrap; }
+#d-actions #d-more { flex: none; width: 36px; padding: 0; display: grid; place-items: center; }
+#d-more svg { width: 18px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; }
 #d-actions, #d-confirm { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
 #d-confirm span { flex-basis: 100%; }
 #d-actions button, #d-confirm button, .ghost, .primary, .field button:not(.switch) { height: 32px; padding: 0 13px; border-radius: 9px; background: var(--raised); font-weight: 500; font-size: 13px; transition: background .15s; }
@@ -129,14 +150,32 @@ body.listing #readout { display: none; }
 #totals { flex: 1; display: flex; flex-wrap: wrap; gap: 8px 38px; }
 #totals dt { font-size: 12.5px; color: var(--faint); }
 #totals dd { font-weight: 600; font-size: 20px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.columns, .item { display: grid; grid-template-columns: minmax(0, 1fr) var(--bar, 190px) 128px 88px 84px 138px 78px var(--act,) 32px; gap: 18px; align-items: center; padding: 0 14px; }
+.columns, .item { display: grid; grid-template-columns: minmax(0, 1fr) var(--bar, 190px) 128px 88px 84px 138px 78px var(--act,) 32px; gap: 0 18px; align-items: center; padding: 0 14px; }
 .columns { font-size: 12.5px; color: var(--faint); overflow: hidden; }
 .columns, #list-rows { scrollbar-gutter: stable; scrollbar-width: thin; }   /* the headings keep in line when the rows scroll */
 #list-rows { flex: 1; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--hover) transparent; }
-.item { cursor: pointer; min-height: 62px; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.item { cursor: pointer; grid-template-rows: 61px; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .item:hover { background: var(--raised); }
+.fold { margin-inline-end: -4px; transition: transform .18s; }
+.item:hover .fold, .item.picked .fold { stroke: var(--ink); }
+.item.picked .fold { transform: rotate(90deg); }
 .item.picked { background: var(--raised); box-shadow: inset 3px 0 var(--pink); }
 .item > span { font-weight: 500; }
+/* The files of the open download, in line with its name. */
+.files { grid-column: 1 / -1; min-width: 0; margin: 0 0 14px 52px; cursor: default; animation: fade .2s; }
+.files header { display: flex; align-items: center; justify-content: space-between; min-height: 32px; padding: 0; font-size: 13px; color: var(--faint); }
+#list .files header { min-height: 32px; padding: 0; }
+.files header .ghost { height: 28px; color: var(--ink); }
+.parts { max-height: 300px; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--hover) transparent; }
+.part { display: grid; grid-template-columns: 18px minmax(0, 1fr) minmax(40px, 110px) 40px 72px; gap: 12px; align-items: center; min-height: 36px; padding-inline: 2px 8px; border-top: 1px solid var(--line); font-size: 13.5px; cursor: pointer; }
+.part > span { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.files .part b { flex: 0 1 auto; min-width: 0; font-weight: 500; font-size: 13.5px; }
+.part small { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.part .bar { height: 5px; }
+.part em { font-style: normal; font-size: 13px; color: var(--faint); text-align: end; }
+.files .part:hover b { color: #fff; }
+.part.skipped b, .part.skipped .bar { opacity: .5; }
+.files .part.suspect b { color: var(--amber); }
 .item .name { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .item b { font-weight: 600; font-size: 15px; overflow: hidden; text-overflow: ellipsis; }
 /* The Actions column is there only while a download needs something. */
@@ -156,7 +195,7 @@ body.listing #readout { display: none; }
 .item[data-phase=paused] .bar, .item[data-phase=queued] .bar { opacity: .55; }
 .item[data-phase=failed] .when { color: var(--red); }
 @container (max-width: 1000px) {
-  .columns, .item { grid-template-columns: minmax(0, 1fr) 150px 128px 80px 76px var(--act,) 32px; gap: 14px; }
+  .columns, .item { grid-template-columns: minmax(0, 1fr) 150px 128px 80px 76px var(--act,) 32px; gap: 0 14px; }
   .extra { display: none; }
 }
 @container (max-width: 700px) {
@@ -471,8 +510,9 @@ button:disabled { opacity: .55; cursor: default; }
 .quick:hover { background: var(--pink); color: var(--dark); }
 .item.dragged { opacity: .4; }
 #d-speeds { width: 100%; height: 64px; display: block; border-radius: 8px; background: var(--space); }
-#d-speeds-text { font-size: 12px; margin-top: 5px; }
+#d-speeds-text { font-size: 12.5px; margin-top: 6px; }
 #d-actions #d-play { flex-basis: 100%; background: var(--pink); }
+#d-actions #d-play:hover { background: #fff; }
 #link-card { gap: 6px; }
 #checks { display: grid; margin-top: 8px; }
 .check { display: flex; align-items: center; gap: 12px; min-height: 62px; padding: 10px 0; border-top: 1px solid var(--line); }
