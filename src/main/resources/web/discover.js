@@ -1,7 +1,7 @@
 // What opens under the bar at the top: search results, answers, feeds, and the places that are searched.
 import { $, action, make, size } from './util.js';
 import { demoSearch, demoFeeds, demoPostDetails } from './demo.js';
-import { currentLanguage, t } from './i18n.js';
+import { currentLanguage, t, tf } from './i18n.js';
 
 const GROUPS = { ALL: 'All', VIDEO: 'Video', AUDIO: 'Audio', GAME: 'Games', SOFTWARE: 'Software', SYSTEM: 'OS', BOOK: 'Books', DATA: 'Data', OTHER: 'Other' };
 const CATEGORIES = [
@@ -48,10 +48,10 @@ const PAGE_SIZE = 60;
 const short = new Intl.NumberFormat('en', { notation: 'compact' });
 
 function iconSvgFor(r) {
-  if (r.type === 'SOFTWARE' && r.sub === 'Audio plugin') return ICONS.PLUGIN;
-  if (r.type === 'AUDIO' && r.sub === 'Sample pack') return ICONS.SAMPLE;
-  if (r.type === 'AUDIO' && r.sub === 'Audiobook') return ICONS.AUDIOBOOK;
-  if (r.type === 'VIDEO' && r.sub === 'TV series') return ICONS.TV;
+  if (r.type === 'SOFTWARE' && r.sub === t('Audio plugin')) return ICONS.PLUGIN;
+  if (r.type === 'AUDIO' && r.sub === t('Sample pack')) return ICONS.SAMPLE;
+  if (r.type === 'AUDIO' && r.sub === t('Audiobook')) return ICONS.AUDIOBOOK;
+  if (r.type === 'VIDEO' && r.sub === t('TV series')) return ICONS.TV;
   return ICONS[r.type] || ICONS.OTHER;
 }
 
@@ -103,7 +103,7 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     $('lb-meta').textContent = facts.join('  ·  ');
     const btn = $('lb-get');
     const isAdded = added.has(r.n);
-    btn.textContent = isAdded ? 'Added' : 'Get';
+    btn.textContent = isAdded ? t('Added') : t('Get');
     btn.disabled = isAdded;
     lightbox.hidden = false;
     $('lb-close').focus();
@@ -119,18 +119,18 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
       const btn = $('lb-get');
       added.add(r.n);
       btn.disabled = true;
-      btn.textContent = 'Added';
+      btn.textContent = t('Added');
       if (lbRowGet?.isConnected) {
         lbRowGet.disabled = true;
-        lbRowGet.textContent = 'Added';
+        lbRowGet.textContent = t('Added');
       }
       if (await send('grab', { search: found.id, n: r.n })) return;
       added.delete(r.n);
       btn.disabled = false;
-      btn.textContent = 'Get';
+      btn.textContent = t('Get');
       if (lbRowGet?.isConnected) {
         lbRowGet.disabled = false;
-        lbRowGet.textContent = 'Get';
+        lbRowGet.textContent = t('Get');
       }
       toast('That result is gone. Search again.');
     });
@@ -168,14 +168,14 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
   function header() {
     const tabs = make('div', 'tabs');
     tabs.setAttribute('role', 'tablist');
-    for (const [key, label] of [['results', 'Results'], ['answers', 'Answers'], ['feeds', 'Feeds'], ['sources', 'Where to search']]) {
+    for (const [key, label] of [['results', t('Results')], ['answers', t('Answers')], ['feeds', t('Feeds')], ['sources', t('Where to search')]]) {
       const btn = action(t(label), () => open(key), key === tab ? 'on' : '');
       btn.setAttribute('role', 'tab');
       btn.setAttribute('aria-selected', String(key === tab));
       tabs.append(btn);
     }
     const shut = action('×', close, 'x');
-    shut.setAttribute('aria-label', 'Close search panel');
+    shut.setAttribute('aria-label', t('Close search panel'));
     return make('header', '', '', tabs, shut);
   }
 
@@ -205,8 +205,8 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
 
   function buildScopeSelect() {
     const select = make('select', 'tool-select cat-select');
-    select.setAttribute('aria-label', 'Search category scope');
-    for (const [key, label] of CATEGORIES) select.append(new Option(label, key, false, key === category));
+    select.setAttribute('aria-label', t('Search category scope'));
+    for (const [key, label] of CATEGORIES) select.append(new Option(t(label), key, false, key === category));
     select.addEventListener('change', () => {
       category = select.value;
       if (found?.query) search(found.query, category);
@@ -219,11 +219,11 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     if (!found?.query) {
       const body = make('div', 'scroll');
       const scopeRow = make('div', 'empty-scope', '',
-        make('span', 'faint', 'Search scope'),
+        make('span', 'faint', t('Search scope')),
         buildScopeSelect());
       body.append(
         scopeRow,
-        make('p', 'faint', 'Search free films, music, books, Linux systems, open-source apps, or add your own sites and qBittorrent Python plugins under Where to search.'),
+        make('p', 'faint', t('Search free films, music, books, Linux systems, open-source apps, or add your own sites and qBittorrent Python plugins under Where to search.')),
         make('div', 'filters', '', ...IDEAS.map((idea) => action(idea, () => { $('omni-input').value = idea; search(idea); }, 'pill')))
       );
       return [body];
@@ -249,8 +249,8 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     filterIcon.innerHTML = UI_SVG.search;
     const filterInput = make('input', 'filter-input');
     filterInput.type = 'search';
-    filterInput.placeholder = 'Filter results…';
-    filterInput.setAttribute('aria-label', 'Filter current results');
+    filterInput.placeholder = t('Filter results…');
+    filterInput.setAttribute('aria-label', t('Filter current results'));
     filterInput.value = filterText;
     const filterClear = action('×', () => {
       filterText = '';
@@ -260,7 +260,7 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
       updateResultsView();
       filterInput.focus();
     }, 'filter-clear');
-    filterClear.setAttribute('aria-label', 'Clear result filter');
+    filterClear.setAttribute('aria-label', t('Clear result filter'));
     filterClear.hidden = !filterText;
     filterInput.addEventListener('input', () => {
       filterText = filterInput.value;
@@ -281,8 +281,8 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     filterBox.append(filterIcon, filterInput, filterClear);
 
     const order = make('select', 'tool-select sort-select');
-    order.setAttribute('aria-label', 'Sort results');
-    for (const [key, [label]] of Object.entries(SORTS)) order.append(new Option(label, key, false, key === sort));
+    order.setAttribute('aria-label', t('Sort results'));
+    for (const [key, [label]] of Object.entries(SORTS)) order.append(new Option(t(label), key, false, key === sort));
     order.addEventListener('change', () => {
       sort = order.value;
       visibleLimit = PAGE_SIZE;
@@ -301,10 +301,10 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     const scroll = make('div', 'scroll results-scroll');
     const alerts = make('div', 'results-alerts');
     const colHead = make('div', 'results-head', '',
-      make('span', '', 'Result — click any row for post details'),
-      make('span', 'col-size', 'Size'),
-      make('span', 'col-swarm', 'Swarm'),
-      make('span', 'col-act', 'Actions'));
+      make('span', '', t('Result — click any row for post details')),
+      make('span', 'col-size', t('Size')),
+      make('span', 'col-swarm', t('Swarm')),
+      make('span', 'col-act', t('Actions')));
     const list = make('div', 'results');
     const moreWrap = make('div', 'results-more');
     moreWrap.hidden = true;
@@ -346,7 +346,7 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     }
     moreWrap.hidden = false;
     const nextBatch = Math.min(PAGE_SIZE, remaining);
-    const btn = action(`Show ${nextBatch} more (${remaining.toLocaleString()} remaining)`, () => appendMoreRows(), 'ghost');
+    const btn = action(tf('Show {n} more ({remaining} remaining)', { n: nextBatch, remaining: remaining.toLocaleString() }), () => appendMoreRows(), 'ghost');
     moreWrap.replaceChildren(btn);
   }
 
@@ -392,14 +392,14 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     // Live count & streaming provider status
     const filtered = results.length !== all.length;
     countEl.textContent = !all.length && found.running
-      ? `Searching “${found.query}”`
+      ? tf('Searching “{query}”', { query: found.query })
       : filtered
-        ? `${results.length.toLocaleString()} of ${all.length.toLocaleString()} results`
-        : `${all.length.toLocaleString()} ${all.length === 1 ? 'result' : 'results'}`;
+        ? tf('{shown} of {total} results', { shown: results.length.toLocaleString(), total: all.length.toLocaleString() })
+        : tf(all.length === 1 ? '{n} result' : '{n} results', { n: all.length.toLocaleString() });
 
     if (found.running) {
       liveEl.hidden = false;
-      const waitText = found.waiting?.length ? 'Waiting: ' + found.waiting.join(', ') : 'Streaming results…';
+      const waitText = found.waiting?.length ? t('Waiting: ') + found.waiting.join(', ') : t('Streaming results…');
       liveEl.replaceChildren(make('i', 'dot'), make('span', '', waitText));
     } else {
       liveEl.hidden = true;
@@ -410,7 +410,7 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     if (all.length > 0) {
       const catPills = make('div', 'filters');
       catPills.setAttribute('role', 'group');
-      catPills.setAttribute('aria-label', 'Filter by content type');
+      catPills.setAttribute('aria-label', t('Filter by content type'));
       for (const [key, label] of Object.entries(GROUPS)) {
         if (key !== 'ALL' && !counts[key]) continue;
         const pill = action(t(label), () => { only = key; subOnly = 'ALL'; visibleLimit = PAGE_SIZE; updateResultsView(); }, 'pill' + (key === only ? ' on' : ''));
@@ -424,8 +424,8 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
         const srcWrap = make('div', 'source-filter');
         if (allSources.length <= 5) {
           srcWrap.setAttribute('role', 'group');
-          srcWrap.setAttribute('aria-label', 'Filter by source');
-          const allBtn = action('All sources', () => { sourceFilter = 'ALL'; visibleLimit = PAGE_SIZE; updateResultsView(); }, 'src-pill' + (sourceFilter === 'ALL' ? ' on' : ''));
+          srcWrap.setAttribute('aria-label', t('Filter by source'));
+          const allBtn = action(t('All sources'), () => { sourceFilter = 'ALL'; visibleLimit = PAGE_SIZE; updateResultsView(); }, 'src-pill' + (sourceFilter === 'ALL' ? ' on' : ''));
           srcWrap.append(allBtn);
           for (const s of allSources) {
             const btn = action(s, () => { sourceFilter = sourceFilter === s ? 'ALL' : s; visibleLimit = PAGE_SIZE; updateResultsView(); }, 'src-pill' + (sourceFilter === s ? ' on' : ''));
@@ -434,8 +434,8 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
           }
         } else {
           const src = make('select', 'tool-select');
-          src.setAttribute('aria-label', 'Filter by source');
-          src.append(new Option(`All sources (${allSources.length})`, 'ALL', false, sourceFilter === 'ALL'));
+          src.setAttribute('aria-label', t('Filter by source'));
+          src.append(new Option(tf('All sources ({n})', { n: allSources.length }), 'ALL', false, sourceFilter === 'ALL'));
           for (const s of allSources) src.append(new Option(`${s} (${sourceCounts[s] || 0})`, s, false, s === sourceFilter));
           src.addEventListener('change', () => { sourceFilter = src.value; visibleLimit = PAGE_SIZE; updateResultsView(); });
           srcWrap.append(src);
@@ -451,7 +451,7 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     subRow.replaceChildren();
     if (only !== 'ALL' && subKeys.length >= 2) {
       subRow.hidden = false;
-      const allSub = action('All ' + GROUPS[only].toLowerCase(), () => { subOnly = 'ALL'; visibleLimit = PAGE_SIZE; updateResultsView(); }, 'pill' + (subOnly === 'ALL' ? ' on' : ''));
+      const allSub = action(t('All ') + GROUPS[only].toLowerCase(), () => { subOnly = 'ALL'; visibleLimit = PAGE_SIZE; updateResultsView(); }, 'pill' + (subOnly === 'ALL' ? ' on' : ''));
       allSub.append(make('span', '', String(primary.length)));
       subRow.append(allSub);
       for (const key of subKeys) {
@@ -488,9 +488,9 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
       empty.hidden = false;
       if (all.length > 0 && (only !== 'ALL' || subOnly !== 'ALL' || sourceFilter !== 'ALL' || terms.length)) {
         empty.append(
-          make('p', 'empty-title', 'No results match your active filters'),
-          make('p', 'faint', `There ${all.length === 1 ? 'is' : 'are'} ${all.length.toLocaleString()} total ${all.length === 1 ? 'result' : 'results'} for “${found.query}”.`),
-          action('Reset filters', () => {
+          make('p', 'empty-title', t('No results match your active filters')),
+          make('p', 'faint', tf(all.length === 1 ? 'There is {n} total result for “{query}”.' : 'There are {n} total results for “{query}”.', { n: all.length.toLocaleString(), query: found.query })),
+          action(t('Reset filters'), () => {
             only = 'ALL'; subOnly = 'ALL'; sourceFilter = 'ALL'; filterText = ''; visibleLimit = PAGE_SIZE;
             filterInput.value = ''; filterClear.hidden = true;
             updateResultsView();
@@ -498,8 +498,8 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
         );
       } else {
         empty.append(
-          make('p', 'empty-title', `Nothing found for “${found.query}”`),
-          make('p', 'faint', 'Try another category scope, fewer words, or enable more providers under Where to search.')
+          make('p', 'empty-title', tf('Nothing found for “{query}”', { query: found.query })),
+          make('p', 'faint', t('Try another category scope, fewer words, or enable more providers under Where to search.'))
         );
       }
     } else {
@@ -559,7 +559,7 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
         data = await reply.json();
       }
     } catch {
-      data = { note: 'Could not load post details right now. You can open the original post in your browser.' };
+      data = { note: t('Could not load post details right now. You can open the original post in your browser.') };
     }
     detailsCache.set(key, data);
     if (panel.isConnected && expanded.has(r.n)) {
@@ -577,14 +577,14 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
       bylineWrap.append(make('div', 'post-crumb', d.categoryPath));
     }
     const metaParts = [];
-    if (d.author) metaParts.push('Posted by ' + d.author);
+    if (d.author) metaParts.push(t('Posted by ') + d.author);
     if (d.posted) metaParts.push(d.posted);
     if (!metaParts.length && r.source) metaParts.push(r.source);
     bylineWrap.append(make('div', 'post-author', metaParts.join('  ·  ')));
 
     const headLinks = make('div', 'post-links');
     if (r.magnet) {
-      headLinks.append(action('Copy magnet', (e) => { e.stopPropagation(); copyMagnet(r, null); }, 'post-link'));
+      headLinks.append(action(t('Copy magnet'), (e) => { e.stopPropagation(); copyMagnet(r, null); }, 'post-link'));
     }
     if (r.page || d.sourceUrl) {
       headLinks.append(action(t('Open original post') + ' ↗', (e) => { e.stopPropagation(); openSourcePage(r); }, 'post-link'));
@@ -624,7 +624,7 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
         const det = document.createElement('details');
         det.className = 'post-spoiler';
         const sum = document.createElement('summary');
-        sum.textContent = sp.title || 'Details';
+        sum.textContent = sp.title || t('Details');
         const content = make('div', 'post-spoiler-body', sp.body);
         det.append(sum, content);
         wrap.append(det);
@@ -638,7 +638,7 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
       const det = document.createElement('details');
       det.className = 'post-spoiler';
       const sum = document.createElement('summary');
-      sum.textContent = `Files (${files.length})`;
+      sum.textContent = tf('Files ({n})', { n: files.length });
       const ul = make('ul', 'post-files');
       for (const f of files) {
         ul.append(make('li', '', '',
@@ -651,26 +651,26 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
 
     // Fallback note when remote post had no inline body
     if (!d.summary && !fields.length && !spoilers.length && !files.length) {
-      panel.append(make('p', 'post-note', d.note || 'No additional forum post details were found for this result.'));
+      panel.append(make('p', 'post-note', d.note || t('No additional forum post details were found for this result.')));
     }
   }
 
   function resultCard(r, filterWords) {
     const typeKey = group(r);
-    const alwaysOnline = r.seeds < 0 && (r.source === 'Internet Archive' || r.source === 'Blender open films');
+    const alwaysOnline = r.seeds < 0 && (r.source === t('Internet Archive') || r.source === 'Blender open films');
     const level = alwaysOnline ? 'good'
       : r.seeds < 0 ? 'none'
       : r.seeds === 0 ? 'bad'
       : r.seeds < 5 ? 'warn'
       : 'good';
-    const seedLabel = alwaysOnline ? 'Always online'
-      : r.seeds < 0 ? 'Unlisted'
-      : r.seeds === 0 ? 'No seeds'
+    const seedLabel = alwaysOnline ? t('Always online')
+      : r.seeds < 0 ? t('Unlisted')
+      : r.seeds === 0 ? t('No seeds')
       : r.seeds.toLocaleString() + (r.seeds === 1 ? ' seed' : ' seeds');
     const peerLabel = r.peers >= 0 && r.seeds >= 0 ? `${r.peers.toLocaleString()} ${r.peers === 1 ? 'peer' : 'peers'}` : '';
 
     // Calm, unformatted plain-text metadata facts for clean visual hierarchy
-    const typeText = r.label || (typeKey !== 'OTHER' ? GROUPS[typeKey] : 'Other');
+    const typeText = r.label || (typeKey !== 'OTHER' ? GROUPS[typeKey] : t('Other'));
     const plainFacts = [
       typeText,
       r.source,
@@ -681,15 +681,15 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     const lightboxFacts = [typeText, r.size > 0 && size(r.size), r.year > 0 && String(r.year), r.popularity > 0 && short.format(r.popularity) + ' downloads', r.license, r.source].filter(Boolean);
 
     // Primary CTA
-    const get = action(added.has(r.n) ? 'Added' : t('Get'), async (e) => {
+    const get = action(added.has(r.n) ? t('Added') : t('Get'), async (e) => {
       e.stopPropagation();
       added.add(r.n);
       get.disabled = true;
-      get.textContent = 'Added';
+      get.textContent = t('Added');
       if (await send('grab', { search: found.id, n: r.n })) return;
       added.delete(r.n);
       get.disabled = false;
-      get.textContent = 'Get';
+      get.textContent = t('Get');
       toast('That result is gone. Search again.');
     }, 'primary row-get');
     get.disabled = added.has(r.n);
@@ -702,7 +702,7 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
       icon = make('button', 'kind thumb');
       icon.type = 'button';
       icon.tabIndex = -1;
-      icon.setAttribute('aria-label', 'Preview artwork for ' + r.title);
+      icon.setAttribute('aria-label', t('Preview artwork for ') + r.title);
       icon.innerHTML = svgMarkup;
       const img = document.createElement('img');
       img.loading = 'lazy';
@@ -712,7 +712,7 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
         if (img.naturalWidth < 24 || img.naturalHeight < 24) { img.remove(); return; }
         icon.classList.add('loaded');
         icon.tabIndex = 0;
-        icon.title = 'Click to view larger';
+        icon.title = t('Click to view larger');
         icon.addEventListener('click', (e) => {
           e.stopPropagation();
           openLightbox(r, img.src, icon, lightboxFacts, get);
@@ -756,8 +756,8 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     if (r.magnet) {
       const mag = make('button', 'icon-act');
       mag.type = 'button';
-      mag.title = 'Copy magnet link';
-      mag.setAttribute('aria-label', 'Copy magnet link for ' + r.title);
+      mag.title = t('Copy magnet link');
+      mag.setAttribute('aria-label', t('Copy magnet link for ') + r.title);
       mag.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${UI_SVG.magnet}</svg>`;
       mag.addEventListener('click', (e) => { e.stopPropagation(); copyMagnet(r, mag); });
       actions.append(mag);
@@ -765,8 +765,8 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     if (r.page) {
       const ext = make('button', 'icon-act');
       ext.type = 'button';
-      ext.title = 'Open source page';
-      ext.setAttribute('aria-label', 'Open source page for ' + r.title);
+      ext.title = t('Open source page');
+      ext.setAttribute('aria-label', t('Open source page for ') + r.title);
       ext.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${UI_SVG.external}</svg>`;
       ext.addEventListener('click', (e) => { e.stopPropagation(); openSourcePage(r); });
       actions.append(ext);
@@ -822,9 +822,9 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
 
   async function drawFeeds(body) {
     const url = make('input'), words = make('input');
-    url.placeholder = 'Address of an RSS feed';
-    words.placeholder = 'Words to grab, such as: linux 1080p -beta';
-    const form = make('form', 'adder', '', url, words, make('button', 'primary', 'Follow'));
+    url.placeholder = t('Address of an RSS feed');
+    words.placeholder = t('Words to grab, such as: linux 1080p -beta');
+    const form = make('form', 'adder', '', url, words, make('button', 'primary', t('Follow')));
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (!url.value.trim()) return;
@@ -832,16 +832,16 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
       await send('feed-add', { url: url.value, words: words.value });
       draw();
     });
-    body.append(make('p', 'faint', 'New items whose title has all your words download by themselves. A minus keeps a word out. Leave the words empty to only look.'), form);
+    body.append(make('p', 'faint', t('New items whose title has all your words download by themselves. A minus keeps a word out. Leave the words empty to only look.')), form);
     const feeds = await read('feeds').catch(() => []);
     feeds.forEach((feed, n) => {
-      body.append(make('div', 'row feed', '', make('div', '', '', make('b', '', feed.url.replace(/^https?:\/\//, '')), make('small', 'faint', feed.words ? 'Grabs: ' + feed.words : 'Only looking')),
-        action('Unfollow', async () => { await send('feed-remove', { n }); draw(); }, 'ghost')));
+      body.append(make('div', 'row feed', '', make('div', '', '', make('b', '', feed.url.replace(/^https?:\/\//, '')), make('small', 'faint', feed.words ? t('Grabs: ') + feed.words : t('Only looking'))),
+        action(t('Unfollow'), async () => { await send('feed-remove', { n }); draw(); }, 'ghost')));
       if (feed.problem) body.append(make('p', 'warning', feed.problem));
       for (const item of feed.items) {
         body.append(make('div', 'found feed-item', '', make('div', '', '', make('b', '', item.title), make('small', 'faint', item.size > 0 ? size(item.size) : '')),
           make('span', 'seeds', item.seeds >= 0 ? item.seeds + ' seeds' : ''),
-          action('Get', (e) => { e.target.disabled = true; e.target.textContent = 'Added'; send('feed-grab', { url: feed.url, item: item.id }); }, 'primary')));
+          action(t('Get'), (e) => { e.target.disabled = true; e.target.textContent = t('Added'); send('feed-grab', { url: feed.url, item: item.id }); }, 'primary')));
       }
     });
   }
