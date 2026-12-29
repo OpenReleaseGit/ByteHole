@@ -1,5 +1,6 @@
 package app.bytehole.web;
 
+import app.bytehole.IdleClose;
 import app.bytehole.Scout;
 import app.bytehole.Autopilot;
 import app.bytehole.Checks;
@@ -73,6 +74,7 @@ public final class Server implements AutoCloseable {
     private final PhoneDoor phone;
     private final Assistant assistant;
     private final Scout scout;
+    private final IdleClose idle;
     private final Updater updater;
     /** The address of the last site that could not be added for want of an account. */
     private volatile String accountFor = "";
@@ -91,6 +93,7 @@ public final class Server implements AutoCloseable {
         this.checks = new Checks(downloads, config, linkWatch::link, autopilot::say);
         this.assistant = new Assistant(home, Assistant.reach(downloads, config, search, checks, linkWatch::link, overdrive::isApplied,
                 () -> overdrive.run(true, Settings.on(config, "antivirusSkip"), autopilot::say), result -> autopilot.bring(() -> search.fetch(result), result.title(), true)), autopilot::say);
+        this.idle = new IdleClose(ship());
         this.scout = new Scout(downloads, config, new Scout.Sites() {
             @Override public List<Search.Result> everything(String query) throws InterruptedException { return search.everything(query); }
             @Override public Web.Reply fetch(Search.Result result) throws IOException, InterruptedException { return search.fetch(result); }
@@ -113,7 +116,38 @@ public final class Server implements AutoCloseable {
     public Scout scout() { return scout; }
 
     /** Tells the window that torrents arrived from outside it, such as a double-clicked file. */
-    public void arrived() { arrivals.incrementAndGet(); }
+    public void arrived() {
+        idle.touch();
+        arrivals.incrementAndGet();
+    }
+
+    /** Call about twice a second: closes the app after a long time with nothing to do. */
+    public void watchIdle() {
+        SessionView s = downloads.view();
+        boolean busy = s.guarded() || checks.running() != null || !autopilot.shutdown().action().isEmpty() || !Settings.on(config, "setupDone")
+                || s.torrents().stream().anyMatch(t -> switch (t.phase()) {
+                    case CHECKING, REBUILDING, METADATA, DOWNLOADING, REVIEW, QUEUED -> true;
+                    case SEEDING, DONE, PAUSED, FAILED -> false;
+                });
+        idle.tick(busy, Settings.on(config, "idleClose"), System.currentTimeMillis());
+    }
+
+    private IdleClose.Ship ship() {
+        return new IdleClose.Ship() {
+            @Override public boolean overdriveOn() { return overdrive.isApplied(); }
+            @Override public boolean overdriveBusy() { return overdrive.isBusy(); }
+            @Override public void overdriveOff() { overdrive.run(false, Settings.on(config, "antivirusSkip"), autopilot::say); }
+            @Override public void speak(String text, java.util.function.Consumer<Boolean> done) { if (!assistant.voice().say(text, done)) done.accept(false); }
+            @Override public void hush() { assistant.voice().hush(); }
+            @Override public void tell(String text) { autopilot.alert(text); }
+            @Override public void quit() {
+                Log.info("Idle for half an hour: closing");
+                // The window belongs to the launcher, which reads this and closes it.
+                System.out.println("BYTEHOLE_QUIT");
+                System.out.flush();
+            }
+        };
+    }
 
     @Override
     public void close() {
@@ -218,6 +252,7 @@ public final class Server implements AutoCloseable {
             else if (post && path.startsWith("/api/") && PHONE_COMMANDS.contains(path.substring(5))) {
                 byte[] body = exchange.getRequestBody().readNBytes(MAX_UPLOAD + 1);
                 query.put("ask", "0");
+                idle.touch();
                 send(exchange, body.length <= MAX_UPLOAD && command(path.substring(5), query, body) ? 200 : 400, "text/plain", "");
             } else send(exchange, 404, "text/plain", "Not found");
         } catch (RuntimeException e) {
@@ -302,6 +337,7 @@ public final class Server implements AutoCloseable {
                 int index = Integer.parseInt(q.get("n"));
                 if (s.id() != Integer.parseInt(q.get("search")) || index < 0 || index >= s.arrivals().size()) return false;
                 Search.Result picked = s.arrivals().get(index);
+                assistant.picked(picked);
                 autopilot.bring(() -> search.fetch(picked), picked.title(), true);
             }
             case "source-add" -> tell(search.add(q.getOrDefault("kind", ""), q.getOrDefault("url", ""), new String(body, StandardCharsets.UTF_8)), "Search source added.");
@@ -365,7 +401,11 @@ public final class Server implements AutoCloseable {
             case "voice-test" -> assistant.voice().say("This is how I sound. Your downloads are in good hands.");
             case "portcheck" -> checks.start(Checks.Kind.PORT);
             case "wifitest" -> checks.start(Checks.Kind.WIFI);
-            case "stay-on" -> autopilot.shutdown().cancel();
+            case "stay-on" -> {
+                autopilot.shutdown().cancel();
+                idle.touch();
+            }
+            case "here" -> idle.touch();
             case "phone-new" -> phone.newKey();
             case "set" -> {
                 if (!Settings.set(config, q.get("key"), q.get("value"))) return false;
@@ -606,8 +646,10 @@ public final class Server implements AutoCloseable {
             if (!a.contains("threat")) assistant.voice().say(a);
         }
         j.endArray();
-        j.key("ending").object().put("action", autopilot.shutdown().action())
-                .put("seconds", autopilot.shutdown().secondsLeft(System.currentTimeMillis())).endObject();
+        String ending = autopilot.shutdown().action();
+        long time = System.currentTimeMillis();
+        if (ending.isEmpty() && idle.isClosing()) j.key("ending").object().put("action", "idle").put("seconds", idle.secondsLeft(time)).endObject();
+        else j.key("ending").object().put("action", ending).put("seconds", autopilot.shutdown().secondsLeft(time)).endObject();
 
         Link link = linkWatch.link();
         downloads.network(link, checks.line.mbps());

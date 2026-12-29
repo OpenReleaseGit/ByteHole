@@ -318,6 +318,28 @@ class AssistantTest {
     }
 
     @Test
+    void chatGptJokesAtMostOnceInTwentyMinutes() throws Exception {
+        connect();
+        shown.clear();
+        requests.clear();
+        replies.add(message("Boss, , that is my kind of cargo."));
+        assistant.quip(new Banter.Joke(Banter.Topic.ADULT, "", "the app's joke"));
+        assertEquals(List.of("Boss, that is my kind of cargo."), shown);
+        assertEquals(1, requests.size());
+        assertFalse(requests.getFirst().containsKey("tools"));
+        assistant.quip(new Banter.Joke(Banter.Topic.MOVIE, "Film", "the app's joke"));
+        assertEquals("the app's joke", shown.getLast());
+        assertEquals(1, requests.size());
+        config.set("ownJokeAt", Long.toString(System.currentTimeMillis() - 21 * 60_000));
+        replies.add(message(""));
+        assistant.quip(new Banter.Joke(Banter.Topic.MOVIE, "Film", "another of the app's"));
+        assertEquals(2, requests.size());
+        assertTrue(Json.write(requests.getLast()).contains("Film"));
+        assertEquals("another of the app's", shown.getLast(), "an empty answer falls back");
+        assertFalse(assistant.talk(true).contains("cargo"));
+    }
+
+    @Test
     void faultsAreToldWithoutASignIn() throws Exception {
         assistant.report(Fault.Kind.STALLED, "abc", "Ubuntu has stopped moving.");
         await("shown", () -> !notes().isEmpty());

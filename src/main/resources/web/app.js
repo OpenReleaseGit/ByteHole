@@ -231,7 +231,8 @@ function renderBanner() {
   const kind = ending ? 'ending' : state.session.guarded ? 'guarded' : '';
   banner.hidden = !kind;
   if (kind) {
-    text($('banner-text'), ending ? tf(ending === 'sleep' ? 'Downloads are done. The PC will sleep in {n} s.' : 'Downloads are done. The PC will shut down in {n} s.', { n: seconds }) : tr('Your VPN is off, so everything is paused.'));
+    text($('banner-text'), ending ? tf(ending === 'idle' ? (seconds < 0 ? 'Nothing to do for 30 minutes. ByteHole is closing.' : 'Nothing to do for 30 minutes. ByteHole closes in {n} s.')
+      : ending === 'sleep' ? 'Downloads are done. The PC will sleep in {n} s.' : 'Downloads are done. The PC will shut down in {n} s.', { n: seconds }) : tr('Your VPN is off, so everything is paused.'));
     text($('banner-act'), ending ? tr('Stay on') : tr('Settings'));
   }
   banner.dataset.kind = kind;
@@ -240,6 +241,22 @@ $('banner-act').addEventListener('click', () => {
   if ($('banner').dataset.kind === 'ending') send('stay-on');
   else { settingsTab = 'security'; openSettings(); }
 });
+
+/** Tells the service that somebody is here, now and then, and at once when that stops a countdown. */
+let lastHere = 0, pointerAt = '';
+function here() {
+  const now = performance.now(), closing = state?.ending?.action === 'idle';
+  if (now - lastHere < (closing ? 1000 : 60000)) return;
+  lastHere = now;
+  send('here');
+}
+for (const kind of ['pointerdown', 'keydown', 'wheel', 'focus']) addEventListener(kind, here, { capture: true, passive: true });
+addEventListener('pointermove', (e) => {
+  // The page moving under a resting pointer sends this too.
+  const at = e.screenX + ',' + e.screenY, moved = pointerAt && at !== pointerAt;
+  pointerAt = at;
+  if (moved) here();
+}, { passive: true });
 
 /** Keeps the hole centred in the space the side panels leave free. */
 function layout() {
@@ -498,6 +515,7 @@ const TABS = {
     ['default'],
     ['keepAwake', tr('Keep the PC awake while downloading')],
     ['closeToTray', tr('Keep running when I close the window'), tr('ByteHole stays in the hidden icons by the clock. Right-click it there to quit.')],
+    ['idleClose', tr('Close when idle'), tr('After 30 minutes with nothing downloading and nobody using it, ByteHole turns Overdrive off, counts down and closes. Sharing, feeds and the phone remote stop until you open it again.')],
     ['topDock', tr('Dock to the top of the screen when minimized'), tr('A slim bar with the black hole and your downloads.')],
     ['dockShows', tr('The dock shows'), '', { cycle: tr('Each in turn'), overall: tr('Overall status') }, (s) => s.topDock === 'true'],
     ['#', tr('Updates')],

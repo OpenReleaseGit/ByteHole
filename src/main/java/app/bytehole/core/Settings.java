@@ -12,7 +12,7 @@ public final class Settings {
 
     static {
         for (String on : new String[] {"seedAfter", "extraTrackers", "keepAwake", "guardUplink", "dht", "lsd", "portMapping", "closeToTray",
-                "reviewAdds", "folderGuard", "fileLock", "folderLock", "programBlock", "internetMark", "defenderAlerts", "notifyDone", "topDock", "aiWatch", "aiActs", "swarmMerge"}) flag(on, true);
+                "reviewAdds", "folderGuard", "fileLock", "folderLock", "programBlock", "internetMark", "defenderAlerts", "notifyDone", "topDock", "aiWatch", "aiActs", "banter", "idleClose", "swarmMerge"}) flag(on, true);
         for (String off : new String[] {"sequential", "preallocate", "antivirusSkip", "setupDone",
                 "vpnGuard", "autoSort", "defenderScan", "watchFolder", "clipboard", "phoneRemote", "voice", "aiWelcomed"}) flag(off, false);
         range("maxConnections", 1500, 50, 5000);

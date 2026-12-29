@@ -22,6 +22,7 @@ public final class Classifier {
         ANIME("Anime"),
         DOCUMENTARY("Documentary"),
         COURSE("Course"),
+        ADULT("Adult"),
         ALBUM("Album"),
         DISCOGRAPHY("Discography"),
         TRACK("Track"),
@@ -428,7 +429,7 @@ public final class Classifier {
                 default -> new Meta(Type.VIDEO, Subtype.TV_SERIES, Platform.NONE, true, false);
             };
         }
-        if (id >= 6000 && id < 7000) return new Meta(Type.VIDEO, Subtype.NONE, Platform.NONE, true, false);
+        if (id >= 6000 && id < 7000) return new Meta(Type.VIDEO, Subtype.ADULT, Platform.NONE, true, false);
         if (id >= 7000 && id < 8000) {
             return switch (id) {
                 case 7010 -> new Meta(Type.BOOK, Subtype.MAGAZINE, Platform.NONE, true, false);
@@ -451,7 +452,7 @@ public final class Classifier {
         if (lower.startsWith("tv/anime") || lower.equals("anime")) return new Meta(Type.VIDEO, Subtype.ANIME, Platform.NONE, true, false);
         if (lower.startsWith("tv/doc")) return new Meta(Type.VIDEO, Subtype.DOCUMENTARY, Platform.NONE, true, false);
         if (lower.startsWith("tv")) return new Meta(Type.VIDEO, Subtype.TV_SERIES, Platform.NONE, true, false);
-        if (lower.startsWith("xxx")) return new Meta(Type.VIDEO, Subtype.NONE, Platform.NONE, true, false);
+        if (lower.startsWith("xxx")) return new Meta(Type.VIDEO, Subtype.ADULT, Platform.NONE, true, false);
         if (lower.equals("audio/video")) return new Meta(Type.VIDEO, Subtype.NONE, Platform.NONE, true, false);
         if (lower.contains("audiobook") || lower.contains("аудиокниг") || lower.contains("librivox")) return new Meta(Type.AUDIO, Subtype.AUDIOBOOK, Platform.NONE, true, false);
         if (lower.contains("podcast") || lower.contains("подкаст")) return new Meta(Type.AUDIO, Subtype.PODCAST, Platform.NONE, true, false);
@@ -668,6 +669,7 @@ public final class Classifier {
     private static Subtype refineSubtype(Type type, Subtype current, TitleSignal sig, ExtHint ext) {
         return switch (type) {
             case VIDEO -> {
+                if (current == Subtype.ADULT) yield Subtype.ADULT;
                 if (current == Subtype.ANIME || sig.anime) yield Subtype.ANIME;
                 if (current == Subtype.COURSE || sig.course) yield Subtype.COURSE;
                 if (current == Subtype.DOCUMENTARY || sig.documentary) yield Subtype.DOCUMENTARY;
