@@ -1,9 +1,9 @@
 # ByteHole - Windows network tuning.
-# Runs as administrator. "apply" records the current values first. "restore" puts those back, and what Windows ships
-# with wherever a saved value is missing or refused, so it always ends with Overdrive off. "reset" needs no record at
-# all: it sets everything Overdrive touches to what Windows ships with.
+# Runs as administrator. "apply" records the current values first, in a file and in a copy only administrators can
+# change. "restore" puts those back, from the copy when the file is gone, and what Windows ships with wherever a value
+# is missing or refused, so it always ends with Overdrive off.
 param(
-    [Parameter(Mandatory)][ValidateSet('apply', 'restore', 'reset')][string]$Mode,
+    [Parameter(Mandatory)][ValidateSet('apply', 'restore')][string]$Mode,
     [Parameter(Mandatory)][string]$Snapshot,
     [Parameter(Mandatory)][string]$Program,
     [switch]$SkipScan
@@ -13,9 +13,14 @@ $ErrorActionPreference = 'Stop'
 $RuleName = 'ByteHole (incoming peers)'
 $OldRuleName = 'Greedy Torrent (incoming peers)'
 $HighPerformance = '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c'
+$PowerSaver = 'a1841308-3541-4fab-bc81-f71556f20b4a'
 $Balanced = '381b4222-f694-41f0-9685-ff5bb260df2e'
 $Guid = '[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}'
 $Multimedia = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile'
+# Where the copy of the record is kept: one line of base64, so that no quote or accent in it can go wrong.
+$CopyKey = 'HKLM:\SOFTWARE\ByteHole'
+$CopyName = 'OverdriveBefore'
+$Marker = Join-Path (Split-Path -Parent $Snapshot) 'overdrive-applied'
 $WifiGroup = '19cbb8fa-5279-450e-9fac-8a3d5fedd0c1'
 $WifiPowerSaving = '12bbebe6-58d6-4636-95bb-3217ef867c1a'
 # What Windows ships with.
@@ -51,20 +56,29 @@ function Restore-Setting([string]$Name, [scriptblock]$Saved, [scriptblock]$Defau
     catch { $script:failed += "$Name ($($_.Exception.Message))" }
 }
 
-function Get-WifiPowerSaving {
+function Get-WifiPowerSaving([string]$Plan) {
     # The last two hex values are the plugged-in and battery settings, in every display language.
-    $values = [regex]::Matches((Read-Tool powercfg @('/query', 'SCHEME_CURRENT', $WifiGroup, $WifiPowerSaving)), '0x[0-9a-fA-F]{8}')
+    $values = [regex]::Matches((Read-Tool powercfg @('/query', $Plan, $WifiGroup, $WifiPowerSaving)), '0x[0-9a-fA-F]{8}')
     if ($values.Count -lt 2) { return $null }
     return [Convert]::ToInt32($values[$values.Count - 2].Value, 16)
 }
 
-function Set-WifiPowerSaving([int]$Level) {
-    Invoke-Tool powercfg @('/setacvalueindex', 'SCHEME_CURRENT', $WifiGroup, $WifiPowerSaving, "$Level")
+function Set-WifiPowerSaving([string]$Plan, [int]$Level) {
+    if ($Level -lt 0 -or $Level -gt 3) { throw "$Level is not a Wi-Fi power saving level" }
+    Invoke-Tool powercfg @('/setacvalueindex', $Plan, $WifiGroup, $WifiPowerSaving, "$Level")
     Invoke-Tool powercfg @('/setactive', 'SCHEME_CURRENT')
 }
 
 function Get-PowerPlan {
     return [regex]::Match((Read-Tool powercfg @('/getactivescheme')), $Guid).Value
+}
+
+# For when the plan from before Overdrive is unknown or gone. Only the plan Overdrive chose is changed: any other one
+# is the user's own. Many newer laptops have no Power saver plan, and then Balanced is what Windows ships with.
+function Set-FallbackPlan {
+    if ((Get-PowerPlan) -ne $HighPerformance) { return }
+    try { Invoke-Tool powercfg @('/setactive', $PowerSaver); $script:done += 'Power plan: Power saver' }
+    catch { Invoke-Tool powercfg @('/setactive', $Balanced); $script:done += 'Power plan: Balanced' }
 }
 
 function Set-Throttling([string]$Hex) {
@@ -98,21 +112,80 @@ function Remove-ScanExclusion([string[]]$Paths) {
     }
 }
 
-# The record of the original values, or nothing when it is missing or unreadable.
-function Read-Snapshot {
-    try {
-        if (-not (Test-Path -LiteralPath $Snapshot)) { return $null }
-        return (Get-Content -LiteralPath $Snapshot -Raw | ConvertFrom-Json)
-    }
-    catch { return $null }
+function Read-Copy {
+    $text = Read-Value { (Get-ItemProperty -Path $CopyKey -Name $CopyName -ErrorAction SilentlyContinue).$CopyName }
+    if (-not $text) { return $null }
+    return [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($text))
 }
 
-# Overdrive counts as off once its record is gone. The last one is kept beside it, in case someone wants to look.
-function Clear-Snapshot {
-    if (-not (Test-Path -LiteralPath $Snapshot)) { return }
-    $kept = [IO.Path]::ChangeExtension($Snapshot, 'last.json')
-    try { Move-Item -LiteralPath $Snapshot -Destination $kept -Force }
-    catch { Remove-Item -LiteralPath $Snapshot -Force }
+# The record of the original values: the file, or else the copy, or nothing when neither can be read.
+function Read-Record {
+    foreach ($source in { Get-Content -LiteralPath $Snapshot -Raw -Encoding UTF8 -ErrorAction Stop }, { Read-Copy }) {
+        $record = Read-Value { & $source | ConvertFrom-Json }
+        if ($record -is [Management.Automation.PSCustomObject]) { return $record }
+    }
+    return $null
+}
+
+function Save-Record($Record) {
+    $json = $Record | ConvertTo-Json
+    Set-Content -LiteralPath $Snapshot -Value $json -Encoding UTF8
+    # The file alone is enough to go back, so a copy that cannot be made is no reason to stop.
+    try {
+        if (-not (Test-Path -Path $CopyKey)) { New-Item -Path $CopyKey -Force | Out-Null }
+        Set-ItemProperty -Path $CopyKey -Name $CopyName -Value ([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json)))
+    }
+    catch { Write-Output "The copy of the record could not be made: $($_.Exception.Message)" }
+}
+
+# Whether an earlier Overdrive was never undone. The values Windows has then are not all the user's own.
+function Test-Leftovers {
+    if (Test-Path -LiteralPath $Marker) { return $true }
+    return $null -ne (Read-Value { Get-NetFirewallRule -DisplayName $RuleName, $OldRuleName -ErrorAction SilentlyContinue })
+}
+
+function Test-Unthrottled($Value) { return "$Value" -in '-1', '4294967295' }
+
+# The values Windows has now, minus those an earlier Overdrive left behind.
+function New-Record {
+    $left = Test-Leftovers
+    $tcp = Read-Value { Get-NetTCPSetting -SettingName Internet }
+    $power = "$(Read-Value { Get-PowerPlan })"
+    $throttling = Read-Value { (Get-ItemProperty -Path $Multimedia -Name NetworkThrottlingIndex -ErrorAction SilentlyContinue).NetworkThrottlingIndex }
+    if ($left -and $power -eq $HighPerformance) { $power = '' }
+    if ($left -and (Test-Unthrottled $throttling)) { $throttling = 10 }
+    # Wi-Fi is changed in the plan Overdrive switches to, which is not the one in use now.
+    $wifiPlan = $HighPerformance
+    $wifi = Read-Value { Get-WifiPowerSaving $wifiPlan }
+    if ($null -eq $wifi) {
+        $wifiPlan = Read-Value { Get-PowerPlan }
+        $wifi = Read-Value { Get-WifiPowerSaving $wifiPlan }
+    }
+    # An exception the user made before Overdrive stays theirs.
+    $theirs = $SkipScan -and -not $left -and (@(Read-Value { (Get-MpPreference).ExclusionProcess }) -contains $Program)
+    return [pscustomobject][ordered]@{
+        autoTuning = "$($tcp.AutoTuningLevelLocal)"
+        heuristics = "$($tcp.ScalingHeuristics)"
+        rss        = "$(Read-Value { (Get-NetOffloadGlobalSetting).ReceiveSideScaling })"
+        throttling = $throttling
+        wifi       = $wifi
+        wifiPlan   = "$wifiPlan"
+        power      = $power
+        scan       = $(if ($SkipScan -and -not $theirs) { $Program } else { '' })
+        program    = $Program
+        checked    = $true
+    }
+}
+
+# Overdrive counts as off once its records are gone. The file is kept beside it, in case someone wants to look.
+function Clear-Record {
+    if (Test-Path -LiteralPath $Snapshot) {
+        $kept = [IO.Path]::ChangeExtension($Snapshot, 'last.json')
+        try { Move-Item -LiteralPath $Snapshot -Destination $kept -Force }
+        catch { Remove-Item -LiteralPath $Snapshot -Force }
+    }
+    if (Test-Path -LiteralPath $Marker) { Remove-Item -LiteralPath $Marker -Force }
+    if (Read-Value { (Get-ItemProperty -Path $CopyKey -Name $CopyName -ErrorAction SilentlyContinue).$CopyName }) { Remove-ItemProperty -Path $CopyKey -Name $CopyName }
 }
 
 function Write-Outcome {
@@ -126,21 +199,15 @@ function Write-Outcome {
 # Whatever goes wrong ends up in the log, which is where the app reads the outcome.
 try {
     if ($Mode -eq 'apply') {
-        # Never overwrite an existing snapshot: it holds the user's original values.
-        if (-not (Test-Path -LiteralPath $Snapshot)) {
-            $tcp = Read-Value { Get-NetTCPSetting -SettingName Internet }
-            $before = [ordered]@{
-                autoTuning = "$($tcp.AutoTuningLevelLocal)"
-                heuristics = "$($tcp.ScalingHeuristics)"
-                rss        = "$(Read-Value { (Get-NetOffloadGlobalSetting).ReceiveSideScaling })"
-                throttling = Read-Value { (Get-ItemProperty -Path $Multimedia -Name NetworkThrottlingIndex -ErrorAction SilentlyContinue).NetworkThrottlingIndex }
-                wifi       = Read-Value { Get-WifiPowerSaving }
-                power      = "$(Read-Value { Get-PowerPlan })"
-                scan       = $(if ($SkipScan) { $Program } else { '' })
-                program    = $Program
-            }
-            $before | ConvertTo-Json | Set-Content -LiteralPath $Snapshot -Encoding UTF8
+        # Never replace an existing record: it holds the user's original values. Only what follows this copy of
+        # ByteHole is brought up to date.
+        $before = Read-Record
+        if ($null -eq $before) { $before = New-Record }
+        else {
+            $before | Add-Member -NotePropertyName program -NotePropertyValue $Program -Force
+            if ($SkipScan -and -not $before.scan) { $before | Add-Member -NotePropertyName scan -NotePropertyValue $Program -Force }
         }
+        Save-Record $before
         Step 'Firewall: let peers connect in' {
             Remove-NetFirewallRule -DisplayName $RuleName, $OldRuleName -ErrorAction SilentlyContinue
             New-NetFirewallRule -DisplayName $RuleName -Direction Inbound -Action Allow -Program $Program -Profile Any | Out-Null
@@ -155,16 +222,21 @@ try {
             # Some laptops only have the Balanced plan; that is not a failure.
             Read-Tool powercfg @('/setactive', $HighPerformance) | Out-Null
         }
-        if ($null -ne (Read-Value { Get-WifiPowerSaving })) { Step 'Wi-Fi at full power when plugged in' { Set-WifiPowerSaving 0 } }
+        $wifiPlan = $(if ("$($before.wifiPlan)" -match "^$Guid$") { "$($before.wifiPlan)" } else { 'SCHEME_CURRENT' })
+        if ($null -ne (Read-Value { Get-WifiPowerSaving $wifiPlan })) { Step 'Wi-Fi at full power when plugged in' { Set-WifiPowerSaving $wifiPlan 0 } }
         if ($SkipScan) {
             # Only this program's own writes go unscanned. Windows still scans every file when you open it.
             Step 'No antivirus scan while writing' { Add-MpPreference -ExclusionProcess $Program }
         }
     }
     else {
-        # "reset" ignores the record on purpose: it is for when the record is what cannot be trusted.
-        $before = $(if ($Mode -eq 'restore') { Read-Snapshot } else { $null })
+        $before = Read-Record
         $saved = $null -ne $before
+        # Older versions could record Overdrive's own values after losing the first record. Both together give that away.
+        if ($saved -and -not $before.checked -and "$($before.power)" -eq $HighPerformance -and (Test-Unthrottled $before.throttling)) {
+            $before.power = ''
+            $before.throttling = 10
+        }
 
         Step 'Firewall' { Remove-FirewallRules }
 
@@ -198,15 +270,17 @@ try {
             }) `
             { Set-Throttling $DefaultThrottling }
 
-        # Without a plan to go back to, only the plan Overdrive chose is changed: any other one is the user's own.
         $plan = "$($before.power)"
-        Restore-Setting 'Power plan' `
-            $(if ($plan -match "^$Guid$") { { Invoke-Tool powercfg @('/setactive', $plan) } }) `
-            { if ((Get-PowerPlan) -eq $HighPerformance) { Invoke-Tool powercfg @('/setactive', $Balanced) } }
+        Step 'Power plan' {
+            if ($plan -match "^$Guid$") { try { Invoke-Tool powercfg @('/setactive', $plan); return } catch { } }
+            Set-FallbackPlan
+        }
 
-        # Full power when plugged in is what Windows ships with, so there is nothing to do without a saved value.
-        if ($saved -and $null -ne $before.wifi -and $null -ne (Read-Value { Get-WifiPowerSaving })) {
-            Restore-Setting 'Wi-Fi power saving' { Set-WifiPowerSaving ([int]$before.wifi) } { Set-WifiPowerSaving 0 }
+        # Full power when plugged in is what Windows ships with, so there is nothing to do without a saved value. Older
+        # records do not name the plan it belongs to: it was the one in use before.
+        $wifiPlan = $(if ("$($before.wifiPlan)" -match "^$Guid$") { "$($before.wifiPlan)" } else { $plan })
+        if ($wifiPlan -match "^$Guid$" -and $null -ne $before.wifi -and $null -ne (Read-Value { Get-WifiPowerSaving $wifiPlan })) {
+            Restore-Setting 'Wi-Fi power saving' { Set-WifiPowerSaving $wifiPlan ([int]$before.wifi) } { Set-WifiPowerSaving $wifiPlan 0 }
         }
 
         $unscanned = @(@("$($before.scan)", $Program) | Where-Object { $_ -like '*\javaw.exe' -or $_ -like '*\java.exe' } | Select-Object -Unique)
@@ -215,8 +289,8 @@ try {
         }
 
         # Whatever Windows refused above stays as it is. Overdrive is off all the same, so that it can be turned on
-        # again, or Windows reset, instead of being stuck half way.
-        try { Clear-Snapshot } catch { $script:failed += "The record of your old settings ($($_.Exception.Message))" }
+        # again instead of being stuck half way.
+        try { Clear-Record } catch { $script:failed += "The record of your old settings ($($_.Exception.Message))" }
     }
 }
 catch { $script:failed += "Everything after that ($($_.Exception.Message))" }
