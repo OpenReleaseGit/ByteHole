@@ -1,5 +1,6 @@
 // The folder picker: drives and usual places on the left, the folders of the current place on the right.
 import { $, action, make, size, text } from './util.js';
+import { t, tf } from './i18n.js';
 
 /** Where downloads end up inside a chosen folder. The service applies the same rule. */
 export function byteHoleIn(path) {
@@ -25,15 +26,15 @@ export function createPicker({ send, demo }) {
       if (item.total) {
         const bar = make('div', 'bar', '', make('i'));
         bar.firstChild.style.width = 100 - item.free / item.total * 100 + '%';
-        button.append(bar, make('small', 'faint', size(item.free) + ' free'));
+        button.append(bar, make('small', 'faint', size(item.free) + t(' free')));
       }
       return button;
     };
-    $('p-places').replaceChildren(make('h3', '', 'Drives'), ...next.drives.map((d) => place(d, '⛁')), make('h3', '', 'Places'), ...next.places.map((p) => place(p, '★')));
+    $('p-places').replaceChildren(make('h3', '', t('Drives')), ...next.drives.map((d) => place(d, '⛁')), make('h3', '', t('Places')), ...next.places.map((p) => place(p, '★')));
     $('p-folders').replaceChildren(...next.folders.map((f) => action(f.name, () => show(f.path), 'folder')),
-      ...(next.folders.length ? [] : [make('p', 'faint nothing', next.problem || 'No folders in here. You can use this one.')]));
+      ...(next.folders.length ? [] : [make('p', 'faint nothing', next.problem || t('No folders in here. You can use this one.'))]));
     $('p-folders').scrollTop = 0;
-    text($('p-result'), forDownloads ? 'Everything is saved in ' + byteHoleIn(here) : 'Torrent files saved here start by themselves');
+    text($('p-result'), forDownloads ? tf('Everything is saved in {path}', { path: byteHoleIn(here) }) : t('Torrent files saved here start by themselves'));
     closeNew();
   }
 
@@ -58,7 +59,7 @@ export function createPicker({ send, demo }) {
     open(path, downloads, done) {
       use = done;
       forDownloads = downloads;
-      text($('p-title'), downloads ? 'Where should downloads go?' : 'Which folder should ByteHole watch?');
+      text($('p-title'), downloads ? t('Where should downloads go?') : t('Which folder should ByteHole watch?'));
       $('picker').hidden = false;
       show(path);
     },
@@ -69,6 +70,6 @@ function demoFolders(path) {
   const names = path.startsWith('D:') ? ['Backups', 'Downloads', 'Games', 'Movies', 'Music', 'Photos', 'Projects'] : ['Desktop', 'Documents', 'Downloads', 'Music', 'Videos'];
   const base = path.endsWith('\\') ? path : path + '\\';
   return { path, parent: /^.:\\?$/.test(path) ? null : path.replace(/\\[^\\]*$/, '').replace(/^(.:)$/, '$1\\'), folders: names.map((name) => ({ name, path: base + name })),
-    places: ['Downloads', 'Desktop', 'Documents', 'Videos'].map((name) => ({ name, path: 'C:\\Users\\you\\' + name })),
-    drives: [{ name: 'Windows-SSD (C:)', path: 'C:\\', free: 99e9, total: 1021e9 }, { name: 'Local Disk (D:)', path: 'D:\\', free: 3.2e12, total: 4e12 }] };
+    places: [t('Downloads'), t('Desktop'), t('Documents'), t('Videos')].map((name) => ({ name, path: 'C:\\Users\\you\\' + name })),
+    drives: [{ name: t('Windows-SSD (C:)'), path: 'C:\\', free: 99e9, total: 1021e9 }, { name: t('Local Disk (D:)'), path: 'D:\\', free: 3.2e12, total: 4e12 }] };
 }

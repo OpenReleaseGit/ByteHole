@@ -1,6 +1,7 @@
 // The list of downloads: what each one is doing, how fast, and when it will be done, in words that need no legend.
 import { $, action, duration, make, rateText, size, text } from './util.js';
 import { planetOf } from './scene.js';
+import { t as tr, tf } from './i18n.js';
 
 export const isStopped = (t) => ['paused', 'done', 'failed'].includes(t.phase);
 export const percentText = (t) => (t.progress >= 1 ? '100' : (Math.floor(t.progress * 1000) / 10).toFixed(1)) + '%';
@@ -26,22 +27,22 @@ export function allDoneIn(state) {
 function when(t, waiting) {
   const left = secondsLeft(t);
   switch (t.phase) {
-    case 'downloading': return left > 0 && duration(left) ? [duration(left) + ' left', 'done ' + clockText(Date.now() + left * 1000)] : ['Waiting for data', ''];
+    case 'downloading': return left > 0 && duration(left) ? [duration(left) + ' ' + tr('left'), tr('done ') + clockText(Date.now() + left * 1000)] : [tr('Waiting for data'), ''];
     case 'seeding': case 'done':
-      return ['Finished' + (t.finishedAt ? ' ' + clockText(t.finishedAt) : ''), t.active > 0 ? 'took ' + duration(t.active) : ''];
-    case 'queued': return ['Waiting its turn', waiting === 1 ? 'next up' : waiting + ' in line'];
-    case 'rebuilding': return [t.verdict?.headline || t.phaseLabel, ''];
-    default: return [t.phaseLabel, ''];
+      return [tr('Finished') + (t.finishedAt ? ' ' + clockText(t.finishedAt) : ''), t.active > 0 ? tr('took ') + duration(t.active) : ''];
+    case 'queued': return [tr('Waiting its turn'), waiting === 1 ? tr('next up') : waiting + tr(' in line')];
+    case 'rebuilding': return [tr(t.verdict?.headline || t.phaseLabel), ''];
+    default: return [tr(t.phaseLabel), ''];
   }
 }
 
 /** What a download needs from you: the button, what it explains, and the command it sends. Without a command it opens the details. */
 function needed(t, settings, threats) {
-  if (threats.some((a) => a.torrent === t.id)) return ['Review alert', 'Defender stepped in on one of its files.', null];
-  if (t.outside) return ['Move', `Saved in ${t.saveDir}. Moves it to ${settings.downloadDir} without downloading anything again.`, 'relocate'];
-  if (t.oldCopy) return ['Delete old copy', `It was moved here. The old files are still in ${t.oldCopy}.`, null];
-  if (t.phase === 'review') return ['Choose files', 'It starts once you choose what to download.', null];
-  if (t.phase === 'failed') return ['Try again', t.error || 'It was stopped by an error.', 'resume'];
+  if (threats.some((a) => a.torrent === t.id)) return [tr('Review alert'), tr('Defender stepped in on one of its files.'), null];
+  if (t.outside) return [tr('Move'), tf('Saved in {from}. Moves it to {to} without downloading anything again.', { from: t.saveDir, to: settings.downloadDir }), 'relocate'];
+  if (t.oldCopy) return [tr('Delete old copy'), tf('It was moved here. The old files are still in {path}.', { path: t.oldCopy }), null];
+  if (t.phase === 'review') return [tr('Choose files'), tr('It starts once you choose what to download.'), null];
+  if (t.phase === 'failed') return [tr('Try again'), t.error || tr('It was stopped by an error.'), 'resume'];
   return null;
 }
 
@@ -99,8 +100,8 @@ export function createDownloads({ send, pick }) {
       const key = torrents.map((t) => t.id).join(), left = allDoneIn(state), totals = $('totals').querySelectorAll('dd');
       text(totals[0], rateText(state.session.true > 0 ? state.session.true : state.session.live));
       text(totals[1], rateText(state.session.up));
-      text(totals[2], left > 0 && duration(left) ? `in ${duration(left)}, ${clockText(Date.now() + left * 1000)}` : '—');
-      text(totals[3], `${torrents.filter((t) => t.phase === 'downloading' || t.phase === 'metadata').length} of ${torrents.length} running`);
+      text(totals[2], left > 0 && duration(left) ? tf('in {time}, {clock}', { time: duration(left), clock: clockText(Date.now() + left * 1000) }) : '—');
+      text(totals[3], tf('{n} of {total} running', { n: torrents.filter((t) => t.phase === 'downloading' || t.phase === 'metadata').length, total: torrents.length }));
       if (rows.dataset.key !== key) {
         rows.dataset.key = key;
         rows.replaceChildren(...torrents.map(row));
@@ -126,13 +127,13 @@ export function createDownloads({ send, pick }) {
         el.querySelector('.bar i').style.width = t.progress * 100 + '%';
         text(figures[0], t.live > 0 ? rateText(speedOf(t)) : '—');
         text(figures[1], t.up > 0 ? rateText(t.up) : '—');
-        text(figures[2], !t.size ? '—' : t.progress >= 1 ? size(t.size) : `${size(t.done)} of ${size(t.size)}`);
+        text(figures[2], !t.size ? '—' : t.progress >= 1 ? size(t.size) : tf('{done} of {size}', { done: size(t.done), size: size(t.size) }));
         text(figures[3], t.uploaded > 0 ? size(t.uploaded) : '—');
         text(quick, stopped ? '▶' : '❚❚');
-        quick.title = stopped ? 'Resume' : 'Pause';
+        quick.title = stopped ? tr('Resume') : tr('Pause');
       });
       $('pause-all').hidden = !torrents.length;
-      text($('pause-all'), torrents.some((t) => !isStopped(t)) ? 'Pause all' : 'Resume all');
+      text($('pause-all'), torrents.some((t) => !isStopped(t)) ? tr('Pause all') : tr('Resume all'));
     },
   };
 }

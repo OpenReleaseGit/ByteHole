@@ -1,8 +1,9 @@
 // The sites that searches ask: switches, sign-in, health, and the user's own site files and search servers.
 import { action, make, toggle } from './util.js';
 import { demoProviders } from './demo.js';
+import { t, tf } from './i18n.js';
 
-const SERVERS = { prowlarr: ['Prowlarr', 'http://localhost:9696'], jackett: ['Jackett', 'http://localhost:9117'], torznab: ['Torznab feed', 'https://…/api'] };
+const SERVERS = { prowlarr: [t('Prowlarr'), 'http://localhost:9696'], jackett: [t('Jackett'), 'http://localhost:9117'], torznab: [t('Torznab feed'), 'https://…/api'] };
 
 export function createProviders({ send, demo }) {
   const open = new Set(), busy = new Set();
@@ -26,7 +27,7 @@ export function createProviders({ send, demo }) {
   /** Fills the container and keeps it up to date with what is clicked in it. */
   async function draw(container) {
     const state = await read().catch(() => null);
-    if (!state) return container.replaceChildren(make('p', 'warning', 'The list of search sites could not be read.'));
+    if (!state) return container.replaceChildren(make('p', 'warning', t('The list of search sites could not be read.')));
     const again = () => container.isConnected && draw(container);
     const hasBrowserSignIn = !!state.browserSignIn;
     container.className = 'providers';
@@ -35,7 +36,7 @@ export function createProviders({ send, demo }) {
       ...state.providers.map((p) => site(p, again, hasBrowserSignIn)),
       extras(state, again),
       ...pythonPlugins(state, again),
-      make('h3', '', 'Search servers you run'), ...servers(state.servers, again));
+      make('h3', '', t('Search servers you run')), ...servers(state.servers, again));
   }
 
   function site(p, again, hasBrowserSignIn) {
@@ -44,7 +45,7 @@ export function createProviders({ send, demo }) {
     dot.dataset.level = level;
     if (p.problem) dot.title = p.problem;
     const turn = toggle(p.on, async (on, button) => { button.classList.toggle('on', on); await send('provider-turn', { id: p.id, on: on ? 1 : 0 }); again(); });
-    turn.setAttribute('aria-label', 'Search ' + p.name);
+    turn.setAttribute('aria-label', t('Search ') + p.name);
     turn.setAttribute('aria-checked', String(p.on));
     const run = async (op, body) => {
       busy.add(p.id);
@@ -54,24 +55,24 @@ export function createProviders({ send, demo }) {
       again();
     };
     const buttons = make('span', 'pair');
-    if (p.on || p.state !== 'UNTRIED') buttons.append(action(busy.has(p.id) ? 'Testing' : 'Test', () => run('provider-test'), 'ghost'));
+    if (p.on || p.state !== 'UNTRIED') buttons.append(action(busy.has(p.id) ? t('Testing') : t('Test'), () => run('provider-test'), 'ghost'));
     buttons.querySelectorAll('button').forEach((b) => { b.disabled = busy.has(p.id); });
     const fields = p.fields.filter((f) => f.type !== 'info' || f.value);
-    if (fields.length) buttons.append(action(p.login ? 'Sign in' : 'Options', () => { open.has(p.id) ? open.delete(p.id) : open.add(p.id); again(); }, 'ghost' + (open.has(p.id) ? ' on' : '')));
-    if (p.own) buttons.append(action('Remove', () => run('provider-remove'), 'ghost'));
-    const row = make('div', 'site', '', make('div', '', '', make('b', '', p.name), make('small', 'faint', p.about)), dot, buttons, turn);
+    if (fields.length) buttons.append(action(p.login ? t('Sign in') : t('Options'), () => { open.has(p.id) ? open.delete(p.id) : open.add(p.id); again(); }, 'ghost' + (open.has(p.id) ? ' on' : '')));
+    if (p.own) buttons.append(action(t('Remove'), () => run('provider-remove'), 'ghost'));
+    const row = make('div', 'site', '', make('div', '', '', make('b', '', p.name), make('small', 'faint', t(p.about))), dot, buttons, turn);
     if (open.has(p.id)) row.append(form(p, fields, run, again, hasBrowserSignIn));
     return row;
   }
 
   function health(p) {
-    if (busy.has(p.id)) return ['none', 'working'];
-    if (p.state === 'SIGN_IN') return ['warn', p.problem ? 'sign-in refused' : 'needs sign-in'];
-    if (!p.on) return ['none', 'off'];
-    if (p.state === 'GOOD') return ['good', `${(p.millis / 1000).toFixed(1)} s, ${p.found} found`];
-    if (p.state === 'RESTING') return ['bad', 'resting until ' + new Date(p.restUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })];
-    if (p.state === 'FAILING') return ['bad', 'not working'];
-    return ['none', 'not tried yet'];
+    if (busy.has(p.id)) return ['none', t('working')];
+    if (p.state === 'SIGN_IN') return ['warn', p.problem ? t('sign-in refused') : t('needs sign-in')];
+    if (!p.on) return ['none', t('off')];
+    if (p.state === 'GOOD') return ['good', tf('{sec} s, {n} found', { sec: (p.millis / 1000).toFixed(1), n: p.found })];
+    if (p.state === 'RESTING') return ['bad', t('resting until ') + new Date(p.restUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })];
+    if (p.state === 'FAILING') return ['bad', t('not working')];
+    return ['none', t('not tried yet')];
   }
 
   function form(p, fields, run, again, hasBrowserSignIn) {
@@ -89,17 +90,17 @@ export function createProviders({ send, demo }) {
         input.autocomplete = 'off';
         if (f.type === 'checkbox') input.checked = !!f.value && f.value !== 'false';
         else input.value = f.value;
-        if (f.type === 'password' && f.saved) input.placeholder = 'Saved';
-        if (f.name === 'user_agent' && !input.value) input.placeholder = 'Matches the browser the cookie came from';
+        if (f.type === 'password' && f.saved) input.placeholder = t('Saved');
+        if (f.name === 'user_agent' && !input.value) input.placeholder = t('Matches the browser the cookie came from');
       }
       inputs[f.name] = input;
-      box.append(make('label', '', '', make('span', '', f.label), input));
+      box.append(make('label', '', '', make('span', '', t(f.label)), input));
     }
-    const submit = make('button', 'primary', p.login ? 'Sign in' : 'Save');
+    const submit = make('button', 'primary', p.login ? t('Sign in') : t('Save'));
     submit.disabled = busy.has(p.id);
     const buttons = make('span', 'pair', '', submit);
     if (p.login && hasBrowserSignIn) {
-      const browserButton = action(busy.has(p.id) ? 'Waiting for browser…' : 'Sign in with browser', async () => {
+      const browserButton = action(busy.has(p.id) ? t('Waiting for browser…') : t('Sign in with browser'), async () => {
         busy.add(p.id);
         again();
         const result = await browserSignIn({ id: p.id });
@@ -110,7 +111,7 @@ export function createProviders({ send, demo }) {
       browserButton.disabled = busy.has(p.id);
       buttons.append(browserButton);
     }
-    if (p.login && fields.some((f) => f.saved)) buttons.append(action('Sign out', () => run('provider-signout'), 'ghost'));
+    if (p.login && fields.some((f) => f.saved)) buttons.append(action(t('Sign out'), () => run('provider-signout'), 'ghost'));
     box.append(buttons);
     box.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -125,9 +126,9 @@ export function createProviders({ send, demo }) {
   /** Adds a site from its address alone. */
   function maker(again, hasBrowserSignIn) {
     const busyNow = making || signingIn;
-    const input = make('input'), add = make('button', 'primary', making ? 'Working it out…' : 'Add site');
-    input.placeholder = 'Address of a site, such as example.org';
-    input.setAttribute('aria-label', 'Address of the site to add');
+    const input = make('input'), add = make('button', 'primary', making ? t('Working it out…') : t('Add site'));
+    input.placeholder = t('Address of a site, such as example.org');
+    input.setAttribute('aria-label', t('Address of the site to add'));
     input.spellcheck = false;
     input.value = address;
     input.disabled = add.disabled = busyNow;
@@ -147,10 +148,10 @@ export function createProviders({ send, demo }) {
       e.preventDefault();
       submitSite();
     });
-    const hint = make('p', 'faint', making ? 'Trying real searches on the site. This can take a minute.'
-      : signingIn ? 'Finish signing in in the browser window, then close it to continue.'
-      : 'ByteHole works out how to search it, and adds it only if a real search finds torrents. ');
-    if (!busyNow) hint.append(action(wants ? 'It needs no account' : 'It needs an account', () => { wants = !wants; again(); }, 'ghost'));
+    const hint = make('p', 'faint', making ? t('Trying real searches on the site. This can take a minute.')
+      : signingIn ? t('Finish signing in in the browser window, then close it to continue.')
+      : t('ByteHole works out how to search it, and adds it only if a real search finds torrents.') + ' ');
+    if (!busyNow) hint.append(action(wants ? t('It needs no account') : t('It needs an account'), () => { wants = !wants; again(); }, 'ghost'));
     return make('div', 'maker', '', box, ...(wants ? [accountForm(again, hasBrowserSignIn, submitSite, input)] : []), hint);
   }
 
@@ -164,13 +165,13 @@ export function createProviders({ send, demo }) {
       return make('label', '', '', make('span', '', label), input);
     };
     const parts = [
-      row('username', 'User name', 'text'),
-      row('password', 'Password', 'password'),
-      row('cookie', 'Or a cookie', 'password', 'For sites with a captcha or Cloudflare'),
-      row('userAgent', 'User-Agent (optional)', 'text', 'Matches the browser the cookie came from'),
+      row('username', t('User name'), 'text'),
+      row('password', t('Password'), 'password'),
+      row('cookie', t('Or a cookie'), 'password', t('For sites with a captcha or Cloudflare')),
+      row('userAgent', t('User-Agent (optional)'), 'text', t('Matches the browser the cookie came from')),
     ];
     if (hasBrowserSignIn) {
-      const signInButton = action(signingIn ? 'Waiting for browser…' : 'Sign in with browser', async () => {
+      const signInButton = action(signingIn ? t('Waiting for browser…') : t('Sign in with browser'), async () => {
         if (!address.trim()) { addressInput.focus(); return; }
         signingIn = true;
         again();
@@ -189,8 +190,8 @@ export function createProviders({ send, demo }) {
       parts.push(make('span', 'pair', '', signInButton));
     }
     parts.push(make('p', 'faint', hasBrowserSignIn
-      ? 'Your sign-in is kept encrypted on this PC and sent only to that site. Use Sign in with browser for Cloudflare or captcha sites, or paste both Cookie and User-Agent from DevTools (F12 → Network).'
-      : 'Your sign-in is kept encrypted on this PC and sent only to that site. For a cookie: sign in with your browser, press F12, open Network, reload, click the first line and copy both "Cookie:" and "User-Agent:" under the request headers.'));
+      ? t('Your sign-in is kept encrypted on this PC and sent only to that site. Use Sign in with browser for Cloudflare or captcha sites, or paste both Cookie and User-Agent from DevTools (F12 → Network).')
+      : t('Your sign-in is kept encrypted on this PC and sent only to that site. For a cookie: sign in with your browser, press F12, open Network, reload, click the first line and copy both "Cookie:" and "User-Agent:" under the request headers.')));
     return make('div', 'signin', '', ...parts);
   }
 
@@ -203,28 +204,28 @@ export function createProviders({ send, demo }) {
       if (file.files[0]) await send('provider-add', {}, await file.files[0].text());
       again();
     });
-    const update = action('Check for new sites', async () => { update.disabled = true; await send('providers-update'); again(); }, 'ghost');
-    return make('div', 'row', '', make('p', 'faint', 'The included sites update by themselves once a day. If you have a site file (Jackett or Cardigann YAML), you can add it too.'),
-      make('span', 'pair', '', update, action('Add a site file', () => file.click(), 'ghost'), file));
+    const update = action(t('Check for new sites'), async () => { update.disabled = true; await send('providers-update'); again(); }, 'ghost');
+    return make('div', 'row', '', make('p', 'faint', t('The included sites update by themselves once a day. If you have a site file (Jackett or Cardigann YAML), you can add it too.')),
+      make('span', 'pair', '', update, action(t('Add a site file'), () => file.click(), 'ghost'), file));
   }
 
   function pythonPlugins(state, again) {
     const py = state.python || { available: false, bundled: false, version: '' };
     const list = state.plugins || [];
     const status = make('span', 'seeds', '', make('i', 'dot'),
-      py.available ? (py.bundled ? `Bundled Python ${py.version}` : `Python ${py.version || '3'}`) : 'Python runtime missing');
+      py.available ? (py.bundled ? tf('Bundled Python {version}', { version: py.version }) : tf('Python {version}', { version: py.version || '3' })) : t('Python runtime missing'));
     status.dataset.level = py.available ? 'good' : 'warn';
-    const heading = make('div', 'row plugin-head', '', make('h3', '', 'Python search plugins (qBittorrent)'), status);
+    const heading = make('div', 'row plugin-head', '', make('h3', '', t('Python search plugins (qBittorrent)')), status);
 
     const urlInput = make('input');
-    urlInput.placeholder = 'Raw .py plugin URL (e.g. https://raw.githubusercontent.com/.../plugin.py)';
-    urlInput.setAttribute('aria-label', 'qBittorrent Python plugin URL');
+    urlInput.placeholder = t('Raw .py plugin URL (e.g. https://raw.githubusercontent.com/.../plugin.py)');
+    urlInput.setAttribute('aria-label', t('qBittorrent Python plugin URL'));
     urlInput.spellcheck = false;
     urlInput.value = pluginUrl;
     urlInput.disabled = installingPlugin || !py.available;
     urlInput.addEventListener('input', () => { pluginUrl = urlInput.value; });
 
-    const installBtn = make('button', 'primary', installingPlugin ? 'Installing…' : 'Install plugin');
+    const installBtn = make('button', 'primary', installingPlugin ? t('Installing…') : t('Install plugin'));
     installBtn.disabled = installingPlugin || !py.available;
     const urlForm = make('form', 'adder', '', urlInput, installBtn);
     urlForm.addEventListener('submit', async (e) => {
@@ -253,11 +254,11 @@ export function createProviders({ send, demo }) {
     });
 
     const actions = make('span', 'pair');
-    const uploadBtn = action('Upload .py file', () => fileInput.click(), 'ghost');
+    const uploadBtn = action(t('Upload .py file'), () => fileInput.click(), 'ghost');
     uploadBtn.disabled = installingPlugin || !py.available;
     actions.append(uploadBtn, fileInput);
     if (list.some((p) => p.sourceUrl)) {
-      const updBtn = action('Check plugin updates', async () => {
+      const updBtn = action(t('Check plugin updates'), async () => {
         updBtn.disabled = true;
         await send('plugins-update');
         again();
@@ -267,21 +268,21 @@ export function createProviders({ send, demo }) {
     }
 
     const intro = make('div', 'row', '',
-      make('p', 'faint', 'Compatible with standard qBittorrent Python search plugins (nova3). Install from a URL or upload a local .py file.'),
+      make('p', 'faint', t('Compatible with standard qBittorrent Python search plugins (nova3). Install from a URL or upload a local .py file.')),
       actions);
 
     const rows = list.map((p) => {
       const pBusy = busy.has('py:' + p.id);
       const cats = (p.categories || []).filter((c) => c && c !== 'all').join(', ');
-      const meta = [p.url?.replace(/^https?:\/\//, ''), cats ? `categories: ${cats}` : 'all categories'].filter(Boolean).join('  ·  ');
+      const meta = [p.url?.replace(/^https?:\/\//, ''), cats ? tf('categories: {list}', { list: cats }) : t('all categories')].filter(Boolean).join('  ·  ');
       const turn = toggle(p.enabled, async (on, button) => {
         button.classList.toggle('on', on);
         await send('plugin-turn', { id: p.id, on: on ? 1 : 0 });
         again();
       });
-      turn.setAttribute('aria-label', 'Enable plugin ' + p.name);
+      turn.setAttribute('aria-label', t('Enable plugin ') + p.name);
       turn.setAttribute('aria-checked', String(p.enabled));
-      const testBtn = action(pBusy ? 'Testing…' : 'Test', async () => {
+      const testBtn = action(pBusy ? t('Testing…') : t('Test'), async () => {
         busy.add('py:' + p.id);
         again();
         await send('plugin-test', { id: p.id });
@@ -289,7 +290,7 @@ export function createProviders({ send, demo }) {
         again();
       }, 'ghost');
       testBtn.disabled = pBusy || !py.available;
-      const removeBtn = action('Remove', async () => {
+      const removeBtn = action(t('Remove'), async () => {
         busy.add('py:' + p.id);
         again();
         await send('plugin-remove', { id: p.id });
@@ -311,18 +312,18 @@ export function createProviders({ send, demo }) {
     const hint = () => { url.placeholder = SERVERS[kind.value][1]; };
     kind.addEventListener('change', hint);
     hint();
-    key.placeholder = 'API key';
+    key.placeholder = t('API key');
     key.type = 'password';
-    const add = make('form', 'adder', '', kind, url, key, make('button', 'primary', 'Add'));
+    const add = make('form', 'adder', '', kind, url, key, make('button', 'primary', t('Add')));
     add.addEventListener('submit', async (e) => {
       e.preventDefault();
       add.querySelector('button').disabled = true;
       await send('source-add', { kind: kind.value, url: url.value || SERVERS[kind.value][1] }, key.value);
       again();
     });
-    return [make('p', 'faint', 'Not needed. If you already run Prowlarr or Jackett, ByteHole can ask it too.'),
+    return [make('p', 'faint', t('Not needed. If you already run Prowlarr or Jackett, ByteHole can ask it too.')),
       ...list.map((s, n) => make('div', 'row feed', '', make('div', '', '', make('b', '', s.name), make('small', 'faint', s.url)),
-        action('Remove', async () => { await send('source-remove', { n }); again(); }, 'ghost'))), add];
+        action(t('Remove'), async () => { await send('source-remove', { n }); again(); }, 'ghost'))), add];
   }
 
   return { draw };

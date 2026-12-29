@@ -1,4 +1,5 @@
 // Small helpers shared by the page's parts.
+import { t } from './i18n.js';
 
 export const $ = (id) => document.getElementById(id);
 
@@ -36,7 +37,7 @@ export function make(tag, className = '', content = '', ...children) {
   return el;
 }
 export function action(label, run, className = '') {
-  const button = make('button', className, label);
+  const button = make('button', className, t(label));
   button.type = 'button';
   button.addEventListener('click', run);
   return button;

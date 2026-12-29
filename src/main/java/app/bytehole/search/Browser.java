@@ -21,6 +21,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Semaphore;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -68,6 +69,9 @@ final class Browser {
     private final Set<String> bridgedHosts = ConcurrentHashMap.newKeySet();
     private volatile String userAgent = DEFAULT_USER_AGENT;
     private long next;
+    private long pauseUntil;
+    static final int PAGE_CONCURRENCY = 4;
+    private final Semaphore together = new Semaphore(PAGE_CONCURRENCY);
 
     Browser(Limits limits, double delaySeconds) {
         this(limits, delaySeconds, WebBridge.fromEnvironment());
@@ -112,11 +116,25 @@ final class Browser {
 
     /** A page for reading, from memory when it was read a short while ago. */
     Page read(URI address, Map<String, String> headers) throws IOException, InterruptedException {
+        return read(address, headers, true);
+    }
+
+    /** Later search pages, fetched together without the ordinary pause between requests. */
+    Page readTogether(URI address, Map<String, String> headers) throws IOException, InterruptedException {
+        together.acquire();
+        try {
+            return read(address, headers, false);
+        } finally {
+            together.release();
+        }
+    }
+
+    private Page read(URI address, Map<String, String> headers, boolean paced) throws IOException, InterruptedException {
         synchronized (kept) {
             Kept known = kept.get(address);
             if (known != null && known.until() > System.nanoTime()) return known.page();
         }
-        Page page = send(address, null, headers);
+        Page page = send(address, null, headers, paced);
         if (page.status() == 200 && !isChallenge(page) && !limits.keep().isZero()) {
             synchronized (kept) {
                 kept.remove(address);
@@ -131,14 +149,18 @@ final class Browser {
 
     /** Sends a form when {@code form} is not null. Always asks the site. */
     Page send(URI address, String form, Map<String, String> headers) throws IOException, InterruptedException {
+        return send(address, form, headers, true);
+    }
+
+    private Page send(URI address, String form, Map<String, String> headers, boolean paced) throws IOException, InterruptedException {
         String hostKey = address.getHost() == null ? "" : address.getHost().toLowerCase(Locale.ROOT);
         if (bridge.available() && !hostKey.isEmpty() && bridgedHosts.contains(hostKey)) {
-            awaitTurn();
+            awaitTurn(paced);
             return viaBridge(address, form, headers);
         }
         URI uri = address;
         for (int hop = 0; hop < MAX_HOPS; hop++) {
-            awaitTurn();
+            awaitTurn(paced);
             HttpRequest.Builder request = HttpRequest.newBuilder(uri).timeout(limits.patience())
                     .setHeader("User-Agent", userAgent)
                     .setHeader("Accept", DEFAULT_ACCEPT)
@@ -213,7 +235,7 @@ final class Browser {
 
     private IOException rateLimited(HttpResponse<?> reply) {
         long wait = reply.headers().firstValue("Retry-After").filter(v -> v.matches("\\d{1,4}")).map(Long::parseLong).orElse(30L);
-        synchronized (this) { next = System.nanoTime() + Duration.ofSeconds(wait).toNanos(); }
+        synchronized (this) { pauseUntil = System.nanoTime() + Duration.ofSeconds(wait).toNanos(); }
         return new IOException("it asked for a break of " + wait + " seconds");
     }
 
@@ -225,12 +247,15 @@ final class Browser {
         return Collections.unmodifiableMap(map);
     }
 
-    private void awaitTurn() throws InterruptedException {
+    private void awaitTurn() throws InterruptedException { awaitTurn(true); }
+
+    private void awaitTurn(boolean paced) throws InterruptedException {
         long wait;
         synchronized (this) {
-            long now = System.nanoTime(), pause = Math.max(delay.toNanos(), limits.gap().toNanos());
-            wait = Math.max(0, next - now);
-            next = now + wait + pause;
+            long now = System.nanoTime();
+            long pause = paced ? Math.max(delay.toNanos(), limits.gap().toNanos()) : 0;
+            wait = Math.max(0, Math.max(pauseUntil, paced ? next : 0) - now);
+            if (paced) next = now + wait + pause;
         }
         if (wait > 0) Thread.sleep(Duration.ofNanos(wait));
     }

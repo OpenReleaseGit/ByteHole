@@ -27,6 +27,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 /**
  * Every place that can be searched: those written in code, the site files that come with the app or arrive between app
@@ -197,13 +198,20 @@ public final class Providers {
 
     /** Asks one provider within a category (for plugins/providers that support category-scoped searches). */
     public Answer ask(Provider provider, String query, String category, Duration most) {
+        return ask(provider, query, category, most, rows -> {});
+    }
+
+    /** The same, and reports rows as soon as a multi-page site has them. */
+    public Answer ask(Provider provider, String query, String category, Duration most, Consumer<List<Result>> progress) {
         Health before = health(provider);
         if (before.state() == State.RESTING) return new Answer(List.of(), provider.name() + " keeps failing, so it is resting for " + Math.max(1, (before.restUntil() - System.currentTimeMillis()) / 60_000) + " minutes.");
         Duration patience = allowedWait(provider, most);
         String cat = category == null || category.isBlank() ? "all" : category;
         long start = System.nanoTime();
         CompletableFuture<Answer> answer = new CompletableFuture<>();
+        Consumer<List<Result>> report = progress == null ? rows -> {} : progress;
         Thread.ofVirtual().name("provider-" + provider.id()).start(() -> {
+            if (provider instanceof SiteProvider site) site.watch(report);
             try {
                 List<Result> found = provider.search(query, cat);
                 health.put(provider.id(), new Health(State.GOOD, (System.nanoTime() - start) / 1_000_000, found.size(), System.currentTimeMillis(), null, 0, 0));
@@ -215,6 +223,8 @@ public final class Providers {
                 answer.complete(new Answer(kept(provider), provider.name() + " did not work: " + reason + "."));
             } catch (InterruptedException e) {
                 answer.complete(new Answer(kept(provider), null));
+            } finally {
+                if (provider instanceof SiteProvider site) site.watch(null);
             }
         });
         Answer late = new Answer(List.of(), provider.name() + " is taking too long. Try again in a minute.");

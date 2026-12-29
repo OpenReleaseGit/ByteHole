@@ -2,6 +2,7 @@
 // just its black hole. The Windows shell resizes the window; this decides what is drawn in it.
 import { $, duration, rateText, text } from './util.js';
 import { allDoneIn, isStopped, percentText, secondsLeft, speedOf } from './downloads.js';
+import { t as tr, tf } from './i18n.js';
 
 const TURN = 5000;   // how long each download is shown before the next one
 const VIEWS = { mini: 'mini', dock: 'bare', tuck: 'bare' };
@@ -41,23 +42,23 @@ export function createStrip({ send, shell, scene, fullView, set }) {
     const busy = s.torrents.filter((t) => t.phase === 'downloading' || t.phase === 'metadata');
     const open = s.torrents.filter((t) => t.progress < 1 && t.size > 0), left = duration(allDoneIn(s));
     const total = open.reduce((sum, t) => sum + t.size, 0), done = open.reduce((sum, t) => sum + t.done, 0);
-    if (s.session.guarded) return ['Your VPN is off, so everything is paused', '', total ? done / total : 0];
-    if (!s.torrents.length) return ['Nothing downloading', '', 0];
-    if (!open.length && !busy.length) return ['All downloads finished', s.session.up > 0 ? '↑ ' + rateText(s.session.up) : '', 1];
-    if (!busy.length) return ['Paused', '', total ? done / total : 0];
+    if (s.session.guarded) return [tr('Your VPN is off, so everything is paused'), '', total ? done / total : 0];
+    if (!s.torrents.length) return [tr('Nothing downloading'), '', 0];
+    if (!open.length && !busy.length) return [tr('All downloads finished'), s.session.up > 0 ? '↑ ' + rateText(s.session.up) : '', 1];
+    if (!busy.length) return [tr('Paused'), '', total ? done / total : 0];
     const speed = s.session.true > 0 ? s.session.true : s.session.live;
-    return [`${busy.length} downloading`, [rateText(speed), left && left + ' left'].filter(Boolean).join('  ·  '), total ? done / total : 0];
+    return [tf('{n} downloading', { n: busy.length }), [rateText(speed), left && left + ' ' + tr('left')].filter(Boolean).join('  ·  '), total ? done / total : 0];
   }
   function one(t) {
     const left = duration(secondsLeft(t));
-    return [t.name, t.phase === 'downloading' ? [percentText(t), rateText(speedOf(t)), left && left + ' left'].filter(Boolean).join('  ·  ') : t.phaseLabel, t.progress];
+    return [t.name, t.phase === 'downloading' ? [percentText(t), rateText(speedOf(t)), left && left + ' ' + tr('left')].filter(Boolean).join('  ·  ') : tr(t.phaseLabel), t.progress];
   }
 
   function render(next) {
     state = next;
     const stopped = !state.torrents.some((x) => !isStopped(x));
     for (const pause of document.querySelectorAll('[data-strip=pause]')) {
-      pause.title = stopped ? 'Resume all' : 'Pause all';
+      pause.title = stopped ? tr('Resume all') : tr('Pause all');
       pause.querySelector('path').setAttribute('d', stopped ? 'M8 5v14l11-7z' : 'M9 6v12M15 6v12');
     }
     if (shape !== 'dock') return;
@@ -79,7 +80,7 @@ export function createStrip({ send, shell, scene, fullView, set }) {
     box.querySelector('.bar i').style.width = progress * 100 + '%';
     const shows = document.querySelector('[data-strip=shows]');
     shows.classList.toggle('on', state.settings.dockShows === 'cycle');
-    shows.title = state.settings.dockShows === 'cycle' ? 'Showing each download in turn. Click for overall status only.' : 'Showing overall status. Click to show each download in turn.';
+    shows.title = state.settings.dockShows === 'cycle' ? tr('Showing each download in turn. Click for overall status only.') : tr('Showing overall status. Click to show each download in turn.');
   }
 
   const BUTTONS = {

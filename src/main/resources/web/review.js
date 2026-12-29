@@ -1,5 +1,6 @@
 // The question before a download starts: which files, and is there room for them.
 import { $, make, size, text } from './util.js';
+import { t as tr, tf } from './i18n.js';
 
 export function createReview({ send, demo }) {
   let current = null, latest = null, files = '';
@@ -23,14 +24,14 @@ export function createReview({ send, demo }) {
     const known = t.files.length > 0;
     text($('r-name'), t.name);
     $('r-warning').hidden = !t.warning;
-    text($('r-warning'), t.warning || '');
+    text($('r-warning'), tr(t.warning || ''));
     $('r-tools').hidden = !known;
     $('r-watch-row').hidden = !t.plays;
     const key = t.id + t.files.length;
     if (files !== key) {
       files = key;
       for (const f of t.files) chosen.set(f.index, !f.suspect);
-      $('r-files').replaceChildren(...(known ? t.files.map(row) : [make('p', 'faint waiting', 'Getting the file list from people who have it. This usually takes a few seconds.')]));
+      $('r-files').replaceChildren(...(known ? t.files.map(row) : [make('p', 'faint waiting', tr('Getting the file list from people who have it. This usually takes a few seconds.'))]));
     }
     total(t);
   }
@@ -50,11 +51,11 @@ export function createReview({ send, demo }) {
     const all = $('r-all'), known = t.files.length > 0, tight = known && free >= 0 && bytes > free;
     all.checked = picked.length === t.files.length;
     all.indeterminate = picked.length > 0 && !all.checked;
-    text($('r-count'), `${picked.length} of ${t.files.length} files`);
-    text($('r-space'), free < 0 ? '' : tight ? `Will not fit: ${size(free)} free` : `${size(free)} free`);
+    text($('r-count'), tf('{n} of {total} files', { n: picked.length, total: t.files.length }));
+    text($('r-space'), free < 0 ? '' : tight ? tf('Will not fit: {free} free', { free: size(free) }) : tf('{free} free', { free: size(free) }));
     $('r-space').classList.toggle('danger', tight);
     $('r-go').disabled = known && !picked.length;
-    text($('r-go'), known ? `Download ${size(bytes)}` : 'Download everything');
+    text($('r-go'), known ? tf('Download {size}', { size: size(bytes) }) : tr('Download everything'));
   }
 
   function later() {

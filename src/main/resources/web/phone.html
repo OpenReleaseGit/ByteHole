@@ -38,45 +38,55 @@ button, .pick { height: 46px; border: 0; border-radius: 11px; background: #ffb4e
 <p id="note"></p>
 <main id="list"></main>
 <script type="module">
+import { setLanguage, t, tf } from './i18n.js';
 const $ = (id) => document.getElementById(id);
 const rate = (v) => v >= 1e6 ? [(v / 1e6).toFixed(1), 'MB/s'] : [Math.round(v / 1e3), 'KB/s'];
-const time = (s) => !(s > 0) || s > 864e4 ? '' : s < 3600 ? Math.ceil(s / 60) + ' min left' : Math.floor(s / 3600) + ' h ' + Math.round(s % 3600 / 60) + ' min left';
+const time = (s) => !(s > 0) || s > 864e4 ? '' : s < 3600 ? tf('{n} min left', { n: Math.ceil(s / 60) }) : tf('{h} h {m} min left', { h: Math.floor(s / 3600), m: Math.round(s % 3600 / 60) });
 const send = (op, query, body) => fetch('/api/' + op + '?' + new URLSearchParams(query), { method: 'POST', headers: { 'X-ByteHole': '1' }, body }).then((r) => r.ok, () => false);
-const note = (message) => { $('note').textContent = message; };
+const note = (message) => { $('note').textContent = t(message); };
+function applyPhoneChrome() {
+  $('link').placeholder = t('Paste a magnet link');
+  $('link').setAttribute('aria-label', t('Magnet link'));
+  $('add').querySelector('button').textContent = t('Send to the PC');
+  const pick = document.querySelector('label.pick');
+  if (pick && pick.childNodes[0]) pick.childNodes[0].textContent = t('Choose a torrent file');
+}
 
 async function refresh() {
   try {
     const state = await (await fetch('/api/state')).json();
+    setLanguage(state.settings?.language || 'en');
+    applyPhoneChrome();
     [$('speed').textContent, $('unit').textContent] = rate(state.live);
-    note(state.guarded ? 'The VPN on the PC is off, so everything is paused.' : state.torrents.length ? '' : 'Nothing is downloading.');
-    $('list').replaceChildren(...state.torrents.map((t) => {
-      const row = document.createElement('div'), stopped = ['paused', 'done', 'failed'].includes(t.phase);
+    note(state.guarded ? t('The VPN on the PC is off, so everything is paused.') : state.torrents.length ? '' : t('Nothing is downloading.'));
+    $('list').replaceChildren(...state.torrents.map((torrent) => {
+      const row = document.createElement('div'), stopped = ['paused', 'done', 'failed'].includes(torrent.phase);
       row.className = 't';
       row.innerHTML = '<b></b><button></button><div class="bar"><i></i></div><small></small>';
-      row.querySelector('b').textContent = t.name;
-      row.querySelector('i').style.width = t.progress * 100 + '%';
-      row.querySelector('small').textContent = [t.phaseLabel, (t.progress * 100).toFixed(1) + '%', t.live > 1000 ? rate(t.live).join(' ') : '', t.progress < 1 ? time(t.eta) : ''].filter(Boolean).join('  ·  ');
+      row.querySelector('b').textContent = torrent.name;
+      row.querySelector('i').style.width = torrent.progress * 100 + '%';
+      row.querySelector('small').textContent = [t(torrent.phaseLabel), (torrent.progress * 100).toFixed(1) + '%', torrent.live > 1000 ? rate(torrent.live).join(' ') : '', torrent.progress < 1 ? time(torrent.eta) : ''].filter(Boolean).join('  ·  ');
       const button = row.querySelector('button');
       button.textContent = stopped ? '▶' : '❚❚';
-      button.setAttribute('aria-label', stopped ? 'Resume' : 'Pause');
-      if (t.phase === 'review') button.remove();
-      button.onclick = async () => { await send(stopped ? 'resume' : 'pause', { id: t.id }); refresh(); };
+      button.setAttribute('aria-label', stopped ? t('Resume') : t('Pause'));
+      if (torrent.phase === 'review') button.remove();
+      button.onclick = async () => { await send(stopped ? 'resume' : 'pause', { id: torrent.id }); refresh(); };
       return row;
     }));
   } catch {
-    note('The PC is not answering. Is ByteHole running, and are you on the same Wi-Fi?');
+    note(t('The PC is not answering. Is ByteHole running, and are you on the same Wi-Fi?'));
   }
 }
 $('add').onsubmit = async (e) => {
   e.preventDefault();
   const link = $('link').value.trim();
-  if (!/^magnet:/i.test(link)) return note('That is not a magnet link.');
+  if (!/^magnet:/i.test(link)) return note(t('That is not a magnet link.'));
   if (await send('magnet', {}, link)) $('link').value = '';
   refresh();
 };
 $('file').onchange = async (e) => {
   const file = e.target.files[0];
-  if (file) note(await send('torrent', { name: file.name }, file) ? 'Sent.' : 'That file could not be sent.');
+  if (file) note(await send('torrent', { name: file.name }, file) ? t('Sent.') : t('That file could not be sent.'));
   e.target.value = '';
 };
 refresh();

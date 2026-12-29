@@ -34,6 +34,7 @@ p { color: var(--faint); text-wrap: pretty; }
 .option em { flex: none; padding: 5px 13px; border-radius: 9px; background: var(--raised); font-style: normal; font-weight: 500; font-size: 13px; transition: background .15s; }
 .option:hover em { background: var(--hover); }
 .option:focus-visible { outline-offset: -3px; border-radius: 16px; }
+.option select { flex: none; max-width: 150px; padding: 6px 10px; border: 0; border-radius: 9px; background: var(--raised); color: var(--ink); font: inherit; }
 .go { display: flex; gap: 10px; }
 .go button { height: 46px; padding: 0 24px; border-radius: 13px; background: var(--raised); font-weight: 500; font-size: 15px; transition: background .15s; }
 .go button:hover { background: var(--hover); }
@@ -96,7 +97,8 @@ section { animation: rise .45s cubic-bezier(.2, .8, .2, 1); }
 const $ = (query) => document.querySelector(query);
 const ask = (what, detail = {}) => window.bhSetup(what, JSON.stringify(detail));
 let state, folder, leave = false;
-const choice = { desktop: true, forget: false };
+const choice = { desktop: true, forget: false, language: 'en' };
+const LANGUAGES = { en: 'English', es: 'Español', fr: 'Français', de: 'Deutsch', pt: 'Português', it: 'Italiano', ru: 'Русский', ja: '日本語', 'zh-CN': '中文', ko: '한국어', ar: 'العربية', hi: 'हिन्दी' };
 const removing = () => state.mode === 'remove';
 
 // ---- Screens ----
@@ -115,7 +117,14 @@ function option(title, detail, name) {
     part.textContent = breakable(value);
     if (value) text.append(part);
   }
-  if (name) {
+  if (name === 'language') {
+    const select = document.createElement('select');
+    select.setAttribute('aria-label', 'System Language');
+    for (const [value, label] of Object.entries(LANGUAGES)) select.append(new Option(label, value, false, choice.language === value));
+    select.onchange = () => { choice.language = select.value; };
+    select.onclick = (e) => e.stopPropagation();
+    button.append(select);
+  } else if (name) {
     button.setAttribute('role', 'switch');
     button.setAttribute('aria-checked', choice[name]);
     button.append(document.createElement('i'));
@@ -141,7 +150,7 @@ function showStart(problem = '') {
   const options = [];
   if (removing()) options.push(option('Forget my list and settings', 'Your ChatGPT sign-in and voices too. Leave this off if you might come back.', 'forget'));
   if (state.mode === 'install') {
-    options.push(option('Install in', folder), option('Put a shortcut on the desktop', '', 'desktop'));
+    options.push(option('Install in', folder), option('System Language', 'Menus, search titles and torrent details use this language.', 'language'), option('Put a shortcut on the desktop', '', 'desktop'));
   }
   $('#options').replaceChildren(...options);
   $('#options').hidden = !options.length;
@@ -201,7 +210,7 @@ function begin() {
   only('work');
   scene.aim(0.5, 0.42, 74, { bottom: 0.83 });
   if (removing()) ask('remove', { forget: choice.forget, leave });
-  else ask('install', { dir: folder, desktop: choice.desktop });
+  else ask('install', { dir: folder, desktop: choice.desktop, language: choice.language });
 }
 
 function showEnd() {

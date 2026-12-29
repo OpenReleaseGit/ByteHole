@@ -285,8 +285,9 @@ func removeEmpty(dir string) {
 // ---- Installing ----
 
 type installOptions struct {
-	Dir     string `json:"dir"`
-	Desktop bool   `json:"desktop"`
+	Dir      string `json:"dir"`
+	Desktop  bool   `json:"desktop"`
+	Language string `json:"language"`
 
 	portables func() []string // the older copies to replace
 }
@@ -343,9 +344,43 @@ func (p places) install(options installOptions, say report) error {
 	if err := p.replacePortable(dir, portables); err != nil {
 		return fmt.Errorf("the downloads of your older ByteHole could not be brought over: %w", err)
 	}
+	if err := p.saveLanguage(options.Language); err != nil {
+		return fmt.Errorf("the language choice could not be saved: %w", err)
+	}
 	p.removeUnpacked()
 	say("Done", 1)
 	return nil
+}
+
+var allowedLanguages = map[string]bool{
+	"en": true, "es": true, "fr": true, "de": true, "pt": true, "it": true,
+	"ru": true, "ja": true, "zh-CN": true, "ko": true, "ar": true, "hi": true,
+}
+
+func cleanLanguage(lang string) string {
+	if allowedLanguages[lang] {
+		return lang
+	}
+	return "en"
+}
+
+// saveLanguage writes the installer's System Language so the first launch uses it. An existing choice is kept.
+func (p places) saveLanguage(lang string) error {
+	lang = cleanLanguage(lang)
+	if err := os.MkdirAll(p.data(), 0o755); err != nil {
+		return err
+	}
+	path := filepath.Join(p.data(), "settings.properties")
+	if setting(path, "language") != "" {
+		return nil
+	}
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	_, err = fmt.Fprintf(file, "language=%s\r\n", lang)
+	return err
 }
 
 // swapIn puts the new program files in place, and the old ones back if that fails halfway.

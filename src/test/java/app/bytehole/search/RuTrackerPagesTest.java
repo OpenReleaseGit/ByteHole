@@ -21,6 +21,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -95,7 +97,7 @@ class RuTrackerPagesTest {
                 "Ubuntu 20.04 Server ISO page two"), found.stream().map(Result::title).toList());
         assertTrue(trackerQueries.stream().anyMatch(q -> q.contains("start=50")), trackerQueries.toString());
         assertTrue(trackerQueries.stream().anyMatch(q -> q.contains("start=100")), trackerQueries.toString());
-        assertFalse(trackerQueries.stream().anyMatch(q -> q.contains("start=150")), "stops after a page with no new rows: " + trackerQueries);
+        assertTrue(trackerQueries.size() <= 6, "later pages may already be in flight when an empty page arrives: " + trackerQueries);
         assertTrue(found.stream().anyMatch(r -> r.link().contains("dl.php?t=1003")), found.get(2).link());
     }
 
@@ -104,8 +106,9 @@ class RuTrackerPagesTest {
         servePages(query -> fixture("tracker-page1.html"));
         List<Result> found = provider().search("Ubuntu");
         assertEquals(2, found.size());
-        assertEquals(2, trackerQueries.size(), trackerQueries.toString());
-        assertTrue(trackerQueries.get(1).contains("start=50"), trackerQueries.toString());
+        assertTrue(trackerQueries.size() >= 2, trackerQueries.toString());
+        assertTrue(trackerQueries.stream().anyMatch(q -> q.contains("start=50")), trackerQueries.toString());
+        assertTrue(trackerQueries.size() <= 6, "stops asking for more pages once a later page repeats: " + trackerQueries);
     }
 
     @Test
@@ -116,11 +119,11 @@ class RuTrackerPagesTest {
         });
         List<Result> found = provider().search("Ubuntu");
         assertEquals(300, found.size());
-        assertEquals(7, trackerQueries.size(), trackerQueries.toString());
+        assertTrue(trackerQueries.size() >= 7, trackerQueries.toString());
         assertTrue(trackerQueries.stream().anyMatch(q -> q.contains("start=200")), trackerQueries.toString());
         assertTrue(trackerQueries.stream().anyMatch(q -> q.contains("start=250")), trackerQueries.toString());
-        assertTrue(trackerQueries.getLast().contains("start=300"), trackerQueries.toString());
-        assertFalse(trackerQueries.stream().anyMatch(q -> q.contains("start=350")), "stops after a page with no new rows: " + trackerQueries);
+        assertTrue(trackerQueries.stream().anyMatch(q -> q.contains("start=300")), trackerQueries.toString());
+        assertFalse(trackerQueries.stream().anyMatch(q -> q.contains("start=500")), "stops after a page with no new rows: " + trackerQueries);
         assertEquals("Ubuntu ISO 1", found.getFirst().title());
         assertEquals("Ubuntu ISO 300", found.getLast().title());
     }
@@ -131,7 +134,7 @@ class RuTrackerPagesTest {
         List<Result> found = provider().search("Ubuntu");
         assertEquals(2000, found.size());
         assertEquals(40, trackerQueries.size(), trackerQueries.toString());
-        assertTrue(trackerQueries.getLast().contains("start=1950"), trackerQueries.toString());
+        assertTrue(trackerQueries.stream().anyMatch(q -> q.contains("start=1950")), trackerQueries.toString());
         assertFalse(trackerQueries.stream().anyMatch(q -> q.contains("start=2000")), trackerQueries.toString());
         assertEquals("Ubuntu ISO 1", found.getFirst().title());
         assertEquals("Ubuntu ISO 2000", found.getLast().title());
@@ -140,15 +143,56 @@ class RuTrackerPagesTest {
     @Test
     void slowSearchKeepsRowsAlreadyFetched() throws Exception {
         servePages(query -> {
-            try { Thread.sleep(700); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            try { Thread.sleep(900); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
             int start = startOf(query);
-            return start >= 250 ? fixture("tracker-empty.html") : rowsHtml(start, 50);
+            return start >= 400 ? fixture("tracker-empty.html") : rowsHtml(start, 50);
         });
         SiteProvider rutracker = provider();
         Providers.Answer answer = new Providers(config, List.of()).ask(rutracker, "Ubuntu", Duration.ofSeconds(2));
         assertFalse(answer.found().isEmpty(), "a slow multi-page search must keep rows already fetched: " + answer);
-        assertTrue(answer.found().size() < 250, "the short wait should end before every page arrives: " + answer.found().size());
+        assertTrue(answer.found().size() < 400, "the short wait should end before every page arrives: " + answer.found().size());
         assertTrue(answer.problem() != null && answer.problem().contains("taking too long"), String.valueOf(answer.problem()));
+    }
+
+    @Test
+    void firstPageIsPublishedBeforeLaterPagesFinish() throws Exception {
+        servePages(query -> {
+            int start = startOf(query);
+            if (start > 0) {
+                try { Thread.sleep(800); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            }
+            return start >= 150 ? fixture("tracker-empty.html") : rowsHtml(start, 50);
+        });
+        SiteProvider rutracker = provider();
+        AtomicReference<List<Result>> first = new AtomicReference<>();
+        rutracker.watch(rows -> first.compareAndSet(null, rows));
+        Thread search = Thread.ofVirtual().start(() -> {
+            try { rutracker.search("Ubuntu"); } catch (Exception e) { throw new RuntimeException(e); }
+        });
+        long deadline = System.currentTimeMillis() + 2000;
+        while (first.get() == null && System.currentTimeMillis() < deadline) Thread.sleep(20);
+        assertNotNull(first.get(), "the first page must be published before later pages finish");
+        assertEquals(50, first.get().size());
+        assertTrue(search.isAlive(), "later pages should still be in flight when the first page is shown");
+        search.join();
+        assertEquals(150, rutracker.gathered().size());
+    }
+
+    @Test
+    void laterPagesAreRequestedTogether() throws Exception {
+        AtomicInteger inFlight = new AtomicInteger(), peak = new AtomicInteger();
+        servePages(query -> {
+            int now = inFlight.incrementAndGet();
+            peak.accumulateAndGet(now, Math::max);
+            try { Thread.sleep(250); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            inFlight.decrementAndGet();
+            int start = startOf(query);
+            return start >= 200 ? fixture("tracker-empty.html") : rowsHtml(start, 50);
+        });
+        List<Result> found = provider().search("Ubuntu");
+        assertEquals(200, found.size());
+        assertTrue(peak.get() >= 2, "later pages should overlap instead of waiting one after another: peak=" + peak.get());
+        assertTrue(peak.get() <= SiteProvider.PAGE_CONCURRENCY + 1, "concurrency stays capped: peak=" + peak.get());
     }
 
     @Test

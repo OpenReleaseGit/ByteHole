@@ -3,6 +3,7 @@ package app.bytehole.net;
 import app.bytehole.core.Config;
 import app.bytehole.core.Json;
 import app.bytehole.core.Log;
+import app.bytehole.core.Settings;
 import app.bytehole.search.Provider;
 import app.bytehole.search.Providers;
 import app.bytehole.search.PythonPlugins;
@@ -10,8 +11,10 @@ import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Asks every {@link Provider} that is switched on, and any Prowlarr, Jackett or Torznab source the user has added, all at once. */
 public final class Search {
@@ -66,12 +69,18 @@ public final class Search {
     private final Thumbs thumbs;
     private final PostDetails details;
     private final Translate translate;
+    private final Map<String, List<Result>> byProvider = new LinkedHashMap<>();
+    private final AtomicBoolean translating = new AtomicBoolean();
     private volatile Status status = new Status(0, "", "all", false, List.of(), List.of(), List.of(), List.of());
 
     public Search(Config config) {
+        this(config, new Translate(() -> Settings.get(config, "language")));
+    }
+
+    Search(Config config, Translate translate) {
         this.config = config;
         this.plugins = new PythonPlugins(config);
-        this.translate = new Translate();
+        this.translate = translate;
         providers = new Providers(config, List.of(
                 new ListProvider("fosstorrents", "FOSS Torrents", "Linux systems and open-source apps", "https://fosstorrents.com/feed/torrents.xml", config.beside("catalog-foss.txt")),
                 new ListProvider("academictorrents", "Academic Torrents", "Datasets, courses and papers", "https://academictorrents.com/database.xml", config.beside("catalog-academic.txt")),
@@ -82,12 +91,29 @@ public final class Search {
 
     public Status status() { return status; }
 
-    /** Title shown in search results: English when Google Translate has answered, otherwise the original. */
+    /** Title shown in search results: the System Language translation when Google has answered, otherwise the original. */
     public String displayTitle(String title) { return translate.shown(title); }
 
-    /** Translates the current result titles. A failed free translate call leaves the originals in place. */
+    public boolean translating() { return translating.get(); }
+
+    /** Translates the current result titles in the background so the search poll is never blocked. */
     public void translateTitles() {
-        translate.translateNow(status.results().stream().map(Result::title).toList());
+        List<String> titles = status.results().stream().map(Result::title).toList();
+        if (!translate.pending(titles) || !translating.compareAndSet(false, true)) return;
+        Thread.ofVirtual().name("translate").start(() -> {
+            try {
+                translate.translateNow(titles);
+            } finally {
+                translating.set(false);
+                if (translate.pending(status.results().stream().map(Result::title).toList())) translateTitles();
+            }
+        });
+    }
+
+    /** Called when System Language changes so the next poll asks for titles in the new language. */
+    public void languageChanged() {
+        translating.set(false);
+        translateTitles();
     }
 
     public Providers providers() { return providers; }
@@ -166,10 +192,13 @@ public final class Search {
         List<Provider> all = searched();
         providers.keepUpdated();
         int id = status.id() + 1;
+        byProvider.clear();
+        translating.set(false);
         status = new Status(id, text, cat, !all.isEmpty(), List.of(), all.isEmpty() ? List.of("Every place to search is turned off.") : List.of(),
                 List.of(), all.stream().map(Provider::name).toList());
         for (Provider provider : all) {
-            Thread.ofVirtual().name("search").start(() -> merge(id, provider, providers.ask(provider, text, cat, providers.waitFor(provider, PATIENCE))));
+            Thread.ofVirtual().name("search").start(() -> merge(id, provider, providers.ask(provider, text, cat, providers.waitFor(provider, PATIENCE),
+                    rows -> mergePartial(id, provider, rows))));
         }
     }
 
@@ -195,21 +224,42 @@ public final class Search {
     public Thumbs.Image fetchThumb(Result result) throws InterruptedException { return thumbs.get(result); }
 
     /** Fetches and parses structured forum/source post details for an expanded search result. */
-    public PostDetails.Details fetchDetails(Result result) throws InterruptedException { return details.get(result); }
+    public PostDetails.Details fetchDetails(Result result) throws InterruptedException {
+        PostDetails.Details loaded = details.get(result);
+        try {
+            return translate.details(loaded);
+        } catch (RuntimeException e) {
+            Log.info("Could not translate torrent details: " + e.getMessage());
+            return loaded;
+        }
+    }
 
     private static List<Result> best(String query, List<Result> found) {
         List<Result> ranked = Ranking.rank(query, found);
         return ranked.subList(0, Math.min(MAX_RESULTS, ranked.size()));
     }
 
+    private synchronized void mergePartial(int id, Provider provider, List<Result> found) {
+        if (status.id() != id || found == null || found.isEmpty()) return;
+        byProvider.put(provider.name(), List.copyOf(found));
+        publish(id, status.problems(), status.waiting(), true);
+        translateTitles();
+    }
+
     private synchronized void merge(int id, Provider provider, Providers.Answer answer) {
         if (status.id() != id) return;     // a newer search has started
-        List<Result> arrivals = new ArrayList<>(status.arrivals());
-        arrivals.addAll(answer.found());
+        byProvider.put(provider.name(), List.copyOf(answer.found()));
         List<String> problems = new ArrayList<>(status.problems()), waiting = new ArrayList<>(status.waiting());
         if (answer.problem() != null) problems.add(answer.problem());
         waiting.remove(provider.name());
-        status = new Status(id, status.query(), status.category(), !waiting.isEmpty(), best(status.query(), arrivals), problems, List.copyOf(arrivals), List.copyOf(waiting));
+        publish(id, problems, waiting, !waiting.isEmpty());
+        translateTitles();
+    }
+
+    private void publish(int id, List<String> problems, List<String> waiting, boolean running) {
+        List<Result> arrivals = new ArrayList<>();
+        for (List<Result> rows : byProvider.values()) arrivals.addAll(rows);
+        status = new Status(id, status.query(), status.category(), running, best(status.query(), arrivals), problems, List.copyOf(arrivals), List.copyOf(waiting));
     }
 
     /** A search server the user runs, asked like any other provider. */
