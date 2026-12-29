@@ -8,7 +8,14 @@ param(
 $ErrorActionPreference = 'Continue'
 
 $overdrive = Join-Path $Data 'windows-before.json'
-if (Test-Path -LiteralPath $overdrive) {
+# Overdrive can still be in place after its record is lost. Its other traces are a marker, a copy of the record and its
+# firewall rule. Without any of them these settings are the user's own, and stay.
+$tuned = (Test-Path -LiteralPath $overdrive) -or (Test-Path -LiteralPath (Join-Path $Data 'overdrive-applied')) -or
+    $null -ne (Get-ItemProperty -Path 'HKLM:\SOFTWARE\ByteHole' -Name OverdriveBefore -ErrorAction SilentlyContinue)
+if (-not $tuned) {
+    try { $tuned = $null -ne (Get-NetFirewallRule -DisplayName 'ByteHole (incoming peers)', 'Greedy Torrent (incoming peers)' -ErrorAction SilentlyContinue) } catch { }
+}
+if ($tuned) {
     try { & (Join-Path $PSScriptRoot 'overdrive.ps1') -Mode restore -Snapshot $overdrive -Program $Program } catch { }
 }
 

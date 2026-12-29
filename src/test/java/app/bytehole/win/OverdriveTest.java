@@ -104,23 +104,64 @@ class OverdriveTest {
         assertEquals(1, asked.size());
     }
 
-    @Test
-    void resetsWithoutARecord() throws Exception {
-        Overdrive overdrive = overdrive(mode -> account(mode, true), null);
-        assertEquals("Windows was put back to normal.", overdrive.execute("reset", false));
+    private static final String MISSING = "Overdrive is off. The record of your old settings was missing, so Windows has its standard settings back";
 
-        Overdrive blocked = overdrive(mode -> new Elevated.Outcome(1, ""), new Elevated.Outcome(0, "bytehole-ok Firewall\nbytehole-ok TCP auto-tuning\n"));
-        assertEquals("Windows was put back to normal.", blocked.execute("reset", false));
+    @Test
+    void saysSoWhenTheRecordWasMissing() throws Exception {
+        Files.writeString(data.resolve("overdrive-applied"), "on");
+        Overdrive scripted = overdrive(mode -> account(mode, true), null);
+        assertEquals(MISSING + ".", scripted.execute("restore", false));
+
+        Overdrive blocked = overdrive(mode -> new Elevated.Outcome(1, ""), new Elevated.Outcome(0, "bytehole-ok Firewall\r\nbytehole-ok Power plan: Power saver\r\n"));
+        assertEquals(MISSING + " and the Power saver plan.", blocked.execute("restore", false));
         assertTrue(asked.getLast().contains("autotuninglevel=normal"), asked.getLast());
+
+        // A file that cannot be read is no better than none.
+        Files.writeString(snapshot(), "{\"autoTuning\":");
+        assertEquals(MISSING + ".", overdrive(mode -> account(mode, true), null).execute("restore", false));
     }
 
     @Test
-    void resetIgnoresTheRecordButClearsIt() throws Exception {
-        Files.writeString(snapshot(), BEFORE);
-        Overdrive overdrive = overdrive(mode -> new Elevated.Outcome(1, ""), new Elevated.Outcome(0, "bytehole-ok Firewall\n"));
-        assertEquals("Windows was put back to normal.", overdrive.execute("reset", false));
-        assertFalse(overdrive.isApplied());
-        assertTrue(asked.getLast().contains("autotuninglevel=normal") && asked.getLast().contains("rss=enabled"), asked.getLast());
+    void aLostRecordComesBackFromTheCopy() throws Exception {
+        String printed = "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\ByteHole\r\n    OverdriveBefore    REG_SZ    "
+                + java.util.Base64.getEncoder().encodeToString(BEFORE.substring(1).getBytes(java.nio.charset.StandardCharsets.UTF_8)) + "\r\n\r\n";
+        assertEquals(BEFORE.substring(1), Overdrive.decoded(printed));
+        assertEquals(null, Overdrive.decoded("ERROR: The system was unable to find the specified registry key or value."));
+
+        Overdrive overdrive = new Overdrive(data, new Overdrive.Admin() {
+            @Override public Elevated.Outcome script(Path output, String... arguments) { return new Elevated.Outcome(1, ""); }
+
+            @Override public Elevated.Outcome commands(String line, Path output) {
+                asked.add(line);
+                return new Elevated.Outcome(0, "bytehole-ok Firewall\n");
+            }
+        }, PROGRAM, new Overdrive.Traces() {
+            @Override public boolean stillTuned() { return true; }
+
+            @Override public String copy() { return Overdrive.decoded(printed); }
+        });
+        assertEquals("restore", overdrive.nextMode());
+        assertEquals("Your original Windows settings are back.", overdrive.execute("restore", false));
+        assertTrue(asked.getFirst().contains("autotuninglevel=restricted"), asked.getFirst());
+    }
+
+    @Test
+    void asksWindowsOnceNotEveryTimeTheWindowDoes() {
+        int[] times = {0};
+        Overdrive overdrive = new Overdrive(data, null, PROGRAM, () -> ++times[0] > 0);
+        for (int i = 0; i < 5; i++) assertTrue(overdrive.isApplied());
+        assertEquals(1, times[0]);
+    }
+
+    @Test
+    void remembersAnApplyThatPartlyFailed() throws Exception {
+        Overdrive overdrive = overdrive(mode -> {
+            Files.writeString(snapshot(), BEFORE);
+            return account(mode, false, "Network load spread over CPU cores (netsh failed with code 1)");
+        }, null);
+        overdrive.execute("apply", false);
+        Files.delete(snapshot());
+        assertTrue(overdrive.isApplied());
     }
 
     @Test
@@ -147,11 +188,11 @@ class OverdriveTest {
         Files.writeString(data.resolve("overdrive-applied"), "on");
         Overdrive marked = overdrive(mode -> account(mode, true), null);
         assertTrue(marked.isApplied());
-        assertEquals("reset", marked.nextMode());
-        assertEquals("Windows was put back to normal.", marked.execute(marked.nextMode(), false));
+        assertEquals("restore", marked.nextMode());
+        assertEquals(MISSING + ".", marked.execute(marked.nextMode(), false));
         assertFalse(marked.isApplied());
         assertEquals("apply", marked.nextMode());
-        assertTrue(asked.getFirst().contains("-Mode reset"), asked.getFirst());
+        assertTrue(asked.getFirst().contains("-Mode restore"), asked.getFirst());
 
         asked.clear();
         Overdrive leftover = new Overdrive(data, new Overdrive.Admin() {
@@ -166,9 +207,9 @@ class OverdriveTest {
             }
         }, PROGRAM, () -> true);
         assertTrue(leftover.isApplied());
-        assertEquals("reset", leftover.nextMode());
+        assertEquals("restore", leftover.nextMode());
         leftover.execute(leftover.nextMode(), false);
-        assertTrue(asked.getFirst().contains("-Mode reset"), asked.getFirst());
+        assertTrue(asked.getFirst().contains("-Mode restore"), asked.getFirst());
         assertFalse(asked.getFirst().contains("-Mode apply"), asked.getFirst());
     }
 
@@ -204,9 +245,20 @@ class OverdriveTest {
         assertFalse(safe.contains("setacvalueindex"), safe);
 
         String none = overdrive.commands(null, log);
-        assertTrue(none.contains("(powercfg /getactivescheme | find /i \"8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c\" >nul && (powercfg /setactive 381b4222-f694-41f0-9685-ff5bb260df2e "), none);
+        assertTrue(none.contains("(powercfg /getactivescheme | find /i \"8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c\" >nul && (powercfg /setactive a1841308-3541-4fab-bc81-f71556f20b4a "), none);
+        assertTrue(none.contains("|| (powercfg /setactive 381b4222-f694-41f0-9685-ff5bb260df2e "), none);
         assertTrue(none.contains("Remove-MpPreference"), none);
         assertFalse(none.contains("setacvalueindex"), none);
+
+        // Overdrive's own values, recorded by an older version after the first record was lost, are not anyone's original ones.
+        Map<String, Object> own = Map.of("power", "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c", "throttling", 4294967295L);
+        assertTrue(overdrive.commands(own, log).contains("/d 0x0000000a /f"));
+        assertFalse(overdrive.commands(own, log).contains("/setactive 8c5e7fda"));
+        Map<String, Object> theirs = Map.of("power", "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c", "throttling", 4294967295L, "checked", true);
+        assertTrue(overdrive.commands(theirs, log).contains("/setactive 8c5e7fda") && overdrive.commands(theirs, log).contains("/d 0xffffffff /f"));
+
+        // cmd.exe would end the block at a closing bracket in what it is told to echo.
+        for (String all : List.of(saved, none)) assertFalse(all.matches(".*echo [^)]*\\([^)]*\\).*"), all);
 
         assertThrows(IOException.class, () -> overdrive.commands(null, Path.of("C:\\100%\\overdrive-commands.log")));
     }
