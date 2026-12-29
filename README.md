@@ -62,7 +62,7 @@ Connect your ChatGPT plan and ByteHole gets a troubleshooter that knows your dow
 - **Keeps only what works.** New connection settings stay only if your downloads really get faster.
 - **Takes plain requests.** "I need this by 8 tonight." "Keep my games lag-free." "Is this one safe?"
 - **Asks before the big things,** like removing a download, starting a new one or changing Windows.
-- **Speaks, if you like.** Ten natural voices run on your own PC.
+- **Speaks, if you like.** Ten natural voices run on your own PC, and sound like mission control calling over the radio.
 
 ### Made to be looked at
 
