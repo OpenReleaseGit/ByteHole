@@ -56,7 +56,8 @@ public final class Search {
     }
 
     private static final String STORE = "searchSources";
-    private static final int MAX_RESULTS = 200;
+    // RuTracker can return up to 200 rows across later pages; 300 leaves room for those extras plus other sources after ranking.
+    private static final int MAX_RESULTS = 300;
     private static final Duration PATIENCE = Duration.ofMinutes(2), SHORT_PATIENCE = Duration.ofSeconds(25);
 
     private final Config config;

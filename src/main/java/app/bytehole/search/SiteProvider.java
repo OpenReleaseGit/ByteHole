@@ -14,9 +14,11 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jsoup.Jsoup;
@@ -325,22 +327,60 @@ final class SiteProvider implements Provider {
         if (paths.isEmpty()) paths.add(Map.of("path", Definition.text(search.get("path"))));
 
         List<Result> results = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+        Map<String, Object> paging = Definition.map(search.get("pages"));
+        int pageSize = paging.isEmpty() ? 0 : Math.max(1, whole(paging.get("size"), 50));
+        int pageCount = paging.isEmpty() ? 1 : Math.max(1, whole(paging.get("count"), 1));
+        int cap = paging.isEmpty() ? Integer.MAX_VALUE : Math.max(1, whole(paging.get("cap"), 200));
+        String pageParam = paging.isEmpty() ? "" : Definition.text(paging.getOrDefault("param", "start"));
         for (Object each : paths) {
             Map<String, Object> path = Definition.map(each);
             boolean json = "json".equals(Definition.text(Definition.map(path.get("response")).get("type")));
-            Browser.Page page = ask(base, path, values);
-            if (Browser.isChallenge(page)) throw new SignInNeeded(CHALLENGE_MSG);
-            if (signedOut(page, json)) {
-                forget();
-                ensureSignedIn();
-                page = ask(activeLink, path, values(activeLink));
-                if (Browser.isChallenge(page)) throw new SignInNeeded(CHALLENGE_MSG);
-                if (signedOut(page, json)) throw new SignInNeeded("it signed you out again right away");
+            for (int pageIndex = 0; pageIndex < pageCount && results.size() < cap; pageIndex++) {
+                Map<String, Object> asked = path;
+                if (pageIndex > 0) {
+                    if (pageParam.isEmpty()) break;
+                    asked = laterPage(path, pageParam, pageIndex * pageSize);
+                }
+                Browser.Page page = fetchSearchPage(base, asked, values, json);
+                List<Result> rows = json ? jsonRows(page, values, query) : htmlRows(page, asked, values, query);
+                int before = results.size();
+                for (Result row : rows) {
+                    if (results.size() >= cap) break;
+                    if (seen.add(row.link())) results.add(row);
+                }
+                if (rows.isEmpty() || results.size() == before) break;
             }
-            if (page.status() != 200) throw new IOException("it answered with error " + page.status());
-            results.addAll(json ? jsonRows(page, values, query) : htmlRows(page, path, values, query));
         }
         return results;
+    }
+
+    /** Later pages keep the same path and add the site's offset parameter, such as RuTracker's {@code start}. */
+    private static Map<String, Object> laterPage(Map<String, Object> path, String param, int offset) {
+        Map<String, Object> later = new HashMap<>(path);
+        Map<String, Object> inputs = new LinkedHashMap<>(Definition.map(path.get("inputs")));
+        inputs.put(param, String.valueOf(offset));
+        later.put("inputs", inputs);
+        return later;
+    }
+
+    private Browser.Page fetchSearchPage(URI base, Map<String, Object> path, Map<String, Object> values, boolean json) throws IOException, InterruptedException {
+        Browser.Page page = ask(base, path, values);
+        if (Browser.isChallenge(page)) throw new SignInNeeded(CHALLENGE_MSG);
+        if (signedOut(page, json)) {
+            forget();
+            ensureSignedIn();
+            page = ask(activeLink, path, values(activeLink));
+            if (Browser.isChallenge(page)) throw new SignInNeeded(CHALLENGE_MSG);
+            if (signedOut(page, json)) throw new SignInNeeded("it signed you out again right away");
+        }
+        if (page.status() != 200) throw new IOException("it answered with error " + page.status());
+        return page;
+    }
+
+    private static int whole(Object value, int fallback) {
+        long n = number(Definition.text(value));
+        return n < 1 ? fallback : (int) Math.min(n, Integer.MAX_VALUE);
     }
 
     private Browser.Page ask(URI base, Map<String, Object> path, Map<String, Object> values) throws IOException, InterruptedException {
