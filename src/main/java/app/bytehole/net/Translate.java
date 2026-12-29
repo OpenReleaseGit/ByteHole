@@ -1,9 +1,7 @@
 package app.bytehole.net;
 
-import app.bytehole.core.Config;
 import app.bytehole.core.Json;
 import app.bytehole.core.Log;
-import app.bytehole.core.Settings;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
@@ -19,40 +17,37 @@ import java.util.Map;
 import org.jsoup.parser.Parser;
 
 /**
- * Translates search-result titles with Google Cloud Translation. The official API needs the user's own key; without
- * one, titles stay as the source wrote them. Magnets, hashes and file paths are left alone. A failed call keeps the
- * original title and never holds up a search.
+ * Translates search-result titles with Google Translate. The public endpoint needs no API key. Magnets, hashes and
+ * file paths are left alone. A failed call keeps the original title and never holds up a search.
  */
 public final class Translate {
     /** Asks Google, or a stand-in during tests, to translate a batch of titles into {@code target}. */
     @FunctionalInterface
     interface Client {
-        List<String> translate(List<String> texts, String target, String apiKey) throws IOException, InterruptedException;
+        List<String> translate(List<String> texts, String target) throws IOException, InterruptedException;
     }
 
     static final String TARGET = "en";
-    private static final String ENDPOINT = "https://translation.googleapis.com/language/translate/v2";
+    private static final String ENDPOINT = "https://translate.googleapis.com/translate_a/t";
     private static final int MAX_BATCH = 64, MAX_TITLE = 500, MAX_CACHE = 2000, MAX_BODY = 1 << 20;
     private static final Duration TIMEOUT = Duration.ofSeconds(8);
     private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5))
             .followRedirects(HttpClient.Redirect.NEVER).build();
 
-    private final Config config;
     private final Client client;
     private final Map<String, String> cache = new LinkedHashMap<>(64, 0.75f, true) {
         @Override protected boolean removeEldestEntry(Map.Entry<String, String> eldest) { return size() > MAX_CACHE; }
     };
 
-    public Translate(Config config) { this(config, Translate::google); }
+    public Translate() { this(Translate::google); }
 
-    Translate(Config config, Client client) {
-        this.config = config;
+    Translate(Client client) {
         this.client = client;
     }
 
     /** The title to show: a cached English translation when there is one, otherwise the original. */
     public String shown(String title) {
-        if (title == null || title.isEmpty() || skip(title) || key().isEmpty()) return title == null ? "" : title;
+        if (title == null || title.isEmpty() || skip(title)) return title == null ? "" : title;
         synchronized (cache) {
             String translated = cache.get(title);
             return translated == null ? title : translated;
@@ -61,8 +56,7 @@ public final class Translate {
 
     /** Translates the given titles and remembers the answers. Failures leave those titles unchanged. */
     void translateNow(List<String> titles) {
-        String apiKey = key();
-        if (apiKey.isEmpty() || titles == null || titles.isEmpty()) return;
+        if (titles == null || titles.isEmpty()) return;
         List<String> missing = new ArrayList<>();
         synchronized (cache) {
             for (String title : titles) {
@@ -73,7 +67,7 @@ public final class Translate {
         for (int from = 0; from < missing.size(); from += MAX_BATCH) {
             List<String> batch = missing.subList(from, Math.min(from + MAX_BATCH, missing.size()));
             try {
-                List<String> translated = client.translate(batch, TARGET, apiKey);
+                List<String> translated = client.translate(batch, TARGET);
                 if (translated == null || translated.size() != batch.size()) continue;
                 synchronized (cache) {
                     for (int i = 0; i < batch.size(); i++) {
@@ -90,8 +84,6 @@ public final class Translate {
         }
     }
 
-    private String key() { return Settings.get(config, "translateKey").strip(); }
-
     /** Magnets, info hashes and file paths are identifiers, not titles to translate. */
     static boolean skip(String title) {
         String text = title.strip();
@@ -101,15 +93,17 @@ public final class Translate {
         return text.contains("\\") && text.contains(".");
     }
 
-    static List<String> google(List<String> texts, String target, String apiKey) throws IOException, InterruptedException {
-        Json body = new Json().object().put("target", target).put("format", "text").key("q").array();
-        for (String text : texts) body.value(text);
-        String json = body.endArray().endObject().toString();
-        HttpRequest request = HttpRequest.newBuilder(URI.create(ENDPOINT)).timeout(TIMEOUT)
-                .header("Content-Type", "application/json; charset=utf-8")
-                .header("X-goog-api-key", apiKey)
+    static List<String> google(List<String> texts, String target) throws IOException, InterruptedException {
+        StringBuilder form = new StringBuilder();
+        for (String text : texts) {
+            if (!form.isEmpty()) form.append('&');
+            form.append("q=").append(Web.encode(text));
+        }
+        HttpRequest request = HttpRequest.newBuilder(URI.create(ENDPOINT + "?client=gtx&sl=auto&tl=" + Web.encode(target)))
+                .timeout(TIMEOUT)
+                .header("Content-Type", "application/x-www-form-urlencoded; charset=utf-8")
                 .header("User-Agent", "ByteHole")
-                .POST(HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8))
+                .POST(HttpRequest.BodyPublishers.ofString(form.toString(), StandardCharsets.UTF_8))
                 .build();
         HttpResponse<InputStream> reply = HTTP.send(request, HttpResponse.BodyHandlers.ofInputStream());
         try (InputStream in = reply.body()) {
@@ -124,12 +118,10 @@ public final class Translate {
     static List<String> read(String json, int expected) throws IOException {
         try {
             Object parsed = Json.parse(json);
-            if (!(parsed instanceof Map<?, ?> root) || !(root.get("data") instanceof Map<?, ?> data)) throw new IOException("the answer made no sense");
-            List<Map<String, Object>> rows = Json.objects(data.get("translations"));
-            if (rows.size() != expected) throw new IOException("the answer made no sense");
+            if (!(parsed instanceof List<?> rows) || rows.size() != expected) throw new IOException("the answer made no sense");
             List<String> titles = new ArrayList<>(rows.size());
-            for (Map<String, Object> row : rows) {
-                Object text = row.get("translatedText");
+            for (Object row : rows) {
+                Object text = row instanceof List<?> cells && !cells.isEmpty() ? cells.getFirst() : row;
                 titles.add(text == null ? "" : Parser.unescapeEntities(text.toString(), false));
             }
             return titles;

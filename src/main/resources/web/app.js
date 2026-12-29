@@ -397,7 +397,6 @@ const TABS = {
   search: ['Search', 'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5 20 20', [
     ['#', 'Language'],
     ['language', 'Language', 'Saved for later. Result titles are translated to English for now.', { en: 'English', es: 'Spanish', fr: 'French', de: 'German', pt: 'Portuguese', it: 'Italian', ru: 'Russian', ja: 'Japanese', 'zh-CN': 'Chinese', ko: 'Korean', ar: 'Arabic', hi: 'Hindi' }],
-    ['translateKey', 'Google Translate API key', 'Official Google Cloud Translation needs a key from your Google Cloud project. Without a key, original titles stay as they are. The key is saved with your other settings.', 'text'],
     ['#', 'Limits for each site'],
     ['providerSeconds', 'Give up on a site after', 'Seconds. The other sites carry on meanwhile.', 'number'],
     ['providerCacheMinutes', 'Remember pages for', 'Minutes. Searching again within that time does not ask the site twice. 0 always asks.', 'number'],

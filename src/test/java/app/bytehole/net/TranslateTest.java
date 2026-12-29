@@ -4,23 +4,16 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import app.bytehole.core.Config;
-import app.bytehole.core.Settings;
 import java.io.IOException;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 class TranslateTest {
-    @TempDir Path dir;
-
     @Test
     void fallsBackToTheOriginalTitleWhenTranslationFails() {
-        Config config = keyed();
-        Translate translate = new Translate(config, (texts, target, key) -> {
+        Translate translate = new Translate((texts, target) -> {
             throw new IOException("Google is unavailable");
         });
         translate.translateNow(List.of("Война и мир"));
@@ -28,13 +21,11 @@ class TranslateTest {
     }
 
     @Test
-    void translatesTitlesWhenGoogleAnswersAndCachesTheResult() {
-        Config config = keyed();
+    void translatesTitlesWithNoApiKeyAndCachesTheResult() {
         AtomicInteger calls = new AtomicInteger();
-        Translate translate = new Translate(config, (texts, target, key) -> {
+        Translate translate = new Translate((texts, target) -> {
             calls.incrementAndGet();
             assertEquals("en", target);
-            assertEquals("test-key", key);
             return texts.stream().map(t -> "War and Peace").toList();
         });
         translate.translateNow(List.of("Война и мир"));
@@ -44,23 +35,9 @@ class TranslateTest {
     }
 
     @Test
-    void leavesOriginalTitlesWhenNoApiKeyIsSaved() {
-        Config config = new Config(dir.resolve("settings.properties"));
-        AtomicInteger calls = new AtomicInteger();
-        Translate translate = new Translate(config, (texts, target, key) -> {
-            calls.incrementAndGet();
-            return List.of("should not run");
-        });
-        translate.translateNow(List.of("Война и мир"));
-        assertEquals(0, calls.get());
-        assertEquals("Война и мир", translate.shown("Война и мир"));
-    }
-
-    @Test
     void doesNotTranslateMagnetsHashesOrFilePaths() {
-        Config config = keyed();
         List<String> asked = new ArrayList<>();
-        Translate translate = new Translate(config, (texts, target, key) -> {
+        Translate translate = new Translate((texts, target) -> {
             asked.addAll(texts);
             return texts;
         });
@@ -80,13 +57,7 @@ class TranslateTest {
 
     @Test
     void readsGoogleTranslateAnswers() throws IOException {
-        List<String> titles = Translate.read("{\"data\":{\"translations\":[{\"translatedText\":\"War and Peace\"},{\"translatedText\":\"Dune\"}]}}", 2);
+        List<String> titles = Translate.read("[[\"War and Peace\",\"ru\"],[\"Dune\",\"bg\"]]", 2);
         assertEquals(List.of("War and Peace", "Dune"), titles);
-    }
-
-    private Config keyed() {
-        Config config = new Config(dir.resolve("settings.properties"));
-        assertTrue(Settings.set(config, "translateKey", "test-key"));
-        return config;
     }
 }
