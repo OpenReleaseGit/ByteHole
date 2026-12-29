@@ -34,6 +34,7 @@ const (
 // The records of what the app changed in Windows. Each exists exactly while its change is in place.
 var changes = []struct{ record, name string }{
 	{"windows-before.json", "Overdrive"},
+	{"overdrive-applied", "Overdrive"}, // still there when the record above was lost
 	{"security-scripts.json", "the block on scripts and installers"},
 	{"security-unscanned.json", "the Defender exception"},
 	{lockedName, "the lock on your ByteHole folder"},
@@ -460,7 +461,10 @@ type removeOptions struct {
 func (p places) inPlace() (records []string, names leftInPlace) {
 	for _, change := range changes {
 		if isFile(filepath.Join(p.data(), change.record)) {
-			records, names = append(records, change.record), append(names, change.name)
+			records = append(records, change.record)
+			if !slices.Contains(names, change.name) {
+				names = append(names, change.name)
+			}
 		}
 	}
 	return records, names

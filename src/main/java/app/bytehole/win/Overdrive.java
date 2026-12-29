@@ -3,10 +3,12 @@ package app.bytehole.win;
 import app.bytehole.core.Json;
 import app.bytehole.core.Log;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -14,9 +16,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Applies or undoes the system-wide Windows tuning in overdrive.ps1, after the usual administrator prompt.
+ * The old values are kept in a file, with a copy in a part of the registry only administrators can change.
  *
  * <p>Turning it off must never get stuck. The script puts back what it can and Windows' own defaults for the rest;
  * when Windows will not run the script at all, the same settings are put back with plain commands; and either way
@@ -30,18 +35,29 @@ public final class Overdrive {
         Elevated.Outcome commands(String commands, Path output) throws IOException, InterruptedException;
     }
 
-    /** Whether Windows still has Overdrive's tuning after the restore file is gone. Tests put their own in its place. */
+    /** What Windows still has of Overdrive after the restore file is gone. Tests put their own in its place. */
     interface Traces {
         boolean stillTuned();
+
+        /** The copy of the record that the script keeps in the registry, or null. */
+        default String copy() { return null; }
     }
+
+    private static final Traces WINDOWS = new Traces() {
+        @Override public boolean stillTuned() { return windowsStillTuned(); }
+
+        @Override public String copy() { return registryCopy(); }
+    };
 
     private static final String OK = "bytehole-ok ";
     private static final String FAILED = "bytehole-failed ";
     private static final String HIGH_PERFORMANCE = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
+    private static final String POWER_SAVER = "a1841308-3541-4fab-bc81-f71556f20b4a";
     private static final String BALANCED = "381b4222-f694-41f0-9685-ff5bb260df2e";
     private static final String GUID = "[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}";
     private static final String WIFI = "19cbb8fa-5279-450e-9fac-8a3d5fedd0c1 12bbebe6-58d6-4636-95bb-3217ef867c1a";
     private static final String MULTIMEDIA = "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile";
+    private static final String COPY = "\"HKLM\\SOFTWARE\\ByteHole\" /v OverdriveBefore";
     private static final List<String> RULES = List.of("ByteHole (incoming peers)", "Greedy Torrent (incoming peers)");
     private static final String DECLINED = "Nothing changed: the administrator prompt was declined.";
     private static final String NO_ANSWER = "Windows did not answer the administrator prompt in time.";
@@ -53,6 +69,8 @@ public final class Overdrive {
     private final Traces traces;
     private final String program;
     private volatile boolean busy;
+    /** What {@link Traces} said last. Asking starts other programs, and the window asks whether Overdrive is on twice a second. */
+    private volatile boolean leftovers;
     private volatile String trouble = "";
 
     public Overdrive(Path dataDir) {
@@ -64,27 +82,30 @@ public final class Overdrive {
             @Override public Elevated.Outcome commands(String commands, Path output) throws IOException, InterruptedException {
                 return Elevated.runCommands(commands, output);
             }
-        }, ProcessHandle.current().info().command().orElse(null), Overdrive::windowsStillTuned);
+        }, ProcessHandle.current().info().command().orElse(null), WINDOWS, Thread::startVirtualThread);
     }
 
     Overdrive(Path dataDir, Admin admin, String program) {
-        this(dataDir, admin, program, Overdrive::windowsStillTuned);
+        this(dataDir, admin, program, WINDOWS);
     }
 
-    Overdrive(Path dataDir, Admin admin, String program, Traces traces) {
+    Overdrive(Path dataDir, Admin admin, String program, Traces traces) { this(dataDir, admin, program, traces, Runnable::run); }
+
+    private Overdrive(Path dataDir, Admin admin, String program, Traces traces, Consumer<Runnable> starter) {
         this.snapshot = dataDir.resolve("windows-before.json");
         this.marker = dataDir.resolve("overdrive-applied");
         this.folder = dataDir;
         this.admin = admin;
         this.traces = traces;
         this.program = program;
+        starter.accept(() -> leftovers = traces.stillTuned());
     }
 
     /**
      * Overdrive is on while the restore file exists, and also when that file is gone but Windows still has the tuning:
-     * the marker left by a successful apply, or the firewall rule Overdrive itself added.
+     * the marker an apply leaves, the copy of the record, or the firewall rule Overdrive itself added.
      */
-    public boolean isApplied() { return Files.exists(snapshot) || needsNormalRestore(); }
+    public boolean isApplied() { return Files.exists(snapshot) || Files.exists(marker) || leftovers; }
 
     /** Whether the tuning was set up for a copy of ByteHole in another folder, such as the portable version. Its firewall rule names that copy. */
     public boolean isForAnotherCopy() {
@@ -98,32 +119,20 @@ public final class Overdrive {
 
     public boolean isBusy() { return busy; }
 
-    /** What went wrong the last time Windows was asked to go back, or nothing. While it says something, a reset is worth offering. */
+    /** What went wrong the last time Windows was asked to go back, or nothing. */
     public String trouble() { return trouble; }
 
     /** Runs in the background and reports the outcome as a sentence for the user. */
     public void run(boolean apply, boolean skipScan, Consumer<String> report) { start(apply ? "apply" : "restore", skipScan, report); }
 
     /**
-     * The existing Overdrive button: restore saved values when the record is there, put Windows back to normal when
-     * the record is gone but the tuning is still in place, and otherwise turn Overdrive on.
+     * The Overdrive button: put Windows back while any of the tuning is in place, with or without the record of the
+     * old values, and otherwise turn Overdrive on.
      */
     public void toggle(boolean skipScan, Consumer<String> report) { start(nextMode(), skipScan, report); }
 
     /** What a click of the Overdrive button should do. */
-    String nextMode() {
-        if (Files.exists(snapshot)) return "restore";
-        if (needsNormalRestore()) return "reset";
-        return "apply";
-    }
-
-    /** Sets everything Overdrive touches to what Windows ships with, whether or not there is a record of the old values. */
-    void reset(Consumer<String> report) { start("reset", false, report); }
-
-    /** The restore file is gone, but Overdrive is still in place, so a click must put Windows back rather than apply again. */
-    private boolean needsNormalRestore() {
-        return !Files.exists(snapshot) && (Files.exists(marker) || traces.stillTuned());
-    }
+    String nextMode() { return isApplied() ? "restore" : "apply"; }
 
     private void start(String mode, boolean skipScan, Consumer<String> report) {
         if (busy) return;
@@ -134,7 +143,9 @@ public final class Overdrive {
         busy = true;
         Thread.ofVirtual().start(() -> {
             try {
-                report.accept(execute(mode, skipScan));
+                String outcome = execute(mode, skipScan);
+                leftovers = traces.stillTuned();
+                report.accept(outcome);
             } catch (IOException e) {
                 Log.error("Overdrive failed", e);
                 report.accept("Windows settings were not changed: " + e.getMessage());
@@ -150,6 +161,7 @@ public final class Overdrive {
         if (program == null) throw new IOException("cannot find own program path");
         boolean apply = mode.equals("apply");
         long start = System.currentTimeMillis();
+        Map<?, ?> before = apply ? null : saved();
         // An account left by an earlier run must not be taken for this one's.
         Files.deleteIfExists(snapshot.resolveSibling(snapshot.getFileName() + ".log"));
         List<String> arguments = new ArrayList<>(List.of("-Mode", mode, "-Snapshot", Elevated.quoted(snapshot), "-Program", Elevated.quoted(program)));
@@ -160,25 +172,29 @@ public final class Overdrive {
         if (ran.code() == Elevated.DECLINED) return DECLINED;
 
         // The script's own account beats the exit code: security software can swallow a script and still report success.
-        List<String> failed = failures(mode, start);
+        Account account = account(mode, start);
+        List<String> done = account == null ? List.of() : account.done();
+        List<String> failed = account == null ? null : account.failed();
         if (apply) {
+            // Even when Windows refused some of it, the rest is in place and has to be put back one day.
+            if (Files.exists(snapshot)) rememberApplied();
             if (failed == null) return "Overdrive could not be turned on. " + reason(ran.said());
             if (!failed.isEmpty()) return "Windows refused some settings: " + String.join("; ", failed) + ".";
             if (!Files.exists(snapshot)) return "Windows did not run the tuning script, so nothing changed.";
-            rememberApplied();
             trouble = "";
             return "Overdrive is on. Windows is tuned for downloads.";
         }
         if (failed == null) {
             // Windows would not run the script: a rule against scripts, or security software. Plain commands need neither.
             Log.info("Overdrive " + mode + " left no account of itself, so the settings go back without the script");
-            Elevated.Outcome plain = admin.commands(commands(mode.equals("restore") ? saved() : null, folder.resolve("overdrive-commands.log")),
+            Elevated.Outcome plain = admin.commands(commands(before, folder.resolve("overdrive-commands.log")),
                     folder.resolve("overdrive-commands.log"));
             Log.info("Overdrive " + mode + " by commands: exit code " + plain.code());
             if (plain.code() == Elevated.TIMED_OUT) return stuck(NO_ANSWER);
             if (plain.code() == Elevated.DECLINED) return stuck(DECLINED);
             failed = plain.said().lines().filter(line -> line.startsWith(FAILED)).map(line -> line.substring(FAILED.length()).strip()).toList();
-            if (failed.isEmpty() && plain.said().lines().noneMatch(line -> line.startsWith(OK)))
+            done = plain.said().lines().filter(line -> line.startsWith(OK)).map(line -> line.substring(OK.length()).strip()).toList();
+            if (failed.isEmpty() && done.isEmpty())
                 return stuck("Windows would not change its settings. " + reason(ran.said()));
         }
         setAside();
@@ -186,10 +202,12 @@ public final class Overdrive {
         forgetApplied();
         if (!failed.isEmpty()) {
             trouble = "Windows kept some settings as they were: " + String.join("; ", failed) + ".";
-            return (mode.equals("restore") ? "Overdrive is off. " : "") + trouble;
+            return "Overdrive is off. " + trouble;
         }
         trouble = "";
-        return mode.equals("restore") ? "Your original Windows settings are back." : "Windows was put back to normal.";
+        if (before != null) return "Your original Windows settings are back.";
+        return "Overdrive is off. The record of your old settings was missing, so Windows has its standard settings back"
+                + (done.contains("Power plan: Power saver") ? " and the Power saver plan." : ".");
     }
 
     private String stuck(String why) {
@@ -234,12 +252,38 @@ public final class Overdrive {
         }
     }
 
+    /** The copy of the record, as reg.exe prints it: base64 in the last column. */
+    private static String registryCopy() {
+        if (!Windows.PRESENT) return null;
+        try {
+            Process process = new ProcessBuilder("reg", "query", "HKLM\\SOFTWARE\\ByteHole", "/v", "OverdriveBefore").redirectErrorStream(true).start();
+            String said = new String(process.getInputStream().readAllBytes(), StandardCharsets.US_ASCII);
+            return process.waitFor() == 0 ? decoded(said) : null;
+        } catch (IOException e) {
+            Log.info("Could not look for the copy of the Overdrive record: " + e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        return null;
+    }
+
+    static String decoded(String said) {
+        Matcher line = Pattern.compile("OverdriveBefore\\s+REG_SZ\\s+([A-Za-z0-9+/=]+)").matcher(said);
+        if (!line.find()) return null;
+        try {
+            return new String(Base64.getDecoder().decode(line.group(1)), StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
     /**
-     * Overdrive's own firewall rule is the leftover that survives a missing restore file. Seeing it means a click
-     * should put Windows back, not apply the tuning again.
+     * The copy of the record and Overdrive's own firewall rule both survive a missing restore file. Seeing either
+     * means a click should put Windows back, not apply the tuning again.
      */
-    static boolean windowsStillTuned() {
+    private static boolean windowsStillTuned() {
         if (!Windows.PRESENT) return false;
+        if (registryCopy() != null) return true;
         for (String rule : RULES) {
             try {
                 Process process = new ProcessBuilder("netsh", "advfirewall", "firewall", "show", "rule", "name=" + rule)
@@ -260,11 +304,20 @@ public final class Overdrive {
         return false;
     }
 
-    /** The record of the old values, or null when it is missing or unreadable. */
+    /** The record of the old values: the file, or else its copy, or null when neither can be read. */
     private Map<?, ?> saved() {
         try {
-            return Files.exists(snapshot) && Json.parse(Files.readString(snapshot).replace("\uFEFF", "")) instanceof Map<?, ?> map ? map : null;
-        } catch (IOException | IllegalArgumentException e) {
+            if (Files.exists(snapshot) && parsed(Files.readString(snapshot)) instanceof Map<?, ?> map) return map;
+        } catch (IOException e) {
+            Log.info("The Overdrive record is unreadable: " + e);
+        }
+        return parsed(traces.copy());
+    }
+
+    private static Map<?, ?> parsed(String record) {
+        try {
+            return record != null && Json.parse(record.replace("\uFEFF", "")) instanceof Map<?, ?> map ? map : null;
+        } catch (IllegalArgumentException e) {
             return null;
         }
     }
@@ -289,16 +342,23 @@ public final class Overdrive {
         String rss = text(before, "rss").toLowerCase(Locale.ROOT);
         steps.add(step("Receive side scaling", "netsh int tcp set global rss=" + (rss.equals("disabled") ? "disabled" : "enabled"), log));
 
-        long throttling = before != null && before.get("throttling") instanceof Number n ? n.longValue() & 0xffffffffL : 10;
+        // Older versions could record Overdrive's own values after losing the first record. Both together give that away.
+        boolean own = before != null && !Boolean.TRUE.equals(before.get("checked")) && text(before, "power").equalsIgnoreCase(HIGH_PERFORMANCE)
+                && before.get("throttling") instanceof Number n && (n.longValue() & 0xffffffffL) == 0xffffffffL;
+        long throttling = !own && before != null && before.get("throttling") instanceof Number n ? n.longValue() & 0xffffffffL : 10;
         steps.add(step("Media throttling", "reg add \"" + MULTIMEDIA + "\" /v NetworkThrottlingIndex /t REG_DWORD /d 0x%08x /f".formatted(throttling), log));
 
-        String plan = text(before, "power");
-        if (plan.matches(GUID)) steps.add(step("Power plan", "powercfg /setactive " + plan, log));
         // Without a plan to go back to, only the plan Overdrive chose is changed: any other one is the user's own.
-        else steps.add("(powercfg /getactivescheme | find /i \"" + HIGH_PERFORMANCE + "\" >nul && " + step("Power plan", "powercfg /setactive " + BALANCED, log) + ")");
+        // Many newer laptops have no Power saver plan, and then Balanced is what Windows ships with.
+        String plan = own ? "" : text(before, "power");
+        String fallback = "(powercfg /getactivescheme | find /i \"" + HIGH_PERFORMANCE + "\" >nul && "
+                + either("powercfg /setactive " + POWER_SAVER, "Power plan: Power saver", step("Power plan: Balanced", "powercfg /setactive " + BALANCED, log), log) + ")";
+        steps.add(plan.matches(GUID) ? either("powercfg /setactive " + plan, "Power plan", fallback, log) : fallback);
 
-        if (before != null && before.get("wifi") instanceof Number n && n.intValue() >= 0 && n.intValue() <= 3)
-            steps.add(step("Wi-Fi power saving", "powercfg /setacvalueindex SCHEME_CURRENT " + WIFI + " " + n.intValue() + to + " && powercfg /setactive SCHEME_CURRENT", log));
+        // Older records do not name the plan the Wi-Fi value belongs to: it was the one in use before.
+        String wifiPlan = text(before, "wifiPlan").matches(GUID) ? text(before, "wifiPlan") : plan;
+        if (wifiPlan.matches(GUID) && before.get("wifi") instanceof Number n && n.intValue() >= 0 && n.intValue() <= 3)
+            steps.add(step("Wi-Fi power saving", "powercfg /setacvalueindex " + wifiPlan + " " + WIFI + " " + n.intValue() + to + " && powercfg /setactive SCHEME_CURRENT", log));
 
         String scan = text(before, "scan");
         if (before == null || !scan.isEmpty()) {
@@ -309,11 +369,14 @@ public final class Overdrive {
                 steps.add(step("Antivirus scan", "powershell.exe -NoProfile -NonInteractive -Command \"$p = " + Elevated.quoted(path)
                         + "; try { Remove-MpPreference -ExclusionProcess $p -ErrorAction Stop } catch { if (@((Get-MpPreference).ExclusionProcess) -contains $p) { exit 1 } }\"", log));
         }
+        steps.add("(reg query " + COPY + " >nul 2>&1 && " + step("The copy of your old settings", "reg delete " + COPY + " /f", log) + ")");
         return String.join(" & ", steps);
     }
 
-    private static String step(String name, String command, Path log) {
-        return "(" + command + " >>\"" + log + "\" 2>&1 && " + said(OK, name, log) + " || " + said(FAILED, name, log) + ")";
+    private static String step(String name, String command, Path log) { return either(command, name, said(FAILED, name, log), log); }
+
+    private static String either(String command, String name, String otherwise, Path log) {
+        return "(" + command + " >>\"" + log + "\" 2>&1 && " + said(OK, name, log) + " || " + otherwise + ")";
     }
 
     private static String said(String mark, String name, Path log) { return "(>>\"" + log + "\" echo " + mark + name + ")"; }
@@ -322,16 +385,20 @@ public final class Overdrive {
         return before != null && before.get(key) instanceof String value ? value : "";
     }
 
-    /** The steps that failed in the run that began at {@code start}, or null when it left no account of itself. */
-    private List<String> failures(String mode, long start) {
+    private record Account(List<String> done, List<String> failed) {}
+
+    /** What the run that began at {@code start} says it did, or null when it left no account of itself. */
+    private Account account(String mode, long start) {
         Path log = snapshot.resolveSibling(snapshot.getFileName() + ".log");
         try {
             if (!Files.exists(log) || Files.getLastModifiedTime(log).toMillis() < start - 2000) return null;
             if (!(Json.parse(Files.readString(log).replace("\uFEFF", "")) instanceof Map<?, ?> said) || !mode.equals(said.get("mode"))) return null;
-            return said.get("failed") instanceof List<?> steps ? steps.stream().map(String::valueOf).toList() : List.of();
+            return new Account(texts(said.get("done")), texts(said.get("failed")));
         } catch (IOException | IllegalArgumentException e) {
             Log.info("The Overdrive log is unreadable: " + e);
             return null;
         }
     }
+
+    private static List<String> texts(Object list) { return list instanceof List<?> items ? items.stream().map(String::valueOf).toList() : List.of(); }
 }

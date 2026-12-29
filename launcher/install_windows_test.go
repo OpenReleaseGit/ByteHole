@@ -134,6 +134,10 @@ func TestLeftInPlace(t *testing.T) {
 	if records, _ := p.inPlace(); len(records) > 0 {
 		t.Fatal(records)
 	}
+	put(t, p.data(), "overdrive-applied")
+	if _, names := p.inPlace(); len(names) != 1 || names[0] != "Overdrive" {
+		t.Fatal(names)
+	}
 	put(t, p.data(), blockedName, "windows-before.json", "security-scripts.json")
 	if _, names := p.inPlace(); names.Error() != "ByteHole couldn't undo Overdrive, the block on scripts and installers and the block on programs in your downloads folder, so nothing was removed yet." {
 		t.Fatal(names)
