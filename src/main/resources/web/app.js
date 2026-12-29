@@ -380,6 +380,7 @@ const TABS = {
   ]],
   speed: ['Speed', 'M4.5 18a9 9 0 1 1 15 0M12 14l4-5', [
     ['overdrive'],
+    ['overdriveReset'],
     ['antivirusSkip', 'Overdrive: no antivirus scan while writing', 'Faster on quick lines. Windows still scans a file when you open it. Applies the next time Overdrive is turned on.'],
     ['guardUplink', 'Protect downloads from my own uploads', 'Trims uploads when they start to delay incoming data.'],
     ['swarmMerge', 'Merge swarms when a download is slow', 'Searches your sites for other torrents with exactly the same files and downloads from them too. Every piece is checked against your own torrent. Private torrents are left alone.'],
@@ -491,6 +492,11 @@ function settingRow([key, title, hint, kind, when]) {
   } else if (key === 'overdrive') {
     row = field('Overdrive', 'Tunes Windows itself: firewall, TCP, power plan, Wi-Fi power saving. Needs an administrator prompt, and one click undoes it.');
     row.append(toggle(state.overdrive.on, () => send('overdrive')));
+  } else if (key === 'overdriveReset') {
+    row = field('Reset Windows to normal', 'Sets everything Overdrive touches back to what Windows ships with: firewall rule, TCP, media throttling, power plan and the antivirus exception. Works even when the saved restore file is gone. Needs an administrator prompt.');
+    const reset = action('Reset', () => send('overdrive-reset'));
+    reset.disabled = state.overdrive.busy;
+    row.append(reset);
   } else if (key === 'SCRIPTS') {
     row = ruleRow(key, 'Block scripts and installers too', 'Uses AppLocker, a Windows setting for the whole PC, with a rule only for the ByteHole folder. It misses some kinds of scripts. Needs an administrator prompt, and turning it off removes the rule.',
       (on) => send('rule', { kind: key, on: on ? 1 : 0 }));
@@ -556,7 +562,7 @@ function phoneCode() {
 /** Rebuilds the page when asked to; between polls it only refreshes what can change behind the user's back. */
 function renderSettings(rebuild) {
   const body = $('settings-body');
-  const key = settingsTab + (settingsTab === 'assistant' ? assistant.settingsKey() : '') + (settingsTab === 'app' ? updater.settingsKey() : '') + state.settings.downloadDir + state.overdrive.on + shellStatus.default + shellStatus.startup + state.settings.watchDir + state.phone + state.settings.whenDone + JSON.stringify(state.rules);
+  const key = settingsTab + (settingsTab === 'assistant' ? assistant.settingsKey() : '') + (settingsTab === 'app' ? updater.settingsKey() : '') + state.settings.downloadDir + state.overdrive.on + state.overdrive.busy + shellStatus.default + shellStatus.startup + state.settings.watchDir + state.phone + state.settings.whenDone + JSON.stringify(state.rules);
   if (!rebuild && (body.dataset.key === key || body.contains(document.activeElement) && document.activeElement.matches('input'))) return;
   const scrolled = body.scrollTop;
   body.dataset.key = key;

@@ -381,6 +381,7 @@ public final class Server implements AutoCloseable {
                 }
             }
             case "overdrive" -> overdrive.run(!overdrive.isApplied(), Settings.on(config, "antivirusSkip"), autopilot::say);
+            case "overdrive-reset" -> overdrive.reset(autopilot::say);
             case "rule" -> autopilot.security().turn(WindowsRule.Kind.valueOf(q.get("kind")), "1".equals(q.get("on")));
             case "alert-dismiss" -> autopilot.security().dismiss(id);
             case "defender" -> open("windowsdefender://history");

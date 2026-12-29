@@ -72,8 +72,8 @@ public final class WindowsRule {
     private String execute(boolean apply, Path folder) throws IOException, InterruptedException {
         // Windows reads these characters as patterns or variables, which could widen the rule to other folders.
         if (apply && !folder.toString().matches("[A-Za-z]:\\\\[^%*?\\[\\]]+")) return "This only works for a normal folder on a drive of this PC.";
-        int code = Elevated.run("security.ps1", dataDir, "-Mode " + (apply ? "apply" : "restore") + " -Rule " + kind.name
-                + " -State \"" + saved + "\" -Folder \"" + folder + "\"");
+        int code = Elevated.run("security.ps1", dataDir, "-Mode", apply ? "apply" : "restore", "-Rule", kind.name,
+                "-State", Elevated.quoted(saved), "-Folder", Elevated.quoted(folder));
         Log.info("Security rule " + kind.name + (apply ? " apply" : " restore") + " exit code " + code);
         return switch (code) {
             case 0 -> Files.exists(saved) != apply ? "Windows did not run the security script, so nothing changed."
