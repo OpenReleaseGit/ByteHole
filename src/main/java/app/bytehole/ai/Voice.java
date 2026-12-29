@@ -47,7 +47,8 @@ import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream;
 /**
  * Speaks with Supertonic, a small and very fast voice, entirely on this PC. The voice is large, so it is fetched the
  * first time the user turns speech on. {@link Speaker} makes the sound one phrase at a time, and the pauses between
- * phrases are put in here: a comma is a short breath, more commas in a row a longer one.
+ * phrases are put in here: a comma is a short breath, more commas in a row a longer one. Everything it says is sent
+ * through a {@link Radio}.
  */
 public final class Voice implements AutoCloseable {
     public enum State { MISSING, FETCHING, READY, FAILED, BROKEN }
@@ -214,13 +215,15 @@ public final class Voice implements AutoCloseable {
         }
     }
 
-    /** Makes the sound of the words, phrase by phrase, with the pauses in between. */
+    /** Makes one radio transmission of the words, phrase by phrase, with the pauses in between. */
     void sound(String words, int speaker, Ear ear, BooleanSupplier enough) throws IOException, LineUnavailableException {
         // Text with accents or another alphabet is not English, and the voice then works out the language by itself.
         String language = words.chars().filter(Character::isLetter).allMatch(c -> c < 128) ? "en" : "na";
         Process program = program();
         DataOutputStream to = new DataOutputStream(program.getOutputStream());
         DataInputStream from = new DataInputStream(new BufferedInputStream(program.getInputStream(), 1 << 16));
+        Radio radio = null;
+        int heard = 0;
         for (Phrase phrase : phrases(words)) {
             if (enough.getAsBoolean()) return;
             CompletableFuture<Void> patience = CompletableFuture.runAsync(program::destroyForcibly, CompletableFuture.delayedExecutor(SLOWEST_PHRASE_SECONDS, TimeUnit.SECONDS));
@@ -240,21 +243,36 @@ public final class Voice implements AutoCloseable {
                 patience.cancel(false);
             }
             if (sound.length == 0) throw new IOException("the voice program made no sound");
-            if (!enough.getAsBoolean()) ear.hear(trimmed(sound, rate, phrase.pauseMillis), rate);
+            if (enough.getAsBoolean()) return;
+            if (radio == null) {
+                radio = new Radio(rate, System.nanoTime());
+                ear.hear(bytes(radio.open()), rate);
+            }
+            ear.hear(bytes(radio.speak(trimmed(sound, rate, phrase.pauseMillis))), rate);
+            heard = rate;
         }
+        if (radio != null) ear.hear(bytes(radio.close()), heard);
     }
 
-    /** The voice leaves uneven silence around a phrase. This cuts it off, puts the wanted pause after it and turns the bytes around for the sound card. */
-    static byte[] trimmed(byte[] sound, int rate, int pauseMillis) {
+    /** The voice leaves uneven silence around a phrase. This cuts it off and puts the wanted pause after it. */
+    static float[] trimmed(byte[] sound, int rate, int pauseMillis) {
         int samples = sound.length / 2, first = 0, last = samples - 1, quiet = 330;
         while (first < last && Math.abs(sample(sound, first)) < quiet) first++;
         while (last > first && Math.abs(sample(sound, last)) < quiet) last--;
         first = Math.max(0, first - rate / 40);
         last = Math.min(samples - 1, last + rate / 20);
-        byte[] out = new byte[(last - first + 1 + (int) ((long) rate * pauseMillis / 1000)) * 2];
-        for (int i = first, at = 0; i <= last; i++) {
-            out[at++] = sound[2 * i + 1];
-            out[at++] = sound[2 * i];
+        float[] out = new float[last - first + 1 + (int) ((long) rate * pauseMillis / 1000)];
+        for (int i = first; i <= last; i++) out[i - first] = sample(sound, i) / 32768f;
+        return out;
+    }
+
+    /** For the sound card: 16 bits a sample, lowest byte first. */
+    private static byte[] bytes(float[] sound) {
+        byte[] out = new byte[sound.length * 2];
+        for (int i = 0; i < sound.length; i++) {
+            int value = Math.round(Math.clamp(sound[i], -1f, 1f) * 32767);
+            out[2 * i] = (byte) value;
+            out[2 * i + 1] = (byte) (value >> 8);
         }
         return out;
     }
