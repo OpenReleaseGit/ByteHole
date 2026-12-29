@@ -403,8 +403,8 @@ class AssistantTest {
     void cutsTheVoicesOwnSilenceAndAddsThePause() {
         byte[] sound = new byte[2000 * 2];
         for (int i = 800; i < 1000; i++) sound[2 * i] = 0x20;
-        byte[] out = Voice.trimmed(sound, 1000, 500);
-        assertEquals((25 + 200 + 50 + 500) * 2, out.length);
-        assertEquals(0x20, out[25 * 2 + 1], "lowest byte first");
+        float[] out = Voice.trimmed(sound, 1000, 500);
+        assertEquals(25 + 200 + 50 + 500, out.length);
+        assertEquals(0.25f, out[25]);
     }
 }
