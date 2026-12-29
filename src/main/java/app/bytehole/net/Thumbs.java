@@ -30,10 +30,10 @@ import java.util.regex.Pattern;
  * strict raster MIME + magic-byte checks, and optional keyless external metadata artwork fallbacks.
  */
 public final class Thumbs {
-    static final int MAX_BYTES = 2 << 20; // 2 MB cap per thumbnail
+    static final int MAX_BYTES = 6 << 20; // 6 MB cap per picture
     private static final int MAX_HOPS = 4;
-    private static final int MAX_IMAGE_ENTRIES = 80;
-    private static final long MAX_CACHE_BYTES = 16L << 20;
+    private static final int MAX_IMAGE_ENTRIES = 160;
+    private static final long MAX_CACHE_BYTES = 48L << 20;
     private static final int MAX_LOOKUP_ENTRIES = 500;
     private static final long HIT_TTL_MS = 60 * 60_000L;
     private static final long MISS_TTL_MS = 5 * 60_000L;
@@ -127,6 +127,12 @@ public final class Thumbs {
         return fetchImage(null, externalUrl);
     }
 
+    /** A picture from inside a post. The post names the address, so one that leads into the user's own network is refused. */
+    Image picture(Result result, String address) throws InterruptedException {
+        URI uri = safeHttpUri(address);
+        return uri == null || !PostDetails.isPublicHost(uri.getHost()) ? null : fetchImage(result, address);
+    }
+
     // ---- Image fetching + caching + validation ----
 
     private Image fetchImage(Result sameSiteCandidate, String rawUrl) throws InterruptedException {
@@ -181,7 +187,7 @@ public final class Thumbs {
                     String location = res.headers().firstValue("Location").orElse(null);
                     if (location == null || location.isBlank()) return null;
                     URI next = safeHttpUri(uri.resolve(location.replace(" ", "%20")).toString());
-                    if (next == null) return null;
+                    if (next == null || !uri.getHost().equalsIgnoreCase(next.getHost()) && !PostDetails.isPublicHost(next.getHost())) return null;
                     if ("https".equalsIgnoreCase(uri.getScheme()) && !"https".equalsIgnoreCase(next.getScheme())) return null;
                     uri = next;
                     continue;
