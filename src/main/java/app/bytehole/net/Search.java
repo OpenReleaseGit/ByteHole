@@ -159,7 +159,7 @@ public final class Search {
         status = new Status(id, text, cat, !all.isEmpty(), List.of(), all.isEmpty() ? List.of("Every place to search is turned off.") : List.of(),
                 List.of(), all.stream().map(Provider::name).toList());
         for (Provider provider : all) {
-            Thread.ofVirtual().name("search").start(() -> merge(id, provider, providers.ask(provider, text, cat, PATIENCE)));
+            Thread.ofVirtual().name("search").start(() -> merge(id, provider, providers.ask(provider, text, cat, providers.waitFor(provider, PATIENCE))));
         }
     }
 
@@ -170,7 +170,7 @@ public final class Search {
     public List<Result> everything(String query) throws InterruptedException {
         String text = query.strip();
         List<Result> found = Collections.synchronizedList(new ArrayList<>());
-        List<Thread> asking = searched().stream().map(provider -> Thread.ofVirtual().name("search").start(() -> found.addAll(providers.ask(provider, text, SHORT_PATIENCE).found()))).toList();
+        List<Thread> asking = searched().stream().map(provider -> Thread.ofVirtual().name("search").start(() -> found.addAll(providers.ask(provider, text, providers.waitFor(provider, SHORT_PATIENCE)).found()))).toList();
         for (Thread thread : asking) thread.join();
         return List.copyOf(found);
     }

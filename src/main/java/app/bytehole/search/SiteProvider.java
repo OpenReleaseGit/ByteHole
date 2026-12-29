@@ -39,6 +39,7 @@ final class SiteProvider implements Provider {
     private final Browser browser;
     private final Charset charset;
     private volatile URI activeLink;
+    private volatile List<Result> gathered = List.of();
     private boolean signedIn;
 
     SiteProvider(Definition site, Vault vault, Limits limits) {
@@ -69,6 +70,8 @@ final class SiteProvider implements Provider {
     @Override public List<Setting> settings() { return site.settings(); }
     Definition definition() { return site; }
     URI activeLink() { return activeLink; }
+    /** Rows collected so far in the current search, so a timed-out wait can still keep them. */
+    List<Result> gathered() { return gathered; }
 
     /** What the user filled in, as long as the site is still at the address it was filled in for. */
     private Map<String, String> saved() {
@@ -298,6 +301,7 @@ final class SiteProvider implements Provider {
 
     @Override
     public List<Result> search(String query) throws IOException, InterruptedException {
+        gathered = List.of();
         ensureSignedIn();
         IOException lastError = null;
         for (URI base : candidateLinks()) {
@@ -328,6 +332,7 @@ final class SiteProvider implements Provider {
 
         List<Result> results = new ArrayList<>();
         Set<String> seen = new LinkedHashSet<>();
+        gathered = List.of();
         Map<String, Object> paging = Definition.map(search.get("pages"));
         int pageSize = paging.isEmpty() ? 0 : Math.max(1, whole(paging.get("size"), 50));
         int pageCount = paging.isEmpty() ? 1 : Math.max(1, whole(paging.get("count"), 1));
@@ -349,6 +354,7 @@ final class SiteProvider implements Provider {
                     if (results.size() >= cap) break;
                     if (seen.add(row.link())) results.add(row);
                 }
+                gathered = List.copyOf(results);
                 if (rows.isEmpty() || results.size() == before) break;
             }
         }
