@@ -21,6 +21,7 @@ import app.bytehole.net.LinkWatch;
 import app.bytehole.net.PostDetails;
 import app.bytehole.net.Search;
 import app.bytehole.net.Thumbs;
+import app.bytehole.net.Tunnel;
 import app.bytehole.net.Web;
 import app.bytehole.search.Provider;
 import app.bytehole.search.Providers;
@@ -83,7 +84,7 @@ public final class Server implements AutoCloseable {
         this.autopilot = autopilot;
         this.search = new Search(config);
         this.updater = new Updater(home.data(), this::activeDownloadCount);
-        this.phone = new PhoneDoor(config, this::handlePhone);
+        this.phone = new PhoneDoor(config, new Tunnel(home.data().resolve("tunnel")), this::handlePhone);
         this.overdrive = new Overdrive(home.data());
         if (overdrive.isForAnotherCopy()) autopilot.say("ByteHole has moved to a new folder. Turn Overdrive off and on again so it covers this one.");
         this.linkWatch = new LinkWatch(home.data());
@@ -202,14 +203,15 @@ public final class Server implements AutoCloseable {
             String path = exchange.getRequestURI().getPath(), phoneKey = phone.key();
             Map<String, String> query = parse(exchange.getRequestURI().getRawQuery());
             if (path.equals("/") && phoneKey.equals(query.get("k"))) {
-                exchange.getResponseHeaders().add("Set-Cookie", "bytehole=" + phoneKey + "; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000");
+                exchange.getResponseHeaders().add("Set-Cookie", "bytehole=" + phoneKey + "; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000"
+                        + ("https".equals(exchange.getRequestHeaders().getFirst("X-Forwarded-Proto")) ? "; Secure" : ""));
             } else if (!hasKey(exchange, phoneKey)) {
                 send(exchange, 403, "text/plain", "Scan the code in ByteHole on your PC to use this page.");
                 return;
             }
             boolean post = exchange.getRequestMethod().equals("POST") && "1".equals(exchange.getRequestHeaders().getFirst("X-ByteHole"));
             if (path.equals("/")) serveFile(exchange, "/phone.html");
-            else if (path.startsWith("/fonts/")) serveFile(exchange, path);
+            else if (path.startsWith("/fonts/") || path.equals("/i18n.js")) serveFile(exchange, path);
             else if (path.equals("/api/state")) send(exchange, 200, "application/json", phoneState());
             else if (post && path.startsWith("/api/") && PHONE_COMMANDS.contains(path.substring(5))) {
                 byte[] body = exchange.getRequestBody().readNBytes(MAX_UPLOAD + 1);
@@ -590,7 +592,7 @@ public final class Server implements AutoCloseable {
 
         Link link = linkWatch.link();
         downloads.network(link, checks.line.mbps());
-        j.put("portCheck", checks.port.state().name().toLowerCase()).put("phone", phone.address(link.adapter()));
+        j.put("portCheck", checks.port.state().name().toLowerCase()).put("phone", phone.address(link.adapter())).put("phoneWay", phone.way());
         Advice advice = Advice.of(link, checks.line.mbps(), s.liveRate());
         j.key("link").object().put("kind", link.kind().name().toLowerCase()).put("level", advice.level().name().toLowerCase())
                 .put("label", advice.label()).put("adapter", link.adapter()).put("mbps", link.mbps())
@@ -722,6 +724,7 @@ public final class Server implements AutoCloseable {
     private String phoneState() {
         SessionView s = downloads.view();
         Json j = new Json().object().put("live", s.liveRate()).put("up", s.uploadRate()).put("guarded", s.guarded()).put("free", s.freeBytes());
+        j.key("settings").object().put("language", Settings.get(config, "language")).endObject();
         j.key("torrents").array();
         for (TorrentView t : s.torrents()) {
             j.object().put("id", t.id()).put("name", t.name()).put("phase", t.phase().name().toLowerCase()).put("phaseLabel", t.phase().label)

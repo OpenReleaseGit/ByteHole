@@ -73,11 +73,11 @@ func TestBrowse(t *testing.T) {
 func TestTakeOverAndForgetLeaveOtherFilesAlone(t *testing.T) {
 	portable, local := t.TempDir(), t.TempDir()
 	p, data := places{local: local}, filepath.Join(portable, dataName)
-	put(t, data, `Film\film.mkv`, `running.lock`, `settings.properties`, `song.mp3`, `torrents\deep\b.resume`, `windows-before.json`, `chatgpt.dat`, `voice\model\voice.bin`)
+	put(t, data, `Film\film.mkv`, `running.lock`, `settings.properties`, `song.mp3`, `torrents\deep\b.resume`, `windows-before.json`, `chatgpt.dat`, `voice\model\voice.bin`, `tunnel\cloudflared.exe`)
 	if err := p.replacePortable(`C:\Elsewhere`, []string{portable}); err != nil {
 		t.Fatal(err)
 	}
-	expectFiles(t, p.data(), `chatgpt.dat`, `settings.properties`, `torrents\deep\b.resume`, `voice\model\voice.bin`, `windows-before.json`)
+	expectFiles(t, p.data(), `chatgpt.dat`, `settings.properties`, `torrents\deep\b.resume`, `tunnel\cloudflared.exe`, `voice\model\voice.bin`, `windows-before.json`)
 	expectFiles(t, data, `Film\film.mkv`, `song.mp3`)
 	if err := forget(p.data(), "windows-before.json"); err != nil {
 		t.Fatal(err)

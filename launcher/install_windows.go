@@ -46,7 +46,7 @@ var installed = []string{exeName, "app", "runtime", "python"}
 // What the app keeps in its data folder: these folders, and files of these kinds next to them. Copying and removing
 // go by this list, so a download someone saved in there is never touched. Add to it when the app stores something new.
 var (
-	dataFolders = []string{"torrents", "inbox", "voice", "plugins", "update"}
+	dataFolders = []string{"torrents", "inbox", "voice", "plugins", "update", "tunnel"}
 	dataKinds   = []string{".properties", ".state", ".txt", ".json", ".ps1", ".log", ".lock", ".dat", ".tmp"}
 )
 
@@ -171,7 +171,7 @@ func launchers() (found []process) {
 // services finds the download services that belong to them.
 func (p places) services(dir string) (found []process) {
 	for _, one := range processes() {
-		if strings.EqualFold(filepath.Base(one.path), "javaw.exe") && (within(one.path, p.cache()) ||
+		if within(one.path, filepath.Join(p.data(), "tunnel")) || strings.EqualFold(filepath.Base(one.path), "javaw.exe") && (within(one.path, p.cache()) ||
 			within(one.path, filepath.Join(p.local, "GreedyTorrent")) || dir != "" && within(one.path, filepath.Join(dir, "runtime"))) {
 			found = append(found, one)
 		}

@@ -42,7 +42,7 @@ export function demoState(seconds, options = {}) {
     windows: true, arrivals: 0,
     session: { live, true: live * 0.96, up: 2.9e6, connected: torrents.reduce((sum, t) => sum + t.connected, 0), dht: 412, reachable: true, portMapped: true, port: 41872, uploadCap: 0, peak: 9e7, free: 412e9, gentle: false, guarded: !!options.guarded,
       history: Array.from({ length: 180 }, (_, i) => live * (0.55 + 0.4 * Math.sin((i + seconds) * 0.11) * Math.sin(i * 0.031) + 0.25 * i / 180)) },
-    torrents, notices: [], alerts: [], portCheck: 'open', phone: 'http://192.168.1.20:41088/?k=0123456789abcdef0123456789abcdef',
+    torrents, notices: [], alerts: [], portCheck: 'open', phoneWay: 'tunnel', phone: 'https://quiet-orbit-sample-star.trycloudflare.com/?k=0123456789abcdef0123456789abcdef',
     ending: { action: options.ending ? 'shutdown' : '', seconds: 42 }, link, testing: options.testing || '', line: { state: 'done', mbps: 940 }, wifi: options.wifi === '2' ? { state: 'good', text: 'Steady. Router answers in 3 ms, nothing lost.' } : { state: 'idle', text: '' }, overdrive: { on: !!options.overdrive, busy: false },
     assistant: { connected: !options.signedout, waiting: false, email: 'you@example.com', problem: '', limit: false, thinking: options.thinking ? 'Testing your connection' : '', version: 1, voice: 'ready', voiceProgress: 1,
       asks: options.asks ? [{ id: 4, text: 'Your Debian download has had no seeds for an hour.', label: 'Get Debian 14.2 netinst amd64', why: '390 seeds, same size as yours', state: 'open' }] : [],

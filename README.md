@@ -69,7 +69,7 @@ Connect your ChatGPT plan and ByteHole gets a troubleshooter that knows your dow
 - **Orbit view.** Your downloads circle the black hole and spiral in as they finish.
 - **List view.** Speed, upload, size and finish time for every download. Press **Tab** to switch.
 - **Dock.** Minimize ByteHole and it collapses into a slim bar at the top of your screen.
-- **Phone remote.** Scan a code to check, pause or add downloads from the couch.
+- **Phone remote.** Scan a code to check, pause or add downloads from anywhere, through a free Cloudflare Tunnel. No account needed.
 
 ### At home on your PC
 

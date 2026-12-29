@@ -2,6 +2,7 @@ package app.bytehole.web;
 
 import app.bytehole.core.Config;
 import app.bytehole.core.Log;
+import app.bytehole.net.Tunnel;
 import app.bytehole.net.Vpn;
 import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
@@ -12,18 +13,20 @@ import java.util.HexFormat;
 import java.util.concurrent.Executors;
 
 /**
- * The second way in, for a phone on the same network. It is closed unless the user opens it, has its own key, and
- * offers only a small page. Making a new key locks out every phone paired before.
+ * The second way in, for a phone. It is closed unless the user opens it, has its own key, and offers only a small page.
+ * A Cloudflare Tunnel leads to it from anywhere; without one, it can be reached on the home network. Making a new key locks out every phone paired before.
  */
 final class PhoneDoor {
     private static final int DEFAULT_PORT = 41088;
 
     private final Config config;
     private final HttpHandler handler;
+    private final Tunnel tunnel;
     private HttpServer http;
 
-    PhoneDoor(Config config, HttpHandler handler) {
+    PhoneDoor(Config config, Tunnel tunnel, HttpHandler handler) {
         this.config = config;
+        this.tunnel = tunnel;
         this.handler = handler;
     }
 
@@ -31,6 +34,7 @@ final class PhoneDoor {
     synchronized String open(boolean on) {
         if (on == (http != null)) return null;
         if (!on) {
+            tunnel.stop();
             http.stop(0);
             http = null;
             return null;
@@ -46,6 +50,7 @@ final class PhoneDoor {
             }
         }
         config.set("phonePort", Integer.toString(http.getAddress().getPort()));
+        tunnel.start(http.getAddress().getPort());
         return null;
     }
 
@@ -72,8 +77,14 @@ final class PhoneDoor {
         return key;
     }
 
-    /** What the phone opens, or null while the door is closed or this PC is on no network. */
+    /** Which way {@link #address} leads: "opening" means the tunnel is on its way, so there is no address yet. */
+    String way() { return tunnel.address() != null ? "tunnel" : tunnel.isFailing() ? "home" : "opening"; }
+
+    /** What the phone opens, or null while the door is closed, the tunnel is opening or this PC is on no network. */
     synchronized String address(String adapter) {
+        String open = tunnel.address();
+        if (http != null && open != null) return open + "/?k=" + key();
+        if (!tunnel.isFailing()) return null;
         String host = http == null ? null : Vpn.homeAddress(adapter);
         return host == null ? null : "http://" + host + ":" + http.getAddress().getPort() + "/?k=" + key();
     }
