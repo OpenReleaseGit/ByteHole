@@ -320,4 +320,25 @@ class ProvidersTest {
         assertNotNull(providers.fetch(answer.found().getFirst()).body());
         System.out.println("LIVE " + answer.found().stream().map(Result::title).toList() + " " + health(providers, "ubuntu"));
     }
+
+    @Test
+    void readsLinuxTrackersTable() throws Exception {
+        String hash = "dafc8c076ca2f3ed376eeae7c76a0d6be2415c45";
+        Files.createDirectories(dir.resolve("site/torrents"));
+        Files.writeString(dir.resolve("site/torrents/index.html"), "<table><tr><th>Torrent</th><th>Category</th></tr><tr><td><a href=\"/torrents/" + hash + "/\">ubuntu-26.04-desktop-amd64.iso</a></td>"
+                + "<td>Ubuntu</td><td>Oct 25, 2026</td><td>6.1 GB</td><td>9 (+102 ext)</td><td>0 (+3 ext)</td><td>28</td></tr></table><a href=\"/torrents/?q=&page=2\">Next</a>");
+        String yaml = Files.readString(Path.of("src/main/resources/providers/linuxtracker.yml")).replace("https://linuxtracker.org/", base).replace("path: torrents/", "path: torrents/index.html");
+        List<Result> found = new SiteProvider(Definition.read(yaml), new Vault(dir.resolve("v")), new Limits(config)).search("ubuntu");
+        assertEquals(1, found.size());
+        Result r = found.getFirst();
+        assertEquals("ubuntu-26.04-desktop-amd64.iso", r.title());
+        assertEquals(9, r.seeds());
+        assertEquals(0, r.peers());
+        assertEquals(28, r.popularity());
+        assertEquals(2026, r.year());
+        assertEquals(Type.SYSTEM, r.type());
+        assertTrue(r.link().startsWith("magnet:?xt=urn:btih:" + hash), r.link());
+        assertEquals(base + "torrents/" + hash + "/", r.page());
+        assertTrue(asked.getFirst().contains("q=ubuntu"), asked.getFirst());
+    }
 }

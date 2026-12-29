@@ -620,7 +620,7 @@ function settingRow([key, title, hint, kind, when]) {
     row.append(make('span', 'pair', '', action(s.watchDir ? tr('Change') : tr('Choose'), chooseWatched),
       ...(s.watchDir ? [toggle(s.watchFolder === 'true', (on, button) => { button.classList.toggle('on', on); set('watchFolder', on); })] : [])));
   } else if (key === 'phoneRemote') {
-    row = field(tr('Phone remote'), tr('Check progress and add torrents from your phone, on the same Wi-Fi.'));
+    row = field(tr('Phone remote'), tr('Check progress and add torrents from your phone, wherever you are.'));
     row.append(toggle(s.phoneRemote === 'true', (on) => set('phoneRemote', on)));
     if (s.phoneRemote === 'true') return make('div', '', '', row, phoneCode());
   } else if (key === 'startup') {
@@ -683,6 +683,7 @@ function ruleRow(kind, title, hint, turn) {
 }
 
 function phoneCode() {
+  if (state.phoneWay === 'opening') return make('p', 'phone faint', tr('Opening your free Cloudflare Tunnel. The first time can take a minute.'));
   if (!state.phone) return make('p', 'phone faint', tr('Getting the address ready. This PC needs to be on your home network.'));
   const code = qrcode(0, 'M');
   code.addData(state.phone);
@@ -692,14 +693,16 @@ function phoneCode() {
   picture.src = code.createDataURL(5, 3);
   return make('div', 'phone', '', picture, make('div', '', '',
     make('p', '', tr('Scan this with your phone camera.')),
-    make('p', 'faint', tr('If the page does not open, turn on Overdrive so Windows lets your phone in. Anyone with this code can add and pause downloads.')),
+    make('p', 'faint', tr(state.phoneWay === 'tunnel'
+      ? 'Works on any Wi-Fi or mobile data. The address changes when ByteHole restarts, so scan the new code then. Anyone with this code can add and pause downloads.'
+      : 'The Cloudflare Tunnel is not working right now, so this code only works on your home Wi-Fi. ByteHole keeps trying.')),
     action(tr('Make a new code'), async () => { await send('phone-new'); setTimeout(() => renderSettings(true), 700); })));
 }
 
 /** Rebuilds the page when asked to; between polls it only refreshes what can change behind the user's back. */
 function renderSettings(rebuild) {
   const body = $('settings-body');
-  const key = settingsTab + (settingsTab === 'assistant' ? assistant.settingsKey() : '') + (settingsTab === 'app' ? updater.settingsKey() : '') + state.settings.downloadDir + state.overdrive.on + shellStatus.default + shellStatus.startup + state.settings.watchDir + state.phone + state.settings.whenDone + state.settings.language + JSON.stringify(state.rules);
+  const key = settingsTab + (settingsTab === 'assistant' ? assistant.settingsKey() : '') + (settingsTab === 'app' ? updater.settingsKey() : '') + state.settings.downloadDir + state.overdrive.on + shellStatus.default + shellStatus.startup + state.settings.watchDir + state.phone + state.phoneWay + state.settings.whenDone + state.settings.language + JSON.stringify(state.rules);
   if (!rebuild && (body.dataset.key === key || body.contains(document.activeElement) && document.activeElement.matches('input'))) return;
   const scrolled = body.scrollTop;
   body.dataset.key = key;

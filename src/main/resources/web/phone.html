@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <title>ByteHole</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#08070f">
 <style>
 @font-face { font-family: Michroma; src: url(fonts/Michroma.ttf); }
@@ -74,7 +75,7 @@ async function refresh() {
       return row;
     }));
   } catch {
-    note(t('The PC is not answering. Is ByteHole running, and are you on the same Wi-Fi?'));
+    note(t('The PC is not answering. If ByteHole was restarted, scan the new code in its settings.'));
   }
 }
 $('add').onsubmit = async (e) => {
@@ -89,8 +90,10 @@ $('file').onchange = async (e) => {
   if (file) note(await send('torrent', { name: file.name }, file) ? t('Sent.') : t('That file could not be sent.'));
   e.target.value = '';
 };
+// The key stays in the cookie and out of the history.
+history.replaceState(null, '', '/');
 refresh();
-setInterval(refresh, 2000);
+setInterval(() => { if (!document.hidden) refresh(); }, 2000);
 </script>
 </body>
 </html>

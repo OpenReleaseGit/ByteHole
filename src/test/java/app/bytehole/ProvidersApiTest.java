@@ -217,6 +217,12 @@ class ProvidersApiTest {
                 .GET().build(), HttpResponse.BodyHandlers.ofByteArray());
         assertEquals(404, thumbNegative.statusCode());
 
+        for (String place : new String[] {"search=0&n=0&i=0", "search=999&n=0&i=x"}) {
+            HttpRequest.Builder picture = HttpRequest.newBuilder(URI.create(origin + "/api/post-image?" + place));
+            assertEquals(403, client.send(picture.build(), HttpResponse.BodyHandlers.discarding()).statusCode());
+            assertEquals(404, client.send(picture.header("Cookie", "bytehole=" + key).build(), HttpResponse.BodyHandlers.discarding()).statusCode());
+        }
+
         // 6. /api/providers exposes Python runtime info and /api/plugin-install-file installs + lists + removes a plugin.
         @SuppressWarnings("unchecked")
         Map<String, Object> py = (Map<String, Object>) afterJson.get("python");

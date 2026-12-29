@@ -34,7 +34,10 @@ public final class PostDetails {
     }
 
     public record Spoiler(String title, String body) {}
-    public record FileEntry(String name, long size) {}
+    /** {@code original} is the name as posted when {@code name} is a translation of it, and empty otherwise. */
+    public record FileEntry(String name, long size, String original) {
+        public FileEntry(String name, long size) { this(name, size, ""); }
+    }
 
     public record Details(
             String author,
@@ -45,8 +48,19 @@ public final class PostDetails {
             List<Spoiler> spoilers,
             List<FileEntry> files,
             String sourceUrl,
-            String note
+            String note,
+            List<String> images,
+            boolean untranslated
     ) {
+        public Details(String author, String posted, String categoryPath, List<String[]> fields, String summary, List<Spoiler> spoilers,
+                       List<FileEntry> files, String sourceUrl, String note) {
+            this(author, posted, categoryPath, fields, summary, spoilers, files, sourceUrl, note, List.of(), false);
+        }
+
+        Details with(List<String> pictures) {
+            return new Details(author, posted, categoryPath, fields, summary, spoilers, files, sourceUrl, note, List.copyOf(pictures), untranslated);
+        }
+
         public static Details empty(String sourceUrl, String note) {
             return new Details("", "", "", List.of(), "", List.of(), List.of(), sourceUrl == null ? "" : sourceUrl, note == null ? "" : note);
         }
@@ -58,7 +72,9 @@ public final class PostDetails {
                     .put("categoryPath", categoryPath)
                     .put("summary", summary)
                     .put("sourceUrl", sourceUrl)
-                    .put("note", note);
+                    .put("note", note)
+                    .put("untranslated", untranslated)
+                    .put("images", images.size());     // the page asks for them by number, never by address
             j.key("fields").array();
             for (String[] f : fields) {
                 if (f.length >= 2) j.object().put("k", f[0]).put("v", f[1]).endObject();
@@ -69,7 +85,7 @@ public final class PostDetails {
             }
             j.endArray().key("files").array();
             for (FileEntry f : files) {
-                j.object().put("name", f.name()).put("size", f.size()).endObject();
+                j.object().put("name", f.name()).put("size", f.size()).put("original", f.original()).endObject();
             }
             return j.endArray().endObject().toString();
         }
@@ -82,6 +98,7 @@ public final class PostDetails {
     private static final int MAX_SPOILERS = 12;
     private static final int MAX_FIELDS = 16;
     private static final int MAX_FILES = 40;
+    private static final int MAX_IMAGES = 12;
     private static final Pattern ARCHIVE_DETAILS = Pattern.compile("^/details/([^/?#]+)");
     private static final Pattern FIELD_LINE = Pattern.compile("^([^:\\n]{2,42}):\\s*(.+)$");
 
@@ -186,19 +203,28 @@ public final class PostDetails {
         String breadcrumb = joinTexts(doc.select(".breadcrumb a, nav[aria-label*=breadcrumb] a, .nav a"), " › ", 5);
 
         Element container = doc.selectFirst(
-                ".torrent-description, #torrent-description, #description, .description, #descript, " +
+                ".model-card-content, .torrent-description, #torrent-description, #description, .description, #descript, " +
                 ".post-content, .entry-content, article, main");
         String bodyText = container != null ? cleanBlockText(container, MAX_SUMMARY_CHARS) : "";
         if (bodyText.length() < 30) {
             String metaDesc = attrOf(doc.selectFirst("meta[name=description], meta[property=og:description]"), "content");
             if (metaDesc.length() > bodyText.length()) bodyText = metaDesc;
         }
+        if (container == null && bodyText.length() < 80) {
+            // Old sites mark nothing up. The element with the most words of its own is then the description.
+            Element longest = null;
+            for (Element el : doc.select("p, td, div, font, span")) if (longest == null || el.ownText().length() > longest.ownText().length()) longest = el;
+            if (longest != null && longest.ownText().length() > Math.max(60, bodyText.length())) bodyText = cleanBlockText(longest, MAX_SUMMARY_CHARS);
+        }
         List<String[]> fields = new ArrayList<>();
         String summary = splitFieldsFromText(bodyText, fields);
+        List<String> images = images(container != null ? container : doc, container == null);
+        String cover = absolute(doc.selectFirst("meta[property=og:image]"), "content");
+        if (!cover.isEmpty() && images.isEmpty() && !NOT_A_PICTURE.matcher(cover).find()) images.add(cover);
         if (summary.isEmpty() && fields.isEmpty()) {
-            return Details.empty(pageUrl, "No post description was found on this page. Use Open original post to view it in your browser.");
+            return Details.empty(pageUrl, "No post description was found on this page. Use Open original post to view it in your browser.").with(images);
         }
-        return new Details(author, posted, breadcrumb, fields, trimTo(summary, MAX_SUMMARY_CHARS), List.of(), List.of(), pageUrl, "");
+        return new Details(author, posted, breadcrumb, fields, trimTo(summary, MAX_SUMMARY_CHARS), List.of(), List.of(), pageUrl, "").with(images);
     }
 
     private static Details parseRuTracker(Document doc, Element postBody, String pageUrl) {
@@ -207,6 +233,7 @@ public final class PostDetails {
         String posted = textOf(postRow != null ? postRow.selectFirst("a.p-link.small, .p-link") : doc.selectFirst("a.p-link.small"));
         String breadcrumb = joinTexts(doc.select("td.nav.w100 a, td.nav a.nav"), " › ", 6);
 
+        List<String> images = images(postBody, false);
         Element clone = postBody.clone();
         clone.select(".signature, .post-br-clear, .post-align img.postImg, img.smile").remove();
 
@@ -230,7 +257,7 @@ public final class PostDetails {
         List<String[]> fields = new ArrayList<>();
         String summary = splitFieldsFromText(rawText, fields);
 
-        return new Details(author, posted, breadcrumb, fields, trimTo(summary, MAX_SUMMARY_CHARS), spoilers, List.of(), pageUrl, "");
+        return new Details(author, posted, breadcrumb, fields, trimTo(summary, MAX_SUMMARY_CHARS), spoilers, List.of(), pageUrl, "").with(images);
     }
 
     /** Parses Internet Archive's /metadata/<id> JSON payload into structured post details + file list. */
@@ -274,7 +301,58 @@ public final class PostDetails {
                 files.add(new FileEntry(name, sz));
             }
         }
-        return new Details(author, posted, collections.replace(",", " › "), fields, trimTo(summary, MAX_SUMMARY_CHARS), List.of(), files, pageUrl, "");
+        return new Details(author, posted, collections.replace(",", " › "), fields, trimTo(summary, MAX_SUMMARY_CHARS), List.of(), files, pageUrl, "").with(archiveImages(root, stringValue(meta.get("identifier"))));
+    }
+
+    /** An Archive item's own pictures. Its cover comes first, and the many small copies the Archive makes are left out. */
+    private static List<String> archiveImages(Map<?, ?> root, String id) {
+        List<String> images = new ArrayList<>();
+        if (!id.matches("[\\w.-]+") || !(root.get("files") instanceof List<?> list)) return images;
+        String base = "https://archive.org/download/" + id + "/";
+        for (Object each : list) {
+            if (images.size() >= MAX_IMAGES) break;
+            if (!(each instanceof Map<?, ?> file)) continue;
+            String name = stringValue(file.get("name")), lower = name.toLowerCase(Locale.ROOT);
+            boolean cover = lower.equals("__ia_thumb.jpg");
+            if (!lower.matches(".*\\.(jpe?g|png|gif|webp)") || !cover && (lower.contains("_thumb") || !"original".equals(stringValue(file.get("source"))))) continue;
+            if (Search.number(file.get("size")) > Thumbs.MAX_BYTES) continue;
+            String address = base + Web.encode(name).replace("+", "%20").replace("%2F", "/");
+            if (cover) images.addFirst(address);
+            else images.add(address);
+        }
+        return images.size() > 1 && images.getFirst().endsWith("__ia_thumb.jpg") ? images.subList(1, images.size()) : images;
+    }
+
+    /**
+     * The pictures in a post, in reading order. Forums often leave the address in an attribute that a script turns into a
+     * picture. With {@code picky}, for pages where the post could not be told from the rest, only pictures that say what they are count.
+     */
+    private static List<String> images(Element post, boolean picky) {
+        List<String> images = new ArrayList<>();
+        for (Element el : post.select("img, var[title^=http]")) {
+            if (images.size() >= MAX_IMAGES) break;
+            String address = "";
+            for (String attribute : el.normalName().equals("img") ? new String[] {"data-src", "data-original", "data-lazy-src", "src"} : new String[] {"title"}) {
+                if (address.isEmpty()) address = absolute(el, attribute);
+            }
+            if (address.isEmpty() || images.contains(address) || NOT_A_PICTURE.matcher(address).find()) continue;
+            if (small(el, "width") || small(el, "height") || picky && !PICTURE.matcher(address).find()) continue;
+            images.add(address);
+        }
+        return images;
+    }
+
+    private static final Pattern NOT_A_PICTURE = Pattern.compile("(?i)smil(e|ies)|emoji|/icons?/|favicon|avatar|spacer|pixel\\.|/ranks?/|/flags?/|badge|shields\\.io|\\.svg(\\?|$)");
+    private static final Pattern PICTURE = Pattern.compile("(?i)grab|poster|cover|screen|preview|torrent-images");
+
+    private static boolean small(Element el, String side) {
+        String value = el.attr(side).replaceAll("px$", "");
+        return value.matches("\\d{1,4}") && Integer.parseInt(value) < 48;
+    }
+
+    private static String absolute(Element el, String attribute) {
+        String address = el == null || el.attr(attribute).startsWith("data:") ? "" : el.absUrl(attribute);
+        return address.startsWith("http://") || address.startsWith("https://") ? address : "";
     }
 
     private static void addField(List<String[]> fields, String key, String value) {
@@ -395,7 +473,7 @@ public final class PostDetails {
         return value.toString().strip();
     }
 
-    private static boolean isPublicHost(String host) {
+    static boolean isPublicHost(String host) {
         if (host == null || host.isBlank()) return false;
         String lower = host.toLowerCase(Locale.ROOT);
         if (lower.equals("localhost") || lower.endsWith(".local") || lower.endsWith(".internal")) return false;

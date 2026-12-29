@@ -148,4 +148,70 @@ class TranslateTest {
             assumeTrue(false, "Google Translate is not reachable: " + e.getMessage());
         }
     }
+
+    @Test
+    void oneBadTextDoesNotTakeItsNeighboursWithIt() {
+        Translate translate = new Translate((texts, target) -> {
+            if (texts.contains("Плохо")) throw new IOException("refused");
+            return texts.stream().map(t -> "EN " + t.length()).toList();
+        });
+        translate.translateNow(List.of("Один", "Плохо", "Четыре"));
+        assertEquals("EN 4", translate.shown("Один"));
+        assertEquals("EN 6", translate.shown("Четыре"));
+        assertEquals("Плохо", translate.shown("Плохо"));
+    }
+
+    @Test
+    void stopsAskingForAWhileWhenTheServiceIsDown() {
+        AtomicInteger calls = new AtomicInteger();
+        Translate translate = new Translate((texts, target) -> {
+            calls.incrementAndGet();
+            throw new IOException("down");
+        });
+        List<String> titles = java.util.stream.IntStream.range(0, 300).mapToObj(i -> "Название " + i).toList();
+        translate.translateNow(titles);
+        assertEquals(Translate.MAX_MISSES, calls.get());
+        assertFalse(translate.pending(titles));
+    }
+
+    @Test
+    void asksAgainForLinesThatCameBackUntranslated() {
+        String mixed = "VST3, AAX, STANDALONE\nВиртуальный синтезатор для музыки";
+        Translate translate = new Translate(new Translate.Client() {
+            @Override public List<String> translate(List<String> texts, String target) { return texts; }     // taken for English
+            @Override public List<String> translate(List<String> texts, String target, String from) {
+                if (from.equals("auto")) return texts;
+                assertEquals("ru", from);
+                return texts.stream().map(t -> "Virtual synthesizer for music").toList();
+            }
+        }, () -> "en");
+        translate.translateNow(List.of(mixed));
+        assertEquals("VST3, AAX, STANDALONE\nVirtual synthesizer for music", translate.shown(mixed));
+    }
+
+    @Test
+    void readsOtherLatinLanguagesAsForeign() {
+        assertFalse(Translate.alreadyIn("Una película sobre la guerra y los soldados que vuelven a casa", "en"));
+        assertFalse(Translate.alreadyIn("Der Film ist eine Geschichte über das Leben und die Zeit", "en"));
+        assertTrue(Translate.alreadyIn("A film about the war and the soldiers who return to it", "en"));
+        assertTrue(Translate.alreadyIn("Pirates of the Caribbean: The Curse of the Black Pearl", "en"));
+        assertTrue(Translate.alreadyIn("La La Land (2016) 1080p", "en"));
+        assertFalse(Translate.skip("Скопируйте файл crack\\setup.exe в папку"), "a sentence that names a path is still a sentence");
+    }
+
+    @Test
+    void translatesDatesAndFileNamesAndSaysWhenSomethingIsLeft() {
+        Translate translate = new Translate((texts, target) -> {
+            if (texts.contains("Описание")) throw new IOException("refused");
+            return texts.stream().map(t -> t.equals("18-Ноя-24") ? "18-Nov-24" : "War and Peace.mkv").toList();
+        });
+        PostDetails.Details d = translate.details(new PostDetails.Details("Автор", "18-Ноя-24", "", List.of(), "Описание", List.of(),
+                List.of(new PostDetails.FileEntry("Война и мир.mkv", 5)), "", "").with(List.of("https://example.org/a.jpg")));
+        assertEquals("18-Nov-24", d.posted());
+        assertEquals("Автор", d.author());
+        assertEquals(new PostDetails.FileEntry("War and Peace.mkv", 5, "Война и мир.mkv"), d.files().getFirst());
+        assertEquals("Описание", d.summary());
+        assertTrue(d.untranslated());
+        assertEquals(1, d.images().size());
+    }
 }
