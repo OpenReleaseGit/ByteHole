@@ -26,6 +26,17 @@ class SettingsTest {
     }
 
     @Test
+    void languageDefaultsToEnglishAndTheChoiceIsSaved(@TempDir Path dir) {
+        Config config = new Config(dir.resolve("settings.properties"));
+        assertEquals("en", Settings.get(config, "language"));
+        assertTrue(Settings.set(config, "language", "es"));
+        assertFalse(Settings.set(config, "language", "klingon"));
+        Config reopened = new Config(dir.resolve("settings.properties"));
+        assertEquals("es", Settings.get(reopened, "language"));
+        assertEquals("en", Settings.ALL.get("language").fallback());
+    }
+
+    @Test
     void jsonEscapesWhatTorrentNamesCanContain() {
         String json = new Json().object().put("name", "a\"b\\c\n\u0001").put("n", 1.5).put("whole", 3.0).put("none", (String) null)
                 .key("list").array().value(true).value("x").endArray().endObject().toString();

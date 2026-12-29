@@ -395,6 +395,8 @@ const TABS = {
     ['maxConnections', 'Connections at once', 'More peers means more sources. Weak routers may want 300 to 500.', 'number'],
   ]],
   search: ['Search', 'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5 20 20', [
+    ['#', 'Language'],
+    ['language', 'Language', 'Saved for later. Result titles are translated to English for now.', { en: 'English', es: 'Spanish', fr: 'French', de: 'German', pt: 'Portuguese', it: 'Italian', ru: 'Russian', ja: 'Japanese', 'zh-CN': 'Chinese', ko: 'Korean', ar: 'Arabic', hi: 'Hindi' }],
     ['#', 'Limits for each site'],
     ['providerSeconds', 'Give up on a site after', 'Seconds. The other sites carry on meanwhile.', 'number'],
     ['providerCacheMinutes', 'Remember pages for', 'Minutes. Searching again within that time does not ask the site twice. 0 always asks.', 'number'],
@@ -556,7 +558,7 @@ function phoneCode() {
 /** Rebuilds the page when asked to; between polls it only refreshes what can change behind the user's back. */
 function renderSettings(rebuild) {
   const body = $('settings-body');
-  const key = settingsTab + (settingsTab === 'assistant' ? assistant.settingsKey() : '') + (settingsTab === 'app' ? updater.settingsKey() : '') + state.settings.downloadDir + state.overdrive.on + shellStatus.default + shellStatus.startup + state.settings.watchDir + state.phone + state.settings.whenDone + JSON.stringify(state.rules);
+  const key = settingsTab + (settingsTab === 'assistant' ? assistant.settingsKey() : '') + (settingsTab === 'app' ? updater.settingsKey() : '') + state.settings.downloadDir + state.overdrive.on + shellStatus.default + shellStatus.startup + state.settings.watchDir + state.phone + state.settings.whenDone + state.settings.language + JSON.stringify(state.rules);
   if (!rebuild && (body.dataset.key === key || body.contains(document.activeElement) && document.activeElement.matches('input'))) return;
   const scrolled = body.scrollTop;
   body.dataset.key = key;

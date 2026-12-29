@@ -153,11 +153,53 @@ public final class Providers {
         return ask(provider, query, "all", most);
     }
 
+    /** Interactive search waits this long for an ordinary site. */
+    static final Duration INTERACTIVE_WAIT = Duration.ofMinutes(2);
+
+    /** How long a caller should allow this provider, including later pages on a multi-page site such as RuTracker. */
+    public Duration waitFor(Provider provider, Duration most) {
+        Duration paging = pagingPatience(provider);
+        return paging.compareTo(most) > 0 ? paging : most;
+    }
+
+    /**
+     * How long {@link #ask} waits. A multi-page site such as RuTracker may outlast the ordinary two-minute interactive
+     * wait, which is not enough for 40 pages. A deliberately short wait still ends early.
+     */
+    Duration allowedWait(Provider provider, Duration most) {
+        Duration paging = pagingPatience(provider);
+        if (paging.isZero()) return limits.patience().compareTo(most) < 0 ? limits.patience() : most;
+        Duration allowed = limits.patience().compareTo(paging) > 0 ? limits.patience() : paging;
+        if (most.compareTo(INTERACTIVE_WAIT) >= 0) return allowed.compareTo(most) > 0 ? allowed : most;
+        return allowed.compareTo(most) < 0 ? allowed : most;
+    }
+
+    /** Time needed to fetch every allowed page, with room for the delay between requests and ordinary HTTP. */
+    static Duration pagingPatience(Provider provider) {
+        if (!(provider instanceof SiteProvider site)) return Duration.ZERO;
+        Map<String, Object> paging = Definition.map(site.definition().search().get("pages"));
+        if (paging.isEmpty()) return Duration.ZERO;
+        int count = whole(paging.get("count"), 1);
+        if (count <= 1) return Duration.ZERO;
+        double delay = Math.max(0, site.definition().requestDelay());
+        long millis = 20_000L + Math.round(count * (delay * 1000 + 3_000));
+        return Duration.ofMillis(Math.min(millis, 180_000));
+    }
+
+    private static int whole(Object value, int fallback) {
+        try {
+            int n = Integer.parseInt(Definition.text(value));
+            return n < 1 ? fallback : n;
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
+
     /** Asks one provider within a category (for plugins/providers that support category-scoped searches). */
     public Answer ask(Provider provider, String query, String category, Duration most) {
         Health before = health(provider);
         if (before.state() == State.RESTING) return new Answer(List.of(), provider.name() + " keeps failing, so it is resting for " + Math.max(1, (before.restUntil() - System.currentTimeMillis()) / 60_000) + " minutes.");
-        Duration patience = limits.patience().compareTo(most) < 0 ? limits.patience() : most;
+        Duration patience = allowedWait(provider, most);
         String cat = category == null || category.isBlank() ? "all" : category;
         long start = System.nanoTime();
         CompletableFuture<Answer> answer = new CompletableFuture<>();
@@ -170,15 +212,23 @@ public final class Providers {
                 Log.info("Search at " + provider.name() + " failed: " + e);
                 String reason = reason(e);
                 failed(provider, e, reason, start);
-                answer.complete(new Answer(List.of(), provider.name() + " did not work: " + reason + "."));
+                answer.complete(new Answer(kept(provider), provider.name() + " did not work: " + reason + "."));
             } catch (InterruptedException e) {
-                answer.complete(new Answer(List.of(), null));
+                answer.complete(new Answer(kept(provider), null));
             }
         });
         Answer late = new Answer(List.of(), provider.name() + " is taking too long. Try again in a minute.");
         Answer got = answer.completeOnTimeout(late, patience.toMillis(), TimeUnit.MILLISECONDS).join();
-        if (got == late) failed(provider, null, "it took too long", start);
+        if (got == late) {
+            List<Result> kept = kept(provider);
+            if (!kept.isEmpty()) return new Answer(kept, provider.name() + " is taking too long. Try again in a minute.");
+            failed(provider, null, "it took too long", start);
+        }
         return got;
+    }
+
+    private static List<Result> kept(Provider provider) {
+        return provider instanceof SiteProvider site ? site.gathered() : List.of();
     }
 
     private void failed(Provider provider, Exception e, String reason, long start) {

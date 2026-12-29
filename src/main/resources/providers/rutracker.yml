@@ -34,11 +34,12 @@ search:
     o: "10"
     s: "2"
   # tracker.php shows 50 rows; later pages use start=50, start=100, ...
+  # Keep going until a page is empty; 40 pages / 2000 rows is only a safety stop.
   pages:
     param: start
     size: 50
-    count: 4
-    cap: 200
+    count: 40
+    cap: 2000
   rows:
     selector: "table#tor-tbl > tbody > tr:has(a.tLink)"
   fields:

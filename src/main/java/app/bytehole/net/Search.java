@@ -56,8 +56,8 @@ public final class Search {
     }
 
     private static final String STORE = "searchSources";
-    // RuTracker can return up to 200 rows across later pages; 300 leaves room for those extras plus other sources after ranking.
-    private static final int MAX_RESULTS = 300;
+    // RuTracker can return up to 2000 rows across later pages; 2100 leaves room for those extras plus other sources after ranking.
+    private static final int MAX_RESULTS = 2100;
     private static final Duration PATIENCE = Duration.ofMinutes(2), SHORT_PATIENCE = Duration.ofSeconds(25);
 
     private final Config config;
@@ -65,11 +65,13 @@ public final class Search {
     private final PythonPlugins plugins;
     private final Thumbs thumbs;
     private final PostDetails details;
+    private final Translate translate;
     private volatile Status status = new Status(0, "", "all", false, List.of(), List.of(), List.of(), List.of());
 
     public Search(Config config) {
         this.config = config;
         this.plugins = new PythonPlugins(config);
+        this.translate = new Translate();
         providers = new Providers(config, List.of(
                 new ListProvider("fosstorrents", "FOSS Torrents", "Linux systems and open-source apps", "https://fosstorrents.com/feed/torrents.xml", config.beside("catalog-foss.txt")),
                 new ListProvider("academictorrents", "Academic Torrents", "Datasets, courses and papers", "https://academictorrents.com/database.xml", config.beside("catalog-academic.txt")),
@@ -79,6 +81,14 @@ public final class Search {
     }
 
     public Status status() { return status; }
+
+    /** Title shown in search results: English when Google Translate has answered, otherwise the original. */
+    public String displayTitle(String title) { return translate.shown(title); }
+
+    /** Translates the current result titles. A failed free translate call leaves the originals in place. */
+    public void translateTitles() {
+        translate.translateNow(status.results().stream().map(Result::title).toList());
+    }
 
     public Providers providers() { return providers; }
 
@@ -159,7 +169,7 @@ public final class Search {
         status = new Status(id, text, cat, !all.isEmpty(), List.of(), all.isEmpty() ? List.of("Every place to search is turned off.") : List.of(),
                 List.of(), all.stream().map(Provider::name).toList());
         for (Provider provider : all) {
-            Thread.ofVirtual().name("search").start(() -> merge(id, provider, providers.ask(provider, text, cat, PATIENCE)));
+            Thread.ofVirtual().name("search").start(() -> merge(id, provider, providers.ask(provider, text, cat, providers.waitFor(provider, PATIENCE))));
         }
     }
 
@@ -170,7 +180,7 @@ public final class Search {
     public List<Result> everything(String query) throws InterruptedException {
         String text = query.strip();
         List<Result> found = Collections.synchronizedList(new ArrayList<>());
-        List<Thread> asking = searched().stream().map(provider -> Thread.ofVirtual().name("search").start(() -> found.addAll(providers.ask(provider, text, SHORT_PATIENCE).found()))).toList();
+        List<Thread> asking = searched().stream().map(provider -> Thread.ofVirtual().name("search").start(() -> found.addAll(providers.ask(provider, text, providers.waitFor(provider, SHORT_PATIENCE)).found()))).toList();
         for (Thread thread : asking) thread.join();
         return List.copyOf(found);
     }

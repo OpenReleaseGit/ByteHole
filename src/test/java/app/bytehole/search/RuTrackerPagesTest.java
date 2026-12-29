@@ -16,6 +16,7 @@ import java.net.InetSocketAddress;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -53,9 +54,27 @@ class RuTrackerPagesTest {
         Map<String, Object> pages = Definition.map(site.search().get("pages"));
         assertEquals("start", Definition.text(pages.get("param")));
         assertEquals("50", Definition.text(pages.get("size")));
-        assertEquals("4", Definition.text(pages.get("count")));
-        assertEquals("200", Definition.text(pages.get("cap")));
+        assertEquals("40", Definition.text(pages.get("count")));
+        assertEquals("2000", Definition.text(pages.get("cap")));
         assertEquals(1.0, site.requestDelay());
+        SiteProvider rutracker = new SiteProvider(site, new Vault(dir.resolve("budget")), new Limits(config), WebBridge.NONE);
+        Providers providers = new Providers(config, List.of());
+        SiteProvider ubuntu = new SiteProvider(Definition.read(ubuntuYaml()), new Vault(dir.resolve("ubuntu")), new Limits(config), WebBridge.NONE);
+        assertTrue(Providers.pagingPatience(rutracker).compareTo(Duration.ofSeconds(45)) > 0,
+                "RuTracker needs longer than the default 45 second wait to finish later pages");
+        assertEquals(Duration.ofSeconds(180), Providers.pagingPatience(rutracker),
+                "40 RuTracker pages need about 180 seconds");
+        assertEquals(Duration.ofMinutes(2), Providers.INTERACTIVE_WAIT);
+        assertTrue(providers.waitFor(rutracker, Duration.ofMinutes(2)).compareTo(Duration.ofMinutes(2)) > 0,
+                "interactive search must wait longer than 2 minutes for RuTracker");
+        assertEquals(Duration.ofSeconds(180), providers.allowedWait(rutracker, Duration.ofMinutes(2)),
+                "Providers.ask must not cap a 2 minute interactive wait below the RuTracker page ceiling");
+        assertEquals(Duration.ofSeconds(45), providers.waitFor(ubuntu, Duration.ofSeconds(45)),
+                "sites that stay on the first page keep the ordinary wait");
+        assertEquals(Duration.ofSeconds(45), providers.allowedWait(ubuntu, Duration.ofMinutes(2)),
+                "other sites keep the ordinary wait");
+        assertEquals(Duration.ofSeconds(2), providers.allowedWait(rutracker, Duration.ofSeconds(2)),
+                "a short wait still ends early so partial rows can be kept");
         assertFalse(Definition.map(Definition.read(ubuntuYaml()).search().get("pages")).containsKey("param"),
                 "sites that do not ask for later pages stay on the first page");
     }
@@ -90,14 +109,46 @@ class RuTrackerPagesTest {
     }
 
     @Test
-    void capsCollectedRowsAtTwoHundred() throws Exception {
+    void asksForMoreThanFourPagesThenStopsOnAnEmptyPage() throws Exception {
+        servePages(query -> {
+            int start = startOf(query);
+            return start >= 300 ? fixture("tracker-empty.html") : rowsHtml(start, 50);
+        });
+        List<Result> found = provider().search("Ubuntu");
+        assertEquals(300, found.size());
+        assertEquals(7, trackerQueries.size(), trackerQueries.toString());
+        assertTrue(trackerQueries.stream().anyMatch(q -> q.contains("start=200")), trackerQueries.toString());
+        assertTrue(trackerQueries.stream().anyMatch(q -> q.contains("start=250")), trackerQueries.toString());
+        assertTrue(trackerQueries.getLast().contains("start=300"), trackerQueries.toString());
+        assertFalse(trackerQueries.stream().anyMatch(q -> q.contains("start=350")), "stops after a page with no new rows: " + trackerQueries);
+        assertEquals("Ubuntu ISO 1", found.getFirst().title());
+        assertEquals("Ubuntu ISO 300", found.getLast().title());
+    }
+
+    @Test
+    void stopsAtTheSafetyCeiling() throws Exception {
         servePages(query -> rowsHtml(startOf(query), 50));
         List<Result> found = provider().search("Ubuntu");
-        assertEquals(200, found.size());
-        assertEquals(4, trackerQueries.size(), trackerQueries.toString());
-        assertTrue(trackerQueries.getLast().contains("start=150"), trackerQueries.toString());
+        assertEquals(2000, found.size());
+        assertEquals(40, trackerQueries.size(), trackerQueries.toString());
+        assertTrue(trackerQueries.getLast().contains("start=1950"), trackerQueries.toString());
+        assertFalse(trackerQueries.stream().anyMatch(q -> q.contains("start=2000")), trackerQueries.toString());
         assertEquals("Ubuntu ISO 1", found.getFirst().title());
-        assertEquals("Ubuntu ISO 200", found.getLast().title());
+        assertEquals("Ubuntu ISO 2000", found.getLast().title());
+    }
+
+    @Test
+    void slowSearchKeepsRowsAlreadyFetched() throws Exception {
+        servePages(query -> {
+            try { Thread.sleep(700); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            int start = startOf(query);
+            return start >= 250 ? fixture("tracker-empty.html") : rowsHtml(start, 50);
+        });
+        SiteProvider rutracker = provider();
+        Providers.Answer answer = new Providers(config, List.of()).ask(rutracker, "Ubuntu", Duration.ofSeconds(2));
+        assertFalse(answer.found().isEmpty(), "a slow multi-page search must keep rows already fetched: " + answer);
+        assertTrue(answer.found().size() < 250, "the short wait should end before every page arrives: " + answer.found().size());
+        assertTrue(answer.problem() != null && answer.problem().contains("taking too long"), String.valueOf(answer.problem()));
     }
 
     @Test

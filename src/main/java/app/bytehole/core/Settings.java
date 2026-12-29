@@ -33,6 +33,7 @@ public final class Settings {
         text("vpnName", 80);
         text("watchDir", 400);
         text("aiModel", 80);
+        choice("language", "en", "es", "fr", "de", "pt", "it", "ru", "ja", "zh-CN", "ko", "ar", "hi");
         choice("gentle", "off", "hours", "using");
         choice("view", "orbit", "list");
         choice("dockShows", "cycle", "overall");

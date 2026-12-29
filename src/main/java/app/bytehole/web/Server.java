@@ -651,13 +651,14 @@ public final class Server implements AutoCloseable {
 
     private String searchState() {
         Search.Status s = search.status();
+        search.translateTitles();
         Json j = new Json().object().put("id", s.id()).put("query", s.query()).put("category", s.category()).put("running", s.running());
         j.key("results").array();
         // Links stay here: some carry the key of the user's own search server.
         Map<Search.Result, Integer> places = new HashMap<>();
         for (int i = 0; i < s.arrivals().size(); i++) places.putIfAbsent(s.arrivals().get(i), i);
         for (Search.Result r : s.results()) {
-            j.object().put("n", places.get(r)).put("title", r.title()).put("size", r.size()).put("seeds", r.seeds()).put("peers", r.peers()).put("source", r.source())
+            j.object().put("n", places.get(r)).put("title", search.displayTitle(r.title())).put("size", r.size()).put("seeds", r.seeds()).put("peers", r.peers()).put("source", r.source())
                     .put("type", r.type().name()).put("label", r.label()).put("sub", r.sub()).put("thumb", Thumbs.eligible(r))
                     .put("magnet", r.link().startsWith("magnet:")).put("page", r.page().startsWith("https://") || r.page().startsWith("http://"))
                     .put("year", r.year()).put("popularity", r.popularity()).put("license", r.license()).endObject();
