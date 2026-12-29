@@ -53,8 +53,8 @@ class RuTrackerPagesTest {
         Map<String, Object> pages = Definition.map(site.search().get("pages"));
         assertEquals("start", Definition.text(pages.get("param")));
         assertEquals("50", Definition.text(pages.get("size")));
-        assertEquals("4", Definition.text(pages.get("count")));
-        assertEquals("200", Definition.text(pages.get("cap")));
+        assertEquals("40", Definition.text(pages.get("count")));
+        assertEquals("2000", Definition.text(pages.get("cap")));
         assertEquals(1.0, site.requestDelay());
         assertFalse(Definition.map(Definition.read(ubuntuYaml()).search().get("pages")).containsKey("param"),
                 "sites that do not ask for later pages stay on the first page");
@@ -90,14 +90,32 @@ class RuTrackerPagesTest {
     }
 
     @Test
-    void capsCollectedRowsAtTwoHundred() throws Exception {
+    void asksForMoreThanFourPagesThenStopsOnAnEmptyPage() throws Exception {
+        servePages(query -> {
+            int start = startOf(query);
+            return start >= 300 ? fixture("tracker-empty.html") : rowsHtml(start, 50);
+        });
+        List<Result> found = provider().search("Ubuntu");
+        assertEquals(300, found.size());
+        assertEquals(7, trackerQueries.size(), trackerQueries.toString());
+        assertTrue(trackerQueries.stream().anyMatch(q -> q.contains("start=200")), trackerQueries.toString());
+        assertTrue(trackerQueries.stream().anyMatch(q -> q.contains("start=250")), trackerQueries.toString());
+        assertTrue(trackerQueries.getLast().contains("start=300"), trackerQueries.toString());
+        assertFalse(trackerQueries.stream().anyMatch(q -> q.contains("start=350")), "stops after a page with no new rows: " + trackerQueries);
+        assertEquals("Ubuntu ISO 1", found.getFirst().title());
+        assertEquals("Ubuntu ISO 300", found.getLast().title());
+    }
+
+    @Test
+    void stopsAtTheSafetyCeiling() throws Exception {
         servePages(query -> rowsHtml(startOf(query), 50));
         List<Result> found = provider().search("Ubuntu");
-        assertEquals(200, found.size());
-        assertEquals(4, trackerQueries.size(), trackerQueries.toString());
-        assertTrue(trackerQueries.getLast().contains("start=150"), trackerQueries.toString());
+        assertEquals(2000, found.size());
+        assertEquals(40, trackerQueries.size(), trackerQueries.toString());
+        assertTrue(trackerQueries.getLast().contains("start=1950"), trackerQueries.toString());
+        assertFalse(trackerQueries.stream().anyMatch(q -> q.contains("start=2000")), trackerQueries.toString());
         assertEquals("Ubuntu ISO 1", found.getFirst().title());
-        assertEquals("Ubuntu ISO 200", found.getLast().title());
+        assertEquals("Ubuntu ISO 2000", found.getLast().title());
     }
 
     @Test
