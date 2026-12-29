@@ -117,7 +117,13 @@ class SecurityTest {
 
     @Test
     void quotesTheAdministratorCommand() {
-        String command = Elevated.command(Path.of("/data/it's here/x.ps1"), "-Folder \"D:\\Tom's\"");
-        assertTrue(command.contains("-File \"/data/it''s here/x.ps1\" -Folder \"D:\\Tom''s\"'"), command);
+        String script = Elevated.script(Path.of("/data/it's here/x.ps1"), Path.of("/data/it's here/x.log"), "-Folder", Elevated.quoted("D:\\Tom's"));
+        assertEquals("$global:LASTEXITCODE = 1; try { & '/data/it''s here/x.ps1' -Folder 'D:\\Tom''s' *> '/data/it''s here/x.log' }"
+                + " catch { [string]$_ >> '/data/it''s here/x.log' }; exit $LASTEXITCODE", script);
+        String command = Elevated.asAdministrator("powershell.exe", "-NoProfile -Command \"" + script + "\"");
+        // Java passes a double quote on to Windows as it is, where it would end the argument early and split a path at its spaces.
+        assertFalse(command.contains("\""), command);
+        assertTrue(command.contains("-ArgumentList ('-NoProfile -Command ' + $q + '$global:LASTEXITCODE = 1; try { & ''/data/it''''s here/x.ps1'' -Folder"), command);
+        assertTrue(command.endsWith("exit $LASTEXITCODE' + $q + ''); exit $p.ExitCode } catch { exit 5 }"), command);
     }
 }
