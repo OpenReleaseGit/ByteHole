@@ -153,10 +153,25 @@ public final class Providers {
         return ask(provider, query, "all", most);
     }
 
+    /** Interactive search waits this long for an ordinary site. */
+    static final Duration INTERACTIVE_WAIT = Duration.ofMinutes(2);
+
     /** How long a caller should allow this provider, including later pages on a multi-page site such as RuTracker. */
     public Duration waitFor(Provider provider, Duration most) {
         Duration paging = pagingPatience(provider);
         return paging.compareTo(most) > 0 ? paging : most;
+    }
+
+    /**
+     * How long {@link #ask} waits. A multi-page site such as RuTracker may outlast the ordinary two-minute interactive
+     * wait, which is not enough for 40 pages. A deliberately short wait still ends early.
+     */
+    Duration allowedWait(Provider provider, Duration most) {
+        Duration paging = pagingPatience(provider);
+        if (paging.isZero()) return limits.patience().compareTo(most) < 0 ? limits.patience() : most;
+        Duration allowed = limits.patience().compareTo(paging) > 0 ? limits.patience() : paging;
+        if (most.compareTo(INTERACTIVE_WAIT) >= 0) return allowed.compareTo(most) > 0 ? allowed : most;
+        return allowed.compareTo(most) < 0 ? allowed : most;
     }
 
     /** Time needed to fetch every allowed page, with room for the delay between requests and ordinary HTTP. */
@@ -184,12 +199,7 @@ public final class Providers {
     public Answer ask(Provider provider, String query, String category, Duration most) {
         Health before = health(provider);
         if (before.state() == State.RESTING) return new Answer(List.of(), provider.name() + " keeps failing, so it is resting for " + Math.max(1, (before.restUntil() - System.currentTimeMillis()) / 60_000) + " minutes.");
-        Duration patience = limits.patience().compareTo(most) < 0 ? limits.patience() : most;
-        Duration paging = pagingPatience(provider);
-        if (!paging.isZero()) {
-            Duration allowed = limits.patience().compareTo(paging) > 0 ? limits.patience() : paging;
-            patience = allowed.compareTo(most) < 0 ? allowed : most;
-        }
+        Duration patience = allowedWait(provider, most);
         String cat = category == null || category.isBlank() ? "all" : category;
         long start = System.nanoTime();
         CompletableFuture<Answer> answer = new CompletableFuture<>();

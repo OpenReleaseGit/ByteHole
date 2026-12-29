@@ -58,12 +58,23 @@ class RuTrackerPagesTest {
         assertEquals("2000", Definition.text(pages.get("cap")));
         assertEquals(1.0, site.requestDelay());
         SiteProvider rutracker = new SiteProvider(site, new Vault(dir.resolve("budget")), new Limits(config), WebBridge.NONE);
+        Providers providers = new Providers(config, List.of());
+        SiteProvider ubuntu = new SiteProvider(Definition.read(ubuntuYaml()), new Vault(dir.resolve("ubuntu")), new Limits(config), WebBridge.NONE);
         assertTrue(Providers.pagingPatience(rutracker).compareTo(Duration.ofSeconds(45)) > 0,
                 "RuTracker needs longer than the default 45 second wait to finish later pages");
-        assertEquals(Duration.ofSeconds(45), new Providers(config, List.of()).waitFor(
-                new SiteProvider(Definition.read(ubuntuYaml()), new Vault(dir.resolve("ubuntu")), new Limits(config), WebBridge.NONE),
-                Duration.ofSeconds(45)),
+        assertEquals(Duration.ofSeconds(180), Providers.pagingPatience(rutracker),
+                "40 RuTracker pages need about 180 seconds");
+        assertEquals(Duration.ofMinutes(2), Providers.INTERACTIVE_WAIT);
+        assertTrue(providers.waitFor(rutracker, Duration.ofMinutes(2)).compareTo(Duration.ofMinutes(2)) > 0,
+                "interactive search must wait longer than 2 minutes for RuTracker");
+        assertEquals(Duration.ofSeconds(180), providers.allowedWait(rutracker, Duration.ofMinutes(2)),
+                "Providers.ask must not cap a 2 minute interactive wait below the RuTracker page ceiling");
+        assertEquals(Duration.ofSeconds(45), providers.waitFor(ubuntu, Duration.ofSeconds(45)),
                 "sites that stay on the first page keep the ordinary wait");
+        assertEquals(Duration.ofSeconds(45), providers.allowedWait(ubuntu, Duration.ofMinutes(2)),
+                "other sites keep the ordinary wait");
+        assertEquals(Duration.ofSeconds(2), providers.allowedWait(rutracker, Duration.ofSeconds(2)),
+                "a short wait still ends early so partial rows can be kept");
         assertFalse(Definition.map(Definition.read(ubuntuYaml()).search().get("pages")).containsKey("param"),
                 "sites that do not ask for later pages stay on the first page");
     }
