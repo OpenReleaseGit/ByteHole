@@ -33,6 +33,12 @@ search:
     nm: "{{ .Keywords }}"
     o: "10"
     s: "2"
+  # tracker.php shows 50 rows; later pages use start=50, start=100, ...
+  pages:
+    param: start
+    size: 50
+    count: 4
+    cap: 200
   rows:
     selector: "table#tor-tbl > tbody > tr:has(a.tLink)"
   fields:
