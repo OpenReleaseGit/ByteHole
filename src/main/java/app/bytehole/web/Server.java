@@ -165,6 +165,8 @@ public final class Server implements AutoCloseable {
                 send(exchange, 200, "application/json", searchState());
             } else if (path.equals("/api/thumb") && exchange.getRequestMethod().equals("GET")) {
                 handleThumb(exchange, query);
+            } else if (path.equals("/api/post-image") && exchange.getRequestMethod().equals("GET")) {
+                handlePostImage(exchange, query);
             } else if (path.equals("/api/result-magnet") && exchange.getRequestMethod().equals("GET")) {
                 handleResultMagnet(exchange, query);
             } else if (path.equals("/api/result-details") && exchange.getRequestMethod().equals("GET")) {
@@ -454,6 +456,23 @@ public final class Server implements AutoCloseable {
             send(exchange, 503, "text/plain", "Interrupted");
             return;
         }
+        sendImage(exchange, img);
+    }
+
+    private void handlePostImage(HttpExchange exchange, Map<String, String> query) throws IOException {
+        Search.Result r = lookupResult(query);
+        Thumbs.Image img = null;
+        try {
+            if (r != null) img = search.fetchPostImage(r, Integer.parseInt(query.getOrDefault("i", "-1")));
+        } catch (NumberFormatException e) {
+            // Falls through to "not found".
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        sendImage(exchange, img);
+    }
+
+    private static void sendImage(HttpExchange exchange, Thumbs.Image img) throws IOException {
         if (img == null) {
             exchange.getResponseHeaders().add("Content-Type", "text/plain");
             exchange.getResponseHeaders().add("Cache-Control", "private, max-age=300");

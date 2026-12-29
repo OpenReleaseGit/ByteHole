@@ -9,19 +9,17 @@ const CATEGORIES = [
   ['games', 'Games'], ['anime', 'Anime'], ['software', 'Software'], ['books', 'Books'],
 ];
 const group = (r) => (GROUPS[r.type] ? r.type : 'OTHER');
+// Each sort reads one value from a result. Results that do not say come last, whichever way the list runs.
 const SORTS = {
   best: ['Relevance'],
-  seeds: ['Most seeds', (a, b) => (b.seeds ?? -1) - (a.seeds ?? -1)],
-  peers: ['Most peers', (a, b) => (b.peers ?? -1) - (a.peers ?? -1)],
-  popular: ['Most downloads', (a, b) => (b.popularity ?? -1) - (a.popularity ?? -1)],
-  year: ['Newest', (a, b) => (b.year || 0) - (a.year || 0)],
-  size: ['Largest', (a, b) => (b.size ?? -1) - (a.size ?? -1)],
-  smallest: ['Smallest', (a, b) => {
-    const as = a.size > 0 ? a.size : Number.MAX_SAFE_INTEGER;
-    const bs = b.size > 0 ? b.size : Number.MAX_SAFE_INTEGER;
-    return as - bs;
-  }],
+  seeds: ['Most seeds', (r) => (r.seeds >= 0 ? r.seeds : null)],
+  peers: ['Most peers', (r) => (r.peers >= 0 ? r.peers : null)],
+  popular: ['Most downloads', (r) => (r.popularity > 0 ? r.popularity : null)],
+  year: ['Newest', (r) => r.year || null],
+  size: ['Largest', (r) => (r.size > 0 ? r.size : null)],
+  name: ['Name', (r) => r.title.toLowerCase(), true],
 };
+const SIZES = [['ALL', 'Any size'], ['s1', 'Under 1 GB', 0, 1e9], ['s2', '1 to 5 GB', 1e9, 5e9], ['s3', '5 to 20 GB', 5e9, 20e9], ['s4', 'Over 20 GB', 20e9, Infinity]];
 const ICONS = {
   VIDEO: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/>',
   TV: '<rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M8 21h8M9 3l3 3 3-3"/>',
@@ -41,6 +39,8 @@ const UI_SVG = {
   magnet: '<path d="M6 4v7a6 6 0 0 0 12 0V4"/><path d="M6 4h3.5v7a2.5 2.5 0 0 0 5 0V4H18M6 8h3.5M14.5 8H18"/>',
   external: '<path d="M14 4h6v6M10 14 20 4M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5"/>',
   check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  list: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  grid: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
   chevron: '<path d="m6 9 6 6 6-6"/>',
 };
 const IDEAS = ['Linux Mint', 'Night of the Living Dead', 'Sherlock Holmes', 'Grateful Dead', 'Blender', 'Audacity'];
@@ -48,11 +48,19 @@ const PAGE_SIZE = 60;
 const short = new Intl.NumberFormat('en', { notation: 'compact' });
 
 function iconSvgFor(r) {
-  if (r.type === 'SOFTWARE' && r.sub === t('Audio plugin')) return ICONS.PLUGIN;
-  if (r.type === 'AUDIO' && r.sub === t('Sample pack')) return ICONS.SAMPLE;
-  if (r.type === 'AUDIO' && r.sub === t('Audiobook')) return ICONS.AUDIOBOOK;
-  if (r.type === 'VIDEO' && r.sub === t('TV series')) return ICONS.TV;
+  if (r.type === 'SOFTWARE' && r.sub === 'Audio plugin') return ICONS.PLUGIN;
+  if (r.type === 'AUDIO' && r.sub === 'Sample pack') return ICONS.SAMPLE;
+  if (r.type === 'AUDIO' && r.sub === 'Audiobook') return ICONS.AUDIOBOOK;
+  if (r.type === 'VIDEO' && r.sub === 'TV series') return ICONS.TV;
   return ICONS[r.type] || ICONS.OTHER;
+}
+
+const svg = (path) => `<svg viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
+function kept(key, fallback) {
+  try { return localStorage.getItem(key) || fallback; } catch { return fallback; }
+}
+function keep(key, value) {
+  try { localStorage.setItem(key, value); } catch { /* only a preference */ }
 }
 
 function escapeRegExp(s) {
@@ -62,10 +70,10 @@ function escapeRegExp(s) {
 export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
   const box = $('discover');
   const lightbox = $('lightbox');
-  let tab = 'results', found = null, timer = 0, sort = 'best', only = 'ALL', subOnly = 'ALL', category = 'all', sourceFilter = 'ALL', filterText = '', added = new Set();
+  let tab = 'results', found = null, timer = 0, sort = 'best', reversed = false, sizeFilter = 'ALL', seededOnly = false, view = kept('results-view', 'list'), only = 'ALL', subOnly = 'ALL', category = 'all', sourceFilter = 'ALL', filterText = '', added = new Set();
   let visibleLimit = PAGE_SIZE, currentItems = [], currentTerms = [], moreObserver = null;
-  let expanded = new Set(), detailsCache = new Map();
-  let lbTrigger = null, lbResult = null, lbRowGet = null;
+  let expanded = new Set(), detailsCache = new Map(), cards = new Map();
+  let lbTrigger = null, lbResult = null, lbRowGet = null, lbPictures = [], lbAt = 0;
   let resultsRefs = null; // pinned toolbar & list references to avoid dropping filter focus
 
   const read = async (what) => (demo ? (what === 'search' ? demoSearch() : demoFeeds()) : (await fetch('/api/' + what)).json());
@@ -91,11 +99,25 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     if (restoreFocus && prev?.isConnected) prev.focus();
   }
 
-  function openLightbox(r, src, trigger, facts, rowGet) {
+  /** Shows picture `step` further on, for posts with several. */
+  function turnPicture(step) {
+    if (lbPictures.length < 2) return;
+    lbAt = (lbAt + step + lbPictures.length) % lbPictures.length;
+    $('lb-img').src = lbPictures[lbAt];
+    $('lb-count').textContent = `${lbAt + 1} / ${lbPictures.length}`;
+  }
+
+  function openLightbox(r, src, trigger, facts, rowGet, pictures = [src]) {
     if (!lightbox) return;
     lbTrigger = trigger;
     lbResult = r;
     lbRowGet = rowGet;
+    lbPictures = pictures;
+    lbAt = Math.max(0, pictures.indexOf(src));
+    for (const id of ['lb-prev', 'lb-next', 'lb-count']) $(id).hidden = pictures.length < 2;
+    $('lb-count').textContent = `${lbAt + 1} / ${pictures.length}`;
+    $('lb-prev').setAttribute('aria-label', t('Previous picture'));
+    $('lb-next').setAttribute('aria-label', t('Next picture'));
     const img = $('lb-img');
     img.src = src;
     img.alt = r.title;
@@ -112,6 +134,12 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
   if (lightbox) {
     lightbox.addEventListener('click', (e) => {
       if (e.target === lightbox || e.target.closest('#lb-close')) closeLightbox();
+    });
+    $('lb-prev').addEventListener('click', () => turnPicture(-1));
+    $('lb-next').addEventListener('click', () => turnPicture(1));
+    lightbox.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowLeft') turnPicture(-1);
+      else if (e.key === 'ArrowRight') turnPicture(1);
     });
     $('lb-get').addEventListener('click', async () => {
       const r = lbResult;
@@ -142,8 +170,11 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     only = 'ALL';
     subOnly = 'ALL';
     sourceFilter = 'ALL';
+    sizeFilter = 'ALL';
+    seededOnly = false;
     filterText = '';
     visibleLimit = PAGE_SIZE;
+    cards = new Map();
     added = new Set();
     expanded = new Set();
     detailsCache = new Map();
@@ -283,34 +314,50 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     const order = make('select', 'tool-select sort-select');
     order.setAttribute('aria-label', t('Sort results'));
     for (const [key, [label]] of Object.entries(SORTS)) order.append(new Option(t(label), key, false, key === sort));
-    order.addEventListener('change', () => {
-      sort = order.value;
-      visibleLimit = PAGE_SIZE;
-      updateResultsView();
-    });
+    order.addEventListener('change', () => sortBy(order.value, false));
+    const flip = action('', () => sortBy(sort, !reversed), 'tool-icon sort-flip');
+    flip.innerHTML = svg('<path d="M8 5v14M4.5 15.5 8 19l3.5-3.5M16 19V5M12.5 8.5 16 5l3.5 3.5"/>');
+    flip.title = t('Reverse the order');
+    flip.setAttribute('aria-label', flip.title);
 
-    utilityWrap.append(filterBox, scopeSelect, order);
+    const views = make('div', 'view-switch');
+    views.setAttribute('role', 'group');
+    for (const [key, label] of [['list', 'List view'], ['grid', 'Picture view']]) {
+      const btn = action('', () => {
+        view = key;
+        keep('results-view', key);
+        for (const b of views.children) b.classList.toggle('on', b === btn);
+        updateResultsView();
+      }, view === key ? 'on' : '');
+      btn.innerHTML = svg(UI_SVG[key]);
+      btn.title = t(label);
+      btn.setAttribute('aria-label', btn.title);
+      views.append(btn);
+    }
+    const side = make('aside', 'results-side');
+    side.setAttribute('aria-label', t('Filters'));
+    const sideToggle = action(t('Filters'), () => side.classList.toggle('open'), 'ghost side-toggle');
+
+    utilityWrap.append(sideToggle, filterBox, scopeSelect, order, flip, views);
     topBar.append(statusWrap, utilityWrap);
-
-    const filterRow = make('div', 'toolbar-filters');
-    const subRow = make('div', 'filters sub');
-    subRow.hidden = true;
-
-    toolbar.append(topBar, filterRow, subRow);
+    toolbar.append(topBar);
 
     const scroll = make('div', 'scroll results-scroll');
     const alerts = make('div', 'results-alerts');
+    const column = (key, label, className) => {
+      const btn = action(label, () => sortBy(key, sort === key ? !reversed : false), 'col ' + className);
+      btn.dataset.sort = key;
+      return btn;
+    };
     const colHead = make('div', 'results-head', '',
-      make('span', '', t('Result — click any row for post details')),
-      make('span', 'col-size', t('Size')),
-      make('span', 'col-swarm', t('Swarm')),
-      make('span', 'col-act', t('Actions')));
+      column('name', 'Name', 'col-name'), column('year', 'Year', 'col-year'), column('popular', 'Downloads', 'col-pop'),
+      column('size', 'Size', 'col-size'), column('seeds', 'Swarm', 'col-swarm'), make('span', 'col-act'));
     const list = make('div', 'results');
     const moreWrap = make('div', 'results-more');
     moreWrap.hidden = true;
     const empty = make('div', 'results-empty');
     empty.hidden = true;
-    scroll.append(alerts, colHead, list, moreWrap, empty);
+    scroll.append(alerts, list, moreWrap, empty);
 
     if (typeof IntersectionObserver !== 'undefined') {
       moreObserver = new IntersectionObserver((entries) => {
@@ -321,9 +368,50 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
       moreObserver.observe(moreWrap);
     }
 
-    resultsRefs = { countEl, liveEl, filterRow, subRow, alerts, colHead, list, moreWrap, empty, filterInput, filterClear, scroll };
+    resultsRefs = { countEl, liveEl, side, order, flip, alerts, colHead, list, moreWrap, empty, filterInput, filterClear, scroll };
     updateResultsView();
-    return [toolbar, scroll];
+    return [toolbar, make('div', 'results-page', '', side, make('div', 'results-main', '', colHead, scroll))];
+  }
+
+  function sortBy(key, backwards) {
+    sort = key;
+    reversed = backwards;
+    visibleLimit = PAGE_SIZE;
+    updateResultsView();
+    if (resultsRefs) resultsRefs.scroll.scrollTop = 0;
+  }
+
+  function sorted(results) {
+    const [, value, ascending] = SORTS[sort];
+    if (!value) return reversed ? results.reverse() : results;
+    const way = Boolean(ascending) !== reversed ? 1 : -1;
+    return results.map((r) => [value(r), r]).sort(([a], [b]) => {
+      if (a === null || b === null) return (a === null) - (b === null);
+      return way * (typeof a === 'string' ? a.localeCompare(b, undefined, { numeric: true }) : a - b);
+    }).map(([, r]) => r);
+  }
+
+  /** A result keeps its element while the list is redrawn around it, so open posts and loaded pictures stay as they are. */
+  function cardFor(r, terms) {
+    const sign = JSON.stringify([r, terms, currentLanguage()]);
+    const had = cards.get(r.n);
+    if (had?.sign === sign) return had.card;
+    const card = resultCard(r, terms);
+    cards.set(r.n, { sign, card });
+    return card;
+  }
+
+  /** One titled group of choices at the side. Each choice is [key, label, count]. */
+  function facet(title, choices, chosen, choose, className = '') {
+    const box = make('div', 'facet ' + className, '', make('h3', '', t(title)));
+    for (const [key, label, count] of choices) {
+      const btn = action('', () => { choose(key); visibleLimit = PAGE_SIZE; updateResultsView(); }, key === chosen ? 'on' : '');
+      btn.setAttribute('aria-pressed', String(key === chosen));
+      btn.append(make('span', 'facet-name', label));
+      if (count != null) btn.append(make('span', 'facet-count', count.toLocaleString()));
+      box.append(btn);
+    }
+    return box;
   }
 
   function appendMoreRows() {
@@ -332,7 +420,7 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     const start = visibleLimit;
     visibleLimit = Math.min(currentItems.length, visibleLimit + PAGE_SIZE);
     const frag = document.createDocumentFragment();
-    for (let i = start; i < visibleLimit; i++) frag.append(resultCard(currentItems[i], currentTerms));
+    for (let i = start; i < visibleLimit; i++) frag.append(cardFor(currentItems[i], currentTerms));
     list.append(frag);
     renderMoreFooter(moreWrap);
   }
@@ -356,38 +444,31 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
 
   function matchesFilter(r, terms) {
     if (!terms.length) return true;
-    const hay = `${r.title} ${r.label || ''} ${r.sub || ''} ${r.source || ''} ${r.year || ''}`.toLowerCase();
-    return terms.every((t) => hay.includes(t));
+    const hay = `${r.title} ${t(r.label || '')} ${t(r.sub || '')} ${r.label || ''} ${r.source || ''} ${r.year || ''}`.toLowerCase();
+    return terms.every((term) => hay.includes(term));
   }
 
   function updateResultsView() {
     if (!resultsRefs || !found?.query) return;
-    const { countEl, liveEl, filterRow, subRow, alerts, colHead, list, moreWrap, empty, filterInput, filterClear } = resultsRefs;
+    const { countEl, liveEl, side, order, flip, alerts, colHead, list, moreWrap, empty, filterInput, filterClear } = resultsRefs;
 
     const all = found.results || [];
     const terms = filterTerms();
 
-    const byText = terms.length ? all.filter((r) => matchesFilter(r, terms)) : all;
-    const sourceCounts = {};
-    for (const r of byText) if (r.source) sourceCounts[r.source] = (sourceCounts[r.source] || 0) + 1;
+    // Every group's counts follow the choices made in the other groups.
+    const [, , least, most] = SIZES.find(([key]) => key === sizeFilter);
+    const base = all.filter((r) => matchesFilter(r, terms) && (!seededOnly || r.seeds !== 0) && (sizeFilter === 'ALL' || r.size > least && r.size <= most));
     const allSources = [...new Set(all.map((r) => r.source).filter(Boolean))].sort();
     if (sourceFilter !== 'ALL' && !allSources.includes(sourceFilter)) sourceFilter = 'ALL';
-
-    const bySource = sourceFilter === 'ALL' ? byText : byText.filter((r) => r.source === sourceFilter);
-    const counts = { ALL: bySource.length };
-    for (const r of bySource) counts[group(r)] = (counts[group(r)] || 0) + 1;
-    if (only !== 'ALL' && !counts[only]) { only = 'ALL'; subOnly = 'ALL'; }
-
-    const primary = only === 'ALL' ? bySource : bySource.filter((r) => group(r) === only);
-    const subCounts = {};
-    if (only !== 'ALL') {
-      for (const r of primary) if (r.sub) subCounts[r.sub] = (subCounts[r.sub] || 0) + 1;
-    }
+    const inSource = (r) => sourceFilter === 'ALL' || r.source === sourceFilter;
+    const inType = (r) => only === 'ALL' || group(r) === only;
+    const bySource = base.filter(inSource), primary = bySource.filter(inType);
+    const tally = (rows, of) => rows.reduce((counts, r) => { const key = of(r); if (key) counts[key] = (counts[key] || 0) + 1; return counts; }, {});
+    const counts = tally(bySource, group), subCounts = only === 'ALL' ? {} : tally(primary, (r) => r.sub);
+    const sourceCounts = tally(base.filter(inType), (r) => r.source);
     const subKeys = Object.keys(subCounts).sort((a, b) => subCounts[b] - subCounts[a] || a.localeCompare(b));
-    if (subKeys.length < 2 || !subCounts[subOnly]) subOnly = 'ALL';
-
-    const results = subOnly === 'ALL' ? primary.slice() : primary.filter((r) => r.sub === subOnly);
-    if (SORTS[sort]?.[1]) results.sort(SORTS[sort][1]);
+    if (!subCounts[subOnly]) subOnly = 'ALL';
+    const results = sorted(primary.filter((r) => subOnly === 'ALL' || r.sub === subOnly));
 
     // Live count & streaming provider status
     const filtered = results.length !== all.length;
@@ -405,62 +486,39 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
       liveEl.hidden = true;
     }
 
-    // Category pills + Source/Provider filter bar (calm monochrome styling for visual hierarchy)
-    filterRow.replaceChildren();
-    if (all.length > 0) {
-      const catPills = make('div', 'filters');
-      catPills.setAttribute('role', 'group');
-      catPills.setAttribute('aria-label', t('Filter by content type'));
-      for (const [key, label] of Object.entries(GROUPS)) {
-        if (key !== 'ALL' && !counts[key]) continue;
-        const pill = action(t(label), () => { only = key; subOnly = 'ALL'; visibleLimit = PAGE_SIZE; updateResultsView(); }, 'pill' + (key === only ? ' on' : ''));
-        pill.dataset.type = key;
-        pill.append(make('span', '', String(counts[key] || 0)));
-        catPills.append(pill);
-      }
-      filterRow.append(catPills);
-
-      if (allSources.length >= 2) {
-        const srcWrap = make('div', 'source-filter');
-        if (allSources.length <= 5) {
-          srcWrap.setAttribute('role', 'group');
-          srcWrap.setAttribute('aria-label', t('Filter by source'));
-          const allBtn = action(t('All sources'), () => { sourceFilter = 'ALL'; visibleLimit = PAGE_SIZE; updateResultsView(); }, 'src-pill' + (sourceFilter === 'ALL' ? ' on' : ''));
-          srcWrap.append(allBtn);
-          for (const s of allSources) {
-            const btn = action(s, () => { sourceFilter = sourceFilter === s ? 'ALL' : s; visibleLimit = PAGE_SIZE; updateResultsView(); }, 'src-pill' + (sourceFilter === s ? ' on' : ''));
-            btn.append(make('span', '', String(sourceCounts[s] || 0)));
-            srcWrap.append(btn);
-          }
-        } else {
-          const src = make('select', 'tool-select');
-          src.setAttribute('aria-label', t('Filter by source'));
-          src.append(new Option(tf('All sources ({n})', { n: allSources.length }), 'ALL', false, sourceFilter === 'ALL'));
-          for (const s of allSources) src.append(new Option(`${s} (${sourceCounts[s] || 0})`, s, false, s === sourceFilter));
-          src.addEventListener('change', () => { sourceFilter = src.value; visibleLimit = PAGE_SIZE; updateResultsView(); });
-          srcWrap.append(src);
-        }
-        filterRow.append(srcWrap);
-      }
-      filterRow.hidden = false;
-    } else {
-      filterRow.hidden = true;
+    const types = [['ALL', t('All'), bySource.length]];
+    for (const [key, label] of Object.entries(GROUPS)) {
+      if (key === 'ALL' || !counts[key] && key !== only) continue;
+      types.push([key, t(label), counts[key] || 0]);
+      if (key === only && subKeys.length > 1) for (const sub of subKeys) types.push(['sub:' + sub, t(sub), subCounts[sub]]);
     }
-
-    // Progressive subtype pills
-    subRow.replaceChildren();
-    if (only !== 'ALL' && subKeys.length >= 2) {
-      subRow.hidden = false;
-      const allSub = action(t('All ') + GROUPS[only].toLowerCase(), () => { subOnly = 'ALL'; visibleLimit = PAGE_SIZE; updateResultsView(); }, 'pill' + (subOnly === 'ALL' ? ' on' : ''));
-      allSub.append(make('span', '', String(primary.length)));
-      subRow.append(allSub);
-      for (const key of subKeys) {
-        const pill = action(key, () => { subOnly = key; visibleLimit = PAGE_SIZE; updateResultsView(); }, 'pill' + (key === subOnly ? ' on' : ''));
-        pill.append(make('span', '', String(subCounts[key])));
-        subRow.append(pill);
-      }
-    } else {
-      subRow.hidden = true;
+    const typeFacet = facet('Type', types, subOnly === 'ALL' ? only : 'sub:' + subOnly, (key) => {
+      if (key.startsWith('sub:')) subOnly = subOnly === key.slice(4) ? 'ALL' : key.slice(4);
+      else { only = key; subOnly = 'ALL'; }
+    });
+    types.forEach(([key], i) => typeFacet.children[i + 1].classList.toggle('sub', key.startsWith('sub:')));
+    const seeded = make('input');
+    seeded.type = 'checkbox';
+    seeded.checked = seededOnly;
+    seeded.addEventListener('change', () => { seededOnly = seeded.checked; visibleLimit = PAGE_SIZE; updateResultsView(); });
+    const parts = [typeFacet, facet('Size', SIZES.map(([key, label]) => [key, t(label)]), sizeFilter, (key) => { sizeFilter = key; }),
+      make('label', 'facet-check', '', seeded, make('span', '', t('Hide results without seeds')))];
+    if (allSources.length > 1) {
+      parts.push(facet('Source', [['ALL', t('All sources')], ...allSources.map((s) => [s, s, sourceCounts[s] || 0])], sourceFilter, (key) => { sourceFilter = key; }));
+    }
+    const narrowed = only !== 'ALL' || sourceFilter !== 'ALL' || sizeFilter !== 'ALL' || seededOnly || terms.length > 0;
+    if (narrowed) parts.push(action('Reset filters', resetFilters, 'ghost'));
+    const sideScroll = side.scrollTop;
+    side.replaceChildren(...parts);
+    side.scrollTop = sideScroll;
+    side.classList.toggle('bare', !all.length);
+    order.value = sort;
+    flip.classList.toggle('on', reversed);
+    list.classList.toggle('grid', view === 'grid');
+    for (const col of colHead.querySelectorAll('.col')) {
+      const on = col.dataset.sort === sort;
+      col.classList.toggle('on', on);
+      col.dataset.way = !on ? '' : Boolean(SORTS[sort][2]) !== reversed ? 'up' : 'down';
     }
 
     // Warnings / provider problems
@@ -470,10 +528,10 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     // Incremental batch rendering for 500+ results without DOM jank
     currentItems = results;
     currentTerms = terms;
-    colHead.hidden = !results.length;
+    colHead.hidden = !results.length || view === 'grid';
     const renderCount = Math.min(results.length, visibleLimit);
     const frag = document.createDocumentFragment();
-    for (let i = 0; i < renderCount; i++) frag.append(resultCard(results[i], terms));
+    for (let i = 0; i < renderCount; i++) frag.append(cardFor(results[i], terms));
     list.replaceChildren(frag);
     renderMoreFooter(moreWrap);
 
@@ -486,15 +544,11 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
       empty.append(skel);
     } else if (!results.length) {
       empty.hidden = false;
-      if (all.length > 0 && (only !== 'ALL' || subOnly !== 'ALL' || sourceFilter !== 'ALL' || terms.length)) {
+      if (all.length > 0) {
         empty.append(
           make('p', 'empty-title', t('No results match your active filters')),
           make('p', 'faint', tf(all.length === 1 ? 'There is {n} total result for “{query}”.' : 'There are {n} total results for “{query}”.', { n: all.length.toLocaleString(), query: found.query })),
-          action(t('Reset filters'), () => {
-            only = 'ALL'; subOnly = 'ALL'; sourceFilter = 'ALL'; filterText = ''; visibleLimit = PAGE_SIZE;
-            filterInput.value = ''; filterClear.hidden = true;
-            updateResultsView();
-          }, 'ghost')
+          action('Reset filters', resetFilters, 'ghost')
         );
       } else {
         empty.append(
@@ -505,6 +559,18 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     } else {
       empty.hidden = true;
     }
+  }
+
+  function resetFilters() {
+    only = subOnly = sourceFilter = sizeFilter = 'ALL';
+    seededOnly = false;
+    filterText = '';
+    visibleLimit = PAGE_SIZE;
+    if (resultsRefs) {
+      resultsRefs.filterInput.value = '';
+      resultsRefs.filterClear.hidden = true;
+    }
+    updateResultsView();
   }
 
   async function copyMagnet(r, btn) {
@@ -538,10 +604,10 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     if (!await send('open-result', { search: found.id, n: r.n })) toast('Could not open that source page.');
   }
 
-  async function loadPostDetails(r, panel) {
+  async function loadPostDetails(r, panel, shown) {
     const key = `${found.id}:${r.n}:${currentLanguage()}`;
     if (detailsCache.has(key)) {
-      renderPostPanel(r, panel, detailsCache.get(key));
+      renderPostPanel(r, panel, detailsCache.get(key), shown);
       return;
     }
     // Loading state
@@ -563,11 +629,11 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     }
     detailsCache.set(key, data);
     if (panel.isConnected && expanded.has(r.n)) {
-      renderPostPanel(r, panel, data);
+      renderPostPanel(r, panel, data, shown);
     }
   }
 
-  function renderPostPanel(r, panel, d) {
+  function renderPostPanel(r, panel, d, shown) {
     panel.replaceChildren();
 
     // Forum header bar (breadcrumb, author/date, quick links)
@@ -591,6 +657,41 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     }
     head.append(bylineWrap, headLinks);
     panel.append(head);
+
+    if (d.untranslated) {
+      panel.append(make('p', 'post-untranslated', '', make('span', '', t('Some of this post could not be translated.')), action('Try again', (e) => {
+        e.stopPropagation();
+        detailsCache.delete(`${found.id}:${r.n}:${currentLanguage()}`);
+        loadPostDetails(r, panel, shown);
+      }, 'post-link')));
+    }
+
+    // The post's own pictures. ByteHole fetches them, so the page never contacts the sites that host them.
+    const pictures = demo ? d.imageUrls || [] : Array.from({ length: d.images || 0 }, (x, i) => `/api/post-image?search=${encodeURIComponent(found.id)}&n=${encodeURIComponent(r.n)}&i=${i}`);
+    if (pictures.length) {
+      const strip = make('div', 'post-pics');
+      const usable = [];
+      const drop = (btn, src) => {
+        btn.remove();
+        usable.splice(usable.indexOf(src), 1);
+        if (!usable.length) strip.remove();
+      };
+      for (const src of pictures) {
+        usable.push(src);
+        const img = make('img');
+        const btn = make('button', 'post-pic', '', img);
+        btn.type = 'button';
+        btn.setAttribute('aria-label', t('Click to view larger'));
+        img.alt = '';
+        img.decoding = 'async';
+        img.addEventListener('load', () => (img.naturalWidth < 60 || img.naturalHeight < 40 ? drop(btn, src) : btn.classList.add('loaded')));
+        img.addEventListener('error', () => drop(btn, src));
+        img.src = src;
+        btn.addEventListener('click', (e) => { e.stopPropagation(); openLightbox(r, src, btn, shown.facts, shown.get, usable); });
+        strip.append(btn);
+      }
+      panel.append(strip);
+    }
 
     // Structured forum specs grid (Version, Developer, Format, System Requirements, etc.)
     const fields = Array.isArray(d.fields) ? d.fields : [];
@@ -641,8 +742,10 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
       sum.textContent = tf('Files ({n})', { n: files.length });
       const ul = make('ul', 'post-files');
       for (const f of files) {
+        const name = make('span', 'post-file-name', f.name);
+        if (f.original) name.title = f.original;
         ul.append(make('li', '', '',
-          make('span', 'post-file-name', f.name),
+          name,
           make('span', 'post-file-size', f.size > 0 ? size(f.size) : '')));
       }
       det.append(sum, ul);
@@ -657,7 +760,7 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
 
   function resultCard(r, filterWords) {
     const typeKey = group(r);
-    const alwaysOnline = r.seeds < 0 && (r.source === t('Internet Archive') || r.source === 'Blender open films');
+    const alwaysOnline = r.seeds < 0 && (r.source === 'Internet Archive' || r.source === 'Blender open films');
     const level = alwaysOnline ? 'good'
       : r.seeds < 0 ? 'none'
       : r.seeds === 0 ? 'bad'
@@ -666,19 +769,14 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     const seedLabel = alwaysOnline ? t('Always online')
       : r.seeds < 0 ? t('Unlisted')
       : r.seeds === 0 ? t('No seeds')
-      : r.seeds.toLocaleString() + (r.seeds === 1 ? ' seed' : ' seeds');
-    const peerLabel = r.peers >= 0 && r.seeds >= 0 ? `${r.peers.toLocaleString()} ${r.peers === 1 ? 'peer' : 'peers'}` : '';
+      : tf(r.seeds === 1 ? '{n} seed' : '{n} seeds', { n: r.seeds.toLocaleString() });
+    const peerLabel = r.peers >= 0 && r.seeds >= 0 ? tf(r.peers === 1 ? '{n} peer' : '{n} peers', { n: r.peers.toLocaleString() }) : '';
 
     // Calm, unformatted plain-text metadata facts for clean visual hierarchy
-    const typeText = r.label || (typeKey !== 'OTHER' ? GROUPS[typeKey] : t('Other'));
-    const plainFacts = [
-      typeText,
-      r.source,
-      r.year > 0 && String(r.year),
-      r.popularity > 0 && short.format(r.popularity) + ' downloads',
-      r.license,
-    ].filter(Boolean);
-    const lightboxFacts = [typeText, r.size > 0 && size(r.size), r.year > 0 && String(r.year), r.popularity > 0 && short.format(r.popularity) + ' downloads', r.license, r.source].filter(Boolean);
+    const typeText = t(r.label || GROUPS[typeKey]);
+    const downloads = r.popularity > 0 && tf('{n} downloads', { n: short.format(r.popularity) });
+    const plainFacts = [typeText, r.source, r.license && t(r.license)].filter(Boolean);
+    const lightboxFacts = [typeText, r.size > 0 && size(r.size), r.year > 0 && String(r.year), downloads, r.license && t(r.license), r.source].filter(Boolean);
 
     // Primary CTA
     const get = action(added.has(r.n) ? t('Added') : t('Get'), async (e) => {
@@ -726,7 +824,7 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
       icon.innerHTML = svgMarkup;
     }
 
-    const isOpen = expanded.has(r.n);
+    const isOpen = expanded.has(r.n), shown = { facts: lightboxFacts, get };
 
     // Clickable title button (semantic, keyboard-accessible expand toggle) + plain unformatted subtitle
     const titleBtn = make('button', 'found-title', '', ...marked(r.title, filterWords));
@@ -740,6 +838,10 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     // Calm plain tabular size cell
     const sizeCell = make('div', 'found-size', r.size > 0 ? size(r.size) : '—');
     if (r.size <= 0) sizeCell.classList.add('faint');
+
+    const yearCell = make('div', 'found-year', r.year > 0 ? String(r.year) : '');
+    const popCell = make('div', 'found-pop', r.popularity > 0 ? short.format(r.popularity) : '');
+    if (downloads) popCell.title = downloads;
 
     // Swarm health cell
     const seedsLine = make('span', 'seeds', '', make('i', 'dot'), seedLabel);
@@ -773,7 +875,7 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
     }
     actions.append(get, chev);
 
-    const row = make('div', 'found', '', icon, main, sizeCell, swarm, actions);
+    const row = make('div', 'found', '', icon, main, yearCell, popCell, sizeCell, swarm, actions);
     const panel = make('div', 'post-panel');
     panel.hidden = !isOpen;
 
@@ -786,7 +888,8 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
         card.classList.add('expanded');
         titleBtn.setAttribute('aria-expanded', 'true');
         panel.hidden = false;
-        loadPostDetails(r, panel);
+        loadPostDetails(r, panel, shown);
+        if (view === 'grid') card.scrollIntoView({ block: 'nearest' });
       } else {
         expanded.delete(r.n);
         card.classList.remove('expanded');
@@ -804,7 +907,7 @@ export function createDiscover({ send, toast, demo, providers, drawAnswers }) {
       toggleExpand();
     });
 
-    if (isOpen) loadPostDetails(r, panel);
+    if (isOpen) loadPostDetails(r, panel, shown);
     return card;
   }
 

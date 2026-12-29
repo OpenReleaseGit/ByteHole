@@ -84,7 +84,7 @@ public final class Search {
         providers = new Providers(config, List.of(
                 new ListProvider("fosstorrents", "FOSS Torrents", "Linux systems and open-source apps", "https://fosstorrents.com/feed/torrents.xml", config.beside("catalog-foss.txt")),
                 new ListProvider("academictorrents", "Academic Torrents", "Datasets, courses and papers", "https://academictorrents.com/database.xml", config.beside("catalog-academic.txt")),
-                new OpenFilms()));
+                new OpenFilms(), PublicDomainFilms.provider(), OpenModels.aitorrent(), OpenModels.llamator()));
         thumbs = new Thumbs(providers::fetchImage);
         details = new PostDetails(providers::fetchPage);
     }
@@ -222,6 +222,12 @@ public final class Search {
 
     /** Fetches and validates a thumbnail for a search result (provider image or external artwork fallback). */
     public Thumbs.Image fetchThumb(Result result) throws InterruptedException { return thumbs.get(result); }
+
+    /** Fetches one of the pictures in a result's post, by its place in {@link PostDetails.Details#images()}. */
+    public Thumbs.Image fetchPostImage(Result result, int place) throws InterruptedException {
+        List<String> images = details.get(result).images();
+        return place < 0 || place >= images.size() ? null : thumbs.picture(result, images.get(place));
+    }
 
     /** Fetches and parses structured forum/source post details for an expanded search result. */
     public PostDetails.Details fetchDetails(Result result) throws InterruptedException {

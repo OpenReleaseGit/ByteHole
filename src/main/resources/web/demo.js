@@ -120,6 +120,7 @@ export function demoPostDetails(r) {
       ],
       files: [],
       sourceUrl: 'https://rutracker.org/forum/viewtopic.php?t=6594210',
+      imageUrls: [demoThumb('#28143d', '#0f0c1d', '#ffb4ec', 'MAIN'), demoThumb('#142544', '#0b0e1e', '#7fe3ff', 'MIXER'), demoThumb('#362312', '#120e1b', '#ffc46b', 'ARP')],
       note: '',
     };
   }

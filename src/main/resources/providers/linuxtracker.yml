@@ -1,0 +1,34 @@
+# Written for ByteHole. Linux Tracker answers with one table: torrent, category, added, size, seeds, leech, done.
+id: linuxtracker
+name: Linux Tracker
+description: Linux and other free systems
+type: public
+links:
+  - https://linuxtracker.org/
+caps:
+  categorymappings:
+    - {id: iso, cat: PC/ISO}
+search:
+  paths:
+    - path: torrents/
+  inputs:
+    q: "{{ .Keywords }}"
+    category: ""
+  rows:
+    selector: tr:has(td a[href*="/torrents/"])
+  fields:
+    category: {text: iso}
+    title: {selector: "a[href*=\"/torrents/\"]"}
+    details: {selector: "a[href*=\"/torrents/\"]", attribute: href}
+    # The address of a torrent's page holds its info hash.
+    infohash:
+      selector: a[href*="/torrents/"]
+      attribute: href
+      filters:
+        - {name: regexp, args: "/torrents/([0-9a-fA-F]{40})"}
+    date: {selector: "td:nth-child(3)", optional: true}
+    size: {selector: "td:nth-child(4)", optional: true}
+    # "3 (+102 ext)" means 3 on this tracker and 102 seen on others.
+    seeders: {selector: "td:nth-child(5)", optional: true, filters: [{name: regexp, args: "^\\s*(\\d+)"}]}
+    leechers: {selector: "td:nth-child(6)", optional: true, filters: [{name: regexp, args: "^\\s*(\\d+)"}]}
+    grabs: {selector: "td:nth-child(7)", optional: true, filters: [{name: regexp, args: "^\\s*(\\d+)"}]}
