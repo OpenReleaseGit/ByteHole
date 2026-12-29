@@ -4,6 +4,8 @@ const LANGS = ['en', 'es', 'fr', 'de', 'pt', 'it', 'ru', 'ja', 'zh-CN', 'ko', 'a
 const STRINGS = {
   en: {},
   es: {
+    'More options': 'Más opciones',
+    'Share ratio': 'Proporción compartida',
     '  ·  <b>gentle mode</b>': '· <b>modo suave</b>',
     ' downloads': 'descargas',
     ' expanded': 'expandido',
@@ -918,6 +920,8 @@ const STRINGS = {
     '{n} min left': 'Faltan {n} minutos',
   },
   fr: {
+    'More options': "Plus d'options",
+    'Share ratio': 'Ratio de partage',
     '  ·  <b>gentle mode</b>': '· <b>mode doux</b>',
     ' downloads': 'téléchargements',
     ' expanded': 'étendu',
@@ -1832,6 +1836,8 @@ const STRINGS = {
     '{n} min left': '{n} minutes restantes',
   },
   de: {
+    'More options': 'Weitere Optionen',
+    'Share ratio': 'Teilverhältnis',
     '  ·  <b>gentle mode</b>': '· <b>Sanfter Modus</b>',
     ' downloads': 'Downloads',
     ' expanded': 'erweitert',
@@ -2746,6 +2752,8 @@ const STRINGS = {
     '{n} min left': 'Noch {n} Minuten übrig',
   },
   pt: {
+    'More options': 'Mais opções',
+    'Share ratio': 'Proporção de partilha',
     '  ·  <b>gentle mode</b>': '· <b>modo suave</b>',
     ' downloads': 'downloads',
     ' expanded': 'expandido',
@@ -3660,6 +3668,8 @@ const STRINGS = {
     '{n} min left': 'Faltam {n} minutos',
   },
   it: {
+    'More options': 'Altre opzioni',
+    'Share ratio': 'Rapporto di condivisione',
     '  ·  <b>gentle mode</b>': '· <b>modalità delicata</b>',
     ' downloads': 'download',
     ' expanded': 'ampliato',
@@ -4574,6 +4584,8 @@ const STRINGS = {
     '{n} min left': '{n} minuti rimasti',
   },
   ru: {
+    'More options': 'Другие действия',
+    'Share ratio': 'Рейтинг раздачи',
     '  ·  <b>gentle mode</b>': '· <b>щадящий режим</b>',
     ' downloads': 'загрузки',
     ' expanded': 'расширенный',
@@ -5488,6 +5500,8 @@ const STRINGS = {
     '{n} min left': '{n} минут осталось',
   },
   ja: {
+    'More options': 'その他の操作',
+    'Share ratio': '共有比',
     '  ·  <b>gentle mode</b>': '· <b>ジェントルモード</b>',
     ' downloads': 'ダウンロード',
     ' expanded': '拡張された',
@@ -6402,6 +6416,8 @@ const STRINGS = {
     '{n} min left': '残り {n} 分',
   },
   'zh-CN': {
+    'More options': '更多选项',
+    'Share ratio': '分享率',
     '  ·  <b>gentle mode</b>': '· <b>温和模式</b>',
     ' downloads': '下载',
     ' expanded': '扩大',
@@ -7316,6 +7332,8 @@ const STRINGS = {
     '{n} min left': '还剩 {n} 分钟',
   },
   ko: {
+    'More options': '추가 옵션',
+    'Share ratio': '공유 비율',
     '  ·  <b>gentle mode</b>': '· <b>부드러운 모드</b>',
     ' downloads': '다운로드',
     ' expanded': '퍼지는',
@@ -8230,6 +8248,8 @@ const STRINGS = {
     '{n} min left': '{n}분 남음',
   },
   ar: {
+    'More options': 'خيارات أخرى',
+    'Share ratio': 'نسبة المشاركة',
     '  ·  <b>gentle mode</b>': '· <b>الوضع اللطيف</b>',
     ' downloads': 'التنزيلات',
     ' expanded': 'موسعة',
@@ -9144,6 +9164,8 @@ const STRINGS = {
     '{n} min left': '{n} دقيقة متبقية',
   },
   hi: {
+    'More options': 'और विकल्प',
+    'Share ratio': 'शेयर अनुपात',
     '  ·  <b>gentle mode</b>': '· <b>कोमल मोड</b>',
     ' downloads': 'डाउनलोड',
     ' expanded': 'विस्तार',
