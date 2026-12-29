@@ -5,7 +5,7 @@ import { $, action, duration, make, rate, rateText, size, text, toggle } from '.
 import { createDiscover } from './discover.js';
 import { createProviders } from './providers.js';
 import { createReview } from './review.js';
-import { createDownloads, isStopped, percentText as percent, speedOf } from './downloads.js';
+import { clockText, createDownloads, isStopped, percentText as percent, secondsLeft, speedOf } from './downloads.js';
 import { createPicker } from './picker.js';
 import { createStrip } from './strip.js';
 import { createAssistant, isQuestion } from './assistant.js';
@@ -39,7 +39,13 @@ const picker = createPicker({ send, demo });
 const chooseFolder = () => picker.open(state.settings.chosenDir, true, (path) => send('folder', { path }));
 const chooseWatched = () => picker.open(state.settings.watchDir || state.settings.chosenDir, false, (path) => send('folder', { path, for: 'watch' }));
 
-const downloads = createDownloads({ send, pick });
+const downloads = createDownloads({
+  send,
+  pick,
+  open: (id) => pick(id, innerWidth >= 1000),   // beside the list there is only room for the details in a wide window
+  close: () => select(null),
+  details: () => showDetail(true),
+});
 const strip = createStrip({ send, shell, scene, fullView: () => (view === 'list' ? 'bare' : 'full'), set: (key, value) => set(key, value) });
 const assistant = createAssistant({ send, demo, select: (id) => { discover.close(); select(id); }, set: (key, value) => set(key, value),
   show: () => discover.open('answers'), redraw: () => discover.redraw('answers') });
@@ -252,6 +258,7 @@ function showView(next) {
   $('list').hidden = view !== 'list';
   for (const name of ['orbit', 'list']) document.querySelector(`[data-act=${name}]`).classList.toggle('on', name === view);
   if (strip.current() === 'full') scene.setView(view === 'list' ? 'bare' : 'full');
+  if (view === 'orbit' && selectedId) $('detail').hidden = false;
   layout();
 }
 function chooseView(next) {
@@ -263,19 +270,23 @@ function chooseView(next) {
 }
 
 /** A click on a download: the file chooser while it waits for one, the detail panel otherwise. */
-function pick(id) {
+function pick(id, panel = true) {
   if (state.torrents.find((t) => t.id === id)?.phase === 'review') review.open(id);
-  else select(id);
+  else select(id, panel);
 }
 
-function select(id) {
+/** Shows the details of the selected download, which the list can also have open without them. */
+function showDetail(shown) {
+  $('detail').hidden = !shown;
+  layout();
+}
+
+function select(id, panel = true) {
   selectedId = id;
   scene.select(id);
-  $('detail').hidden = !id;
-  layout();
+  showDetail(id && panel);
   $('d-confirm').hidden = true;
   $('d-actions').hidden = false;
-  $('d-files').dataset.key = '';
   send('focus', { id: id || '' });
   if (state) render();
 }
@@ -285,20 +296,31 @@ function renderDetail() {
   if (!t) return;
   text($('d-phase'), tr(t.phaseLabel));
   text($('d-name'), t.name);
+  $('d-name').title = t.name;
+  const finished = t.progress >= 1, left = secondsLeft(t), running = t.phase === 'downloading';
   $('d-bar').style.width = t.progress * 100 + '%';
   text($('d-percent'), percent(t));
-  text($('d-size'), t.size ? tf('{done} of {size}', { done: size(t.done), size: size(t.size) }) : '');
-  const stats = [
-    [tr('True speed'), t.true > 0 ? rateText(t.true) : '—'], [tr('Live speed'), rateText(t.live)],
-    [tr('Time left'), duration(t.eta > 0 ? t.eta : t.etaLive) || '—'], [tr('Average'), t.average > 0 ? rateText(t.average) : '—'],
-    [tr('Peers'), tf('{n} connected, {n2} sending', { n: t.connected, n2: t.offering })], [tr('Seeds'), tf('{n} here, {n2} known', { n: t.seeds, n2: t.swarmSeeds })],
-    [tr('Uploading'), rateText(t.up)], [tr('Uploaded'), size(t.uploaded)],
-    [tr('Time spent'), duration(t.active) || '—'], [tr('Wasted data'), size(t.wasted)],
-    [tr('Matching torrents'), t.helping ? tf('{n} helping', { n: t.helping }) : t.matching ? tr('checking ') + t.matching : tr('none in use')], [tr('Came from them'), size(t.merged)],
-  ];
-  const dl = $('d-stats');
-  if (!dl.children.length) dl.innerHTML = stats.map(() => '<div><dt></dt><dd></dd></div>').join('');
-  stats.forEach(([name, value], i) => { text(dl.children[i].children[0], name); text(dl.children[i].children[1], value); });
+  text($('d-left'), running && left > 0 && duration(left) ? duration(left) + ' ' + tr('left') : '');
+  text($('d-size'), !t.size ? '' : finished ? size(t.size) : tf('{done} of {size}', { done: size(t.done), size: size(t.size) }));
+  text($('d-finish'), finished ? (t.finishedAt ? tr('Finished') + ' ' + clockText(t.finishedAt) : '') : running && left > 0 && duration(left) ? tr('done ') + clockText(Date.now() + left * 1000) : '');
+  // What matters while it downloads means nothing once it is here, so each has its own figures.
+  figures($('d-tiles'), [
+    !finished && [tr('Download'), running ? rateText(speedOf(t)) : '—'],
+    !finished && [tr('Live speed'), running ? rateText(t.live) : '—'],
+    [tr('Upload'), t.up > 0 ? rateText(t.up) : '—'],
+    finished && [tr('Uploaded'), size(t.uploaded)],
+    finished && [tr('Time spent'), duration(t.active) || '—'],
+  ].filter(Boolean));
+  figures($('d-stats'), [
+    [tr('Peers'), tf('{n} connected, {n2} sending', { n: t.connected, n2: t.offering })],
+    [tr('Seeds'), tf('{n} here, {n2} known', { n: t.seeds, n2: t.swarmSeeds })],
+    !finished && [tr('Uploaded'), size(t.uploaded)],
+    t.done > 0 && [tr('Share ratio'), (t.uploaded / t.done).toFixed(2)],
+    !finished && [tr('Time spent'), duration(t.active) || '—'],
+    t.wasted > 0 && [tr('Wasted data'), size(t.wasted)],
+    (t.helping || t.matching) && [tr('Matching torrents'), t.helping ? tf('{n} helping', { n: t.helping }) : tr('checking ') + t.matching],
+    t.merged > 0 && [tr('Came from them'), size(t.merged)],
+  ].filter(Boolean));
   const verdict = t.error ? { level: 'blocked', headline: tr('Stopped by an error'), detail: t.error } : t.verdict;
   $('d-verdict').hidden = !verdict;
   if (verdict) {
@@ -317,34 +339,24 @@ function renderDetail() {
   $('d-play').hidden = !t.plays;
   $('d-play').disabled = watching && !playable;
   text($('d-play'), playable ? tr('Play') : watching ? tf('Ready to play soon ({n}%)', { n: Math.floor(Math.max(0, t.ready) * 100) }) : tr('Watch while downloading'));
-  text($('d-where'), tr('Saved in ') + t.saveDir);
+  text($('d-place').firstChild, tr('Folder'));
+  text($('d-where'), t.saveDir);
   $('d-old').hidden = !t.oldCopy;
   text($('d-old').firstChild, t.oldCopy ? tf('Moved and checked. The old copy in {path} is no longer needed by ByteHole. Keep it if another torrent app still uses it.', { path: t.oldCopy }) : '');
-  $('d-match').hidden = !t.mergeable || t.phase !== 'downloading';
   $('d-relocate').hidden = !t.outside;
-  $('d-first').hidden = state.torrents[0].id === t.id || t.progress >= 1;
   drawSpeeds(t);
   text($('d-toggle'), t.phase === 'paused' || t.phase === 'done' || t.phase === 'failed' ? tr('Resume') : tr('Pause'));
 
-  const files = $('d-files'), key = t.id + ':' + t.files.length;
-  $('d-files-title').hidden = !t.files.length;
-  if (files.dataset.key !== key) {
-    files.dataset.key = key;
-    files.replaceChildren(...t.files.map((f) => {
-      const row = document.createElement('label');
-      row.className = 'file' + (f.suspect ? ' suspect' : '');
-      row.innerHTML = '<input type="checkbox"><span></span><em></em>';
-      row.querySelector('span').textContent = f.name.split(/[\\/]/).pop();
-      row.title = f.name;
-      row.querySelector('input').addEventListener('change', (e) => send('want', { id: t.id, index: f.index, on: e.target.checked ? 1 : 0 }));
-      return row;
-    }));
-  }
-  t.files.forEach((f, i) => {
-    const row = files.children[i], box = row.querySelector('input');
-    if (document.activeElement !== box) box.checked = f.wanted;
-    text(row.querySelector('em'), f.size ? tf('{n}% of {size}', { n: Math.floor(f.done / f.size * 100), size: size(f.size) }) : '');
-  });
+  $('d-files').hidden = !t.files.length || view === 'list';   // the list shows them under the download itself
+  text($('d-files').children[0], tr('Files'));
+  text($('d-files').children[1], tf('{n} of {total} files', { n: t.files.filter((f) => f.wanted).length, total: t.files.length }));
+}
+
+/** Pairs of a name and a value, drawn again only where they changed. */
+function figures(dl, pairs) {
+  while (dl.children.length > pairs.length) dl.lastChild.remove();
+  while (dl.children.length < pairs.length) dl.append(make('div', '', '', make('dt'), make('dd')));
+  pairs.forEach(([name, value], i) => { text(dl.children[i].children[0], name); text(dl.children[i].children[1], value); });
 }
 
 /** Enough of the file, from its start, for a player to open it and stay ahead. */
@@ -359,8 +371,8 @@ function play(t) {
 /** The download's speed over its whole life, with its true average as a line across. */
 function drawSpeeds(t) {
   const canvas = $('d-speeds'), points = t.speeds;
-  $('d-speeds-box').hidden = points.length < 3;
-  if (points.length < 3) return;
+  $('d-speeds-box').hidden = points.length < 3 || !points.some((v) => v > 0);
+  if ($('d-speeds-box').hidden) return;
   const w = canvas.clientWidth, h = canvas.clientHeight, r = devicePixelRatio || 1, g = canvas.getContext('2d');
   canvas.width = w * r;
   canvas.height = h * r;
@@ -390,8 +402,14 @@ function drawSpeeds(t) {
 }
 
 $('detail').addEventListener('click', (e) => {
-  const op = e.target.dataset.op, t = state && state.torrents.find((x) => x.id === selectedId);
+  const button = e.target.closest('[data-op]'), op = button?.dataset.op, t = state && state.torrents.find((x) => x.id === selectedId);
   if (!op || !t) return;
+  if (op === 'files') return chooseView('list');
+  if (op === 'more') {
+    e.stopPropagation();   // a click anywhere else closes the menu
+    const box = button.getBoundingClientRect();
+    return $('menu').hidden ? openMenu(t.id, box.right - 200, box.bottom + 6, true) : void ($('menu').hidden = true);
+  }
   const confirming = op === 'remove';
   if (op === 'toggle') send(isStopped(t) ? 'resume' : 'pause', { id: t.id });
   else if (op === 'remove-keep' || op === 'remove-all') { send('remove', { id: t.id, files: op === 'remove-all' ? 1 : 0 }); select(null); return; }
@@ -544,7 +562,8 @@ function applyChrome(language) {
     document.querySelectorAll(`#detail [data-op="${op}"]`).forEach((button) => { if (button.id !== 'd-play' && button.id !== 'd-toggle') text(button, tr(label)); });
   }
   document.querySelectorAll('#d-alert [data-op="recheck"]').forEach((button) => text(button, tr('Check files again')));
-  text($('d-files-title'), tr('Files'));
+  $('d-more').title = tr('More options');
+  $('d-more').setAttribute('aria-label', tr('More options'));
   const alertHelp = document.querySelector('#d-alert > p:nth-of-type(2)');
   if (alertHelp) text(alertHelp, tr('Leave it if you do not know the file. If you are sure it is safe, restore it in Windows Security, then check the files again. Checking without restoring downloads it again.'));
   text($('d-confirm').querySelector('span'), tr('Remove it from ByteHole?'));
@@ -850,19 +869,20 @@ addEventListener('drop', (e) => {
 
 $('space').addEventListener('pointerdown', (e) => { if (strip.current() === 'mini' && e.button === 0) shell('drag'); });
 
-/** The menu on a right-click, for a planet or a row in the list. */
-function openMenu(id, x, y) {
+/** The menu on a right-click, for a planet or a row in the list. The details panel has its own buttons for some of it. */
+function openMenu(id, x, y, inPanel = false) {
   const t = state.torrents.find((item) => item.id === id), menu = $('menu');
   if (!t) return;
   const items = t.phase === 'review' ? [[tr('Choose files'), () => review.open(id)]] : [
-    [isStopped(t) ? tr('Resume') : tr('Pause'), () => send(isStopped(t) ? 'resume' : 'pause', { id })],
-    t.plays && [t.ready >= PLAY_FROM ? tr('Play') : tr('Watch while downloading'), () => play(t)],
+    !inPanel && [isStopped(t) ? tr('Resume') : tr('Pause'), () => send(isStopped(t) ? 'resume' : 'pause', { id })],
+    !inPanel && t.plays && [t.ready >= PLAY_FROM ? tr('Play') : tr('Watch while downloading'), () => play(t)],
     t.progress < 1 && [tr('Go first'), () => send('move', { id, place: 0 })],
-    [tr('Open folder'), () => send('open', { id })],
+    !inPanel && [tr('Open folder'), () => send('open', { id })],
     t.progress < 1 && [tr('Find more peers'), () => send('hunt', { id })],
     t.mergeable && t.phase === 'downloading' && [tr('Find matching torrents'), () => send('find-matching', { id })],
     [tr('Ask about this'), () => assistant.ask(tr('How is this download doing, and can it go faster?'), id)],
-    [tr('Details'), () => select(id)],
+    [tr('Recheck'), () => send('recheck', { id })],
+    !inPanel && [tr('Details'), () => select(id)],
   ];
   items.push([tr('Remove…'), () => { select(id); $('d-confirm').hidden = false; $('d-actions').hidden = true; }, 'danger']);
   menu.replaceChildren(...items.filter(Boolean).map(([label, run, style]) => action(label, run, style)));
@@ -900,7 +920,7 @@ document.addEventListener('click', (e) => {
   if (close) {
     const panel = close.closest('aside, section');
     if (panel.id === 'review') review.later();
-    if (panel.id === 'detail') select(null);
+    if (panel.id === 'detail' && view !== 'list') select(null);
     else panel.hidden = true;
     layout();
   }
@@ -929,7 +949,7 @@ addEventListener('keydown', (e) => {
   else if (e.key === 'Tab') { e.preventDefault(); chooseView(view === 'list' ? 'orbit' : 'list'); }
   else if (e.key === '/' || e.ctrlKey && e.key.toLowerCase() === 'f') { e.preventDefault(); $('omni-input').focus(); }
   else if (e.key === ' ' && current) { e.preventDefault(); send(current.phase === 'paused' || current.phase === 'done' ? 'resume' : 'pause', { id: current.id }); }
-  else if (e.key === tr('Delete') && current) { $('d-confirm').hidden = false; $('d-actions').hidden = true; }
+  else if (e.key === tr('Delete') && current) { showDetail(true); $('d-confirm').hidden = false; $('d-actions').hidden = true; }
   else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && $('discover').hidden && state?.torrents.length) {
     const i = state.torrents.findIndex((t) => t.id === selectedId), n = state.torrents.length;
     select(state.torrents[(i + (e.key === 'ArrowDown' ? 1 : n - 1) + (i < 0 && e.key === 'ArrowUp' ? 1 : 0)) % n].id);
