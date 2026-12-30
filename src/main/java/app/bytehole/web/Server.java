@@ -320,6 +320,7 @@ public final class Server implements AutoCloseable {
             case "find-matching" -> scout.lookNow(id);
             case "focus" -> downloads.focus(id);
             case "remove" -> downloads.remove(id, "1".equals(q.get("files")));
+            case "maker" -> open("https://github.com/OpenReleaseGit");
             case "want" -> downloads.setFileWanted(id, Integer.parseInt(q.get("index")), "1".equals(q.get("on")));
             case "open" -> downloads.view().torrents().stream().filter(t -> t.id().equals(id)).findFirst().ifPresent(t -> open(t.saveDir()));
             case "accept" -> downloads.accept(id, new String(body, StandardCharsets.UTF_8).strip().equals("all") ? null
