@@ -77,6 +77,12 @@ body.empty #speed-detail, body:not(.empty) #hint { display: none; }
 #dock { position: fixed; left: 50%; bottom: 18px; translate: -50%; display: flex; align-items: center; gap: 2px; padding: 6px; border-radius: 20px; }
 #dock button { min-width: 74px; height: 54px; padding: 0 8px; border-radius: 14px; display: grid; place-items: center; align-content: center; gap: 4px; font-size: 11.5px; font-weight: 500; transition: background .15s; }
 #dock button:hover { background: var(--hover); }
+/* Who made it: beside the dock, level with it, and under the settings' tabs. */
+.credit { display: inline-flex; align-items: center; gap: 8px; width: max-content; border-radius: 6px; font-size: 12.5px; color: var(--faint); text-decoration: none; opacity: .8; transition: opacity .15s; }
+.credit:hover { opacity: 1; }
+.credit:focus-visible { outline: 2px solid var(--pink); outline-offset: 4px; }
+.credit img { display: block; height: 17px; }
+#footer { position: fixed; left: 24px; bottom: 18px; height: 68px; display: flex; align-items: center; z-index: var(--z-hud); }
 #dock svg { width: 21px; height: 21px; fill: none; stroke: var(--ink); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 #views { display: flex; gap: 2px; padding: 3px; margin-right: 6px; border-radius: 17px; background: var(--space); }
 #dock #views button { height: 48px; min-width: 66px; }
@@ -218,6 +224,7 @@ select option { background: var(--panel); }
 #settings .sheet { width: min(860px, calc(100vw - 32px)); height: min(640px, calc(100vh - 32px)); padding: 0; display: grid; grid-template: minmax(0, 1fr) / 200px minmax(0, 1fr); gap: 0; overflow: hidden; }
 #settings .sheet > div { display: flex; flex-direction: column; gap: 10px; min-height: 0; padding: 20px 20px 12px 26px; }
 #settings-tabs { display: flex; flex-direction: column; gap: 4px; padding: 20px 12px; background: var(--space); border-right: 1px solid var(--line); }
+#settings-tabs .credit { flex-wrap: wrap; gap: 4px 8px; width: auto; margin: auto 0 0 13px; }
 #settings-tabs button { display: flex; align-items: center; gap: 12px; height: 42px; padding: 0 13px; border-radius: 11px; font-weight: 500; color: var(--faint); }
 #settings-tabs button:hover { color: var(--ink); }
 #settings-tabs button.on { background: var(--hover); color: var(--ink); }
@@ -229,7 +236,8 @@ select option { background: var(--panel); }
 .confirm .pair { flex-wrap: wrap; }
 @media (max-width: 700px) {
   #settings .sheet { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); }
-  #settings-tabs { flex-direction: row; justify-content: space-between; padding: 10px; border-right: 0; border-bottom: 1px solid var(--line); }
+  #settings-tabs .credit { flex-basis: 100%; justify-content: center; margin: 6px 0 0; }
+  #settings-tabs { flex-flow: row wrap; justify-content: space-between; padding: 10px; border-right: 0; border-bottom: 1px solid var(--line); }
   #settings-tabs button { flex-direction: column; gap: 3px; height: 50px; padding: 5px 8px; font-size: 12px; }
 }
 .field { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 11px 0; border-bottom: 1px solid var(--line); }
@@ -606,6 +614,9 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
   #brand span { display: none; }
   #omni { left: 66px; translate: none; width: min(490px, calc(100vw - 340px)); }
   #link { max-width: 225px; }
+}
+@media (max-width: 1060px) {
+  #footer { display: none; }   /* the dock needs the room; Settings still says it */
 }
 @media (max-width: 1080px) {
   #discover { padding: 70px 16px 0; }

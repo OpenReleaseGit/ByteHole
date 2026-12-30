@@ -4,6 +4,7 @@ const LANGS = ['en', 'es', 'fr', 'de', 'pt', 'it', 'ru', 'ja', 'zh-CN', 'ko', 'a
 const STRINGS = {
   en: {},
   es: {
+    'Made by': 'Hecho por',
     'Close when idle': 'Cerrar cuando esté inactivo',
     'After 30 minutes with nothing downloading and nobody using it, ByteHole turns Overdrive off, counts down and closes. Sharing, feeds and the phone remote stop until you open it again.': 'Tras 30 minutos sin descargas y sin que nadie lo use, ByteHole desactiva Overdrive, hace una cuenta atrás y se cierra. Compartir, los feeds y el control desde el teléfono se detienen hasta que lo vuelvas a abrir.',
     'Nothing to do for 30 minutes. ByteHole is closing.': 'Nada que hacer desde hace 30 minutos. ByteHole se está cerrando.',
@@ -960,6 +961,7 @@ const STRINGS = {
     'Public domain': 'Dominio público',
   },
   fr: {
+    'Made by': 'Créé par',
     'Close when idle': 'Fermer en cas d\'inactivité',
     'After 30 minutes with nothing downloading and nobody using it, ByteHole turns Overdrive off, counts down and closes. Sharing, feeds and the phone remote stop until you open it again.': 'Après 30 minutes sans téléchargement ni utilisation, ByteHole désactive Overdrive, fait un compte à rebours et se ferme. Le partage, les flux et la télécommande du téléphone s\'arrêtent jusqu\'à la prochaine ouverture.',
     'Nothing to do for 30 minutes. ByteHole is closing.': 'Rien à faire depuis 30 minutes. ByteHole se ferme.',
@@ -1916,6 +1918,7 @@ const STRINGS = {
     'Public domain': 'Domaine public',
   },
   de: {
+    'Made by': 'Entwickelt von',
     'Close when idle': 'Bei Leerlauf schließen',
     'After 30 minutes with nothing downloading and nobody using it, ByteHole turns Overdrive off, counts down and closes. Sharing, feeds and the phone remote stop until you open it again.': 'Nach 30 Minuten ohne Downloads und ohne Benutzung schaltet ByteHole Overdrive aus, zählt herunter und schließt sich. Teilen, Feeds und die Handy-Fernbedienung pausieren, bis du es wieder öffnest.',
     'Nothing to do for 30 minutes. ByteHole is closing.': 'Seit 30 Minuten nichts zu tun. ByteHole schließt sich.',
@@ -2872,6 +2875,7 @@ const STRINGS = {
     'Public domain': 'Gemeinfrei',
   },
   pt: {
+    'Made by': 'Feito por',
     'Close when idle': 'Fechar quando ocioso',
     'After 30 minutes with nothing downloading and nobody using it, ByteHole turns Overdrive off, counts down and closes. Sharing, feeds and the phone remote stop until you open it again.': 'Após 30 minutos sem downloads e sem ninguém usar, o ByteHole desliga o Overdrive, faz uma contagem regressiva e fecha. O compartilhamento, os feeds e o controle pelo celular param até você abri-lo de novo.',
     'Nothing to do for 30 minutes. ByteHole is closing.': 'Nada a fazer há 30 minutos. O ByteHole está fechando.',
@@ -3828,6 +3832,7 @@ const STRINGS = {
     'Public domain': 'Domínio público',
   },
   it: {
+    'Made by': 'Creato da',
     'Close when idle': 'Chiudi quando è inattivo',
     'After 30 minutes with nothing downloading and nobody using it, ByteHole turns Overdrive off, counts down and closes. Sharing, feeds and the phone remote stop until you open it again.': 'Dopo 30 minuti senza download e senza che nessuno lo usi, ByteHole disattiva Overdrive, fa il conto alla rovescia e si chiude. Condivisione, feed e telecomando dal telefono si fermano finché non lo riapri.',
     'Nothing to do for 30 minutes. ByteHole is closing.': 'Niente da fare da 30 minuti. ByteHole si sta chiudendo.',
@@ -4784,6 +4789,7 @@ const STRINGS = {
     'Public domain': 'Pubblico dominio',
   },
   ru: {
+    'Made by': 'Разработано',
     'Close when idle': 'Закрывать при простое',
     'After 30 minutes with nothing downloading and nobody using it, ByteHole turns Overdrive off, counts down and closes. Sharing, feeds and the phone remote stop until you open it again.': 'Если 30 минут ничего не скачивается и никто не пользуется ByteHole, он выключает Overdrive, ведёт обратный отсчёт и закрывается. Раздача, ленты и управление с телефона остановятся, пока вы не откроете его снова.',
     'Nothing to do for 30 minutes. ByteHole is closing.': '30 минут нечего делать. ByteHole закрывается.',
@@ -5740,6 +5746,7 @@ const STRINGS = {
     'Public domain': 'Общественное достояние',
   },
   ja: {
+    'Made by': '制作',
     'Close when idle': '使っていないときに閉じる',
     'After 30 minutes with nothing downloading and nobody using it, ByteHole turns Overdrive off, counts down and closes. Sharing, feeds and the phone remote stop until you open it again.': 'ダウンロードも操作もない状態が30分続くと、ByteHole は Overdrive をオフにし、カウントダウンして終了します。共有、フィード、スマホのリモコンは、次に開くまで止まります。',
     'Nothing to do for 30 minutes. ByteHole is closing.': '30分間することがありません。ByteHole を終了します。',
@@ -6696,6 +6703,7 @@ const STRINGS = {
     'Public domain': 'パブリックドメイン',
   },
   'zh-CN': {
+    'Made by': '制作方',
     'Close when idle': '空闲时关闭',
     'After 30 minutes with nothing downloading and nobody using it, ByteHole turns Overdrive off, counts down and closes. Sharing, feeds and the phone remote stop until you open it again.': '30 分钟内没有下载且无人使用时，ByteHole 会关闭 Overdrive、倒计时并退出。分享、订阅源和手机遥控会停止，直到您再次打开它。',
     'Nothing to do for 30 minutes. ByteHole is closing.': '已空闲 30 分钟。ByteHole 正在关闭。',
@@ -7652,6 +7660,7 @@ const STRINGS = {
     'Public domain': '公有领域',
   },
   ko: {
+    'Made by': '제작',
     'Close when idle': '유휴 상태일 때 닫기',
     'After 30 minutes with nothing downloading and nobody using it, ByteHole turns Overdrive off, counts down and closes. Sharing, feeds and the phone remote stop until you open it again.': '30분 동안 다운로드도 없고 아무도 사용하지 않으면 ByteHole이 Overdrive를 끄고 카운트다운한 뒤 종료됩니다. 다시 열 때까지 공유, 피드, 휴대폰 리모컨이 멈춥니다.',
     'Nothing to do for 30 minutes. ByteHole is closing.': '30분 동안 할 일이 없었습니다. ByteHole을 종료합니다.',
@@ -8608,6 +8617,7 @@ const STRINGS = {
     'Public domain': '퍼블릭 도메인',
   },
   ar: {
+    'Made by': 'من تطوير',
     'Close when idle': 'الإغلاق عند الخمول',
     'After 30 minutes with nothing downloading and nobody using it, ByteHole turns Overdrive off, counts down and closes. Sharing, feeds and the phone remote stop until you open it again.': 'بعد 30 دقيقة دون تنزيل ودون أن يستخدمه أحد، يوقف ByteHole ميزة Overdrive ويعد تنازليًا ثم يُغلق. تتوقف المشاركة والخلاصات والتحكم من الهاتف حتى تفتحه مجددًا.',
     'Nothing to do for 30 minutes. ByteHole is closing.': 'لا شيء للقيام به منذ 30 دقيقة. يجري إغلاق ByteHole.',
@@ -9564,6 +9574,7 @@ const STRINGS = {
     'Public domain': 'ملكية عامة',
   },
   hi: {
+    'Made by': 'निर्माता',
     'Close when idle': 'खाली रहने पर बंद करें',
     'After 30 minutes with nothing downloading and nobody using it, ByteHole turns Overdrive off, counts down and closes. Sharing, feeds and the phone remote stop until you open it again.': '30 मिनट तक कुछ डाउनलोड न हो और कोई इस्तेमाल न करे, तो ByteHole Overdrive बंद करता है, उल्टी गिनती करता है और बंद हो जाता है। दोबारा खोलने तक शेयरिंग, फ़ीड और फ़ोन रिमोट रुके रहते हैं।',
     'Nothing to do for 30 minutes. ByteHole is closing.': '30 मिनट से कोई काम नहीं। ByteHole बंद हो रहा है।',

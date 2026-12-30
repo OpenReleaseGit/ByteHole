@@ -560,6 +560,7 @@ function applyChrome(language) {
   text($('omni-go'), tr('Search'));
   text($('hint'), tr('Drop a torrent here, or search for something above'));
   text($('link-label'), tr('Connection'));
+  document.querySelectorAll('.credit span').forEach((span) => text(span, tr('Made by')));
   text($('update-label'), tr('Update'));
   document.querySelectorAll('#list .columns span').forEach((cell) => {
     if (!cell.dataset.label) cell.dataset.label = cell.textContent;
@@ -741,7 +742,7 @@ async function openSettings() {
   shellStatus = await shell('status') || shellStatus;
   renderSettings(true);
 }
-$('settings-tabs').append(...Object.entries(TABS).map(([id, [name, icon]]) => {
+$('settings-tabs').prepend(...Object.entries(TABS).map(([id, [name, icon]]) => {
   const tab = action('', () => {
     settingsTab = id;
     confirmUnscanned = false;
@@ -919,6 +920,8 @@ const ACTIONS = {
   overdrive: () => send('overdrive'),
   settings: openSettings,
 };
+// The app's window is no place for web pages, so the user's browser opens it.
+document.querySelectorAll('.credit').forEach((link) => link.addEventListener('click', (e) => { if (!demo) { e.preventDefault(); send('maker'); } }));
 $('dock').addEventListener('click', (e) => ACTIONS[e.target.closest('button')?.dataset.act]?.());
 $('dock').addEventListener('pointerover', (e) => {
   const button = e.target.closest('button');
