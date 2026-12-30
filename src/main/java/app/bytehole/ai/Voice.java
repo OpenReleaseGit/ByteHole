@@ -31,6 +31,7 @@ import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -127,15 +128,22 @@ public final class Voice implements AutoCloseable {
     }
 
     /** Speaks when the user wants that, and returns at once. False means the words will not be heard. */
-    public boolean say(String text) {
+    public boolean say(String text) { return say(text, all -> { }); }
+
+    /** Also reports when it is over, and whether every word was heard. Not called when this returns false. */
+    public boolean say(String text, Consumer<Boolean> done) {
         if (state != State.READY || !Settings.on(config, "voice")) return false;
         String words = spoken(text);
         if (words.isEmpty() || waiting.get() >= WAITING) return false;
         waiting.incrementAndGet();
         int asked = hushes.get();
         speaking.execute(() -> {
+            boolean all = false;
             try {
-                if (asked == hushes.get() && Settings.on(config, "voice")) aloud(words, asked);
+                if (asked == hushes.get() && Settings.on(config, "voice")) {
+                    aloud(words, asked);
+                    all = asked == hushes.get();
+                }
             } catch (IOException e) {
                 Log.error("The voice did not work", e);
                 stopProgram();
@@ -146,6 +154,7 @@ public final class Voice implements AutoCloseable {
                 waiting.decrementAndGet();
                 if (rest != null) rest.cancel(false);
                 rest = speaking.schedule(this::stopProgram, IDLE_SECONDS, TimeUnit.SECONDS);
+                done.accept(all);
             }
         });
         return true;

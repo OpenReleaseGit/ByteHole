@@ -149,6 +149,7 @@ export function createAssistant({ send, set, demo, select, show, redraw }) {
       row.append(make('span', 'pair', '', row.querySelector('select'), hear));
       rows.push(row);
     }
+    rows.push(flag('banter', t('Funny remarks'), t('A joke now and then about what you download, or when it is quiet. With ChatGPT connected it makes up its own, at most one every 20 minutes. For a joke it is not told the names of adult downloads.')));
     return rows;
   }
 

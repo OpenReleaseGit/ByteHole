@@ -90,6 +90,8 @@ func run() error {
 				openURL(place)
 			} else if encoded, found := strings.CutPrefix(lines.Text(), "BYTEHOLE_UPDATE "); found {
 				launchInstaller(encoded, cache)
+			} else if lines.Text() == "BYTEHOLE_QUIT" {
+				quitWindow()
 			} else if strings.HasPrefix(lines.Text(), "BYTEHOLE_") {
 				select {
 				case first <- lines.Text():

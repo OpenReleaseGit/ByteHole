@@ -99,6 +99,9 @@ public final class Autopilot implements AutoCloseable {
         });
     }
 
+    /** Shows it as a Windows notification, and says it when the voice is on. */
+    public void alert(String text) { alerts.add(text); }
+
     /** Called every half second. */
     void tick() {
         ticks++;

@@ -73,7 +73,7 @@ public final class ChatGpt {
         body.put("model", choose(model));
         body.put("instructions", instructions);
         body.put("input", input);
-        body.put("tools", List.of(Map.of("type", "namespace", "name", "bytehole", "description", "Reads and controls the ByteHole torrent app on this PC.", "tools", tools)));
+        if (!tools.isEmpty()) body.put("tools", List.of(Map.of("type", "namespace", "name", "bytehole", "description", "Reads and controls the ByteHole torrent app on this PC.", "tools", tools)));
         body.put("include", List.of("reasoning.encrypted_content"));
         body.put("store", false);
         body.put("stream", true);

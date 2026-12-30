@@ -293,6 +293,13 @@ func (s *shell) command(what string) string {
 	return string(status)
 }
 
+// quitWindow closes the window for good, also when closing it would only hide it. The service asks for that after a long idle time.
+func quitWindow() {
+	if window, _, _ := findWindow.Call(uintptr(utf16(windowClass)), uintptr(utf16(appName))); window != 0 {
+		postMessage.Call(window, uintptr(quitMessage), 0, 0)
+	}
+}
+
 // showRunningWindow asks the copy of ByteHole that is already running to come forward.
 func showRunningWindow() {
 	if window, _, _ := findWindow.Call(uintptr(utf16(windowClass)), uintptr(utf16(appName))); window != 0 {
